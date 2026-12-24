@@ -102,14 +102,25 @@ export const withUnit = (v, unit) => {
 /**
  * A readout's value as shown: by its name where its values have names, from 0 on (0 and 1 as no and yes), else with its unit.
  *
- * @param {Object} readout {unit, names (optional)}
+ * @param {Object} readout {unit, names (optional), none (optional: the word for no value, where there may be none)}
  * @param {number|string|null} value
  * @returns {string}
  */
 export const readoutText = (readout, value) => {
+    if (value === null && readout.none) {
+        return readout.none;
+    }
     const name = Array.isArray(readout.names) && typeof value === 'number' ? readout.names[value] : undefined;
     return name === undefined ? withUnit(value, readout.unit) : name;
 };
+
+/**
+ * The headings over readouts that belong together: each stands once, before the first of those in a row that have it.
+ *
+ * @param {Object[]} readouts [{group (optional: the heading)}]
+ * @returns {string[]} The heading before each, '' for none.
+ */
+export const headings = (readouts) => readouts.map((r, i) => (r.group && (!i || readouts[i - 1].group !== r.group) ? r.group : ''));
 
 /**
  * A parameter's number as shown: with its unit; hundredths kept as whole numbers in units (its scale and decimals); by its name,
@@ -403,7 +414,7 @@ export const createGauges = (THREE, x, record, room = null) => {
         values(t) {
             return readouts.map((r) => {
                 const value = valueOf(r, t);
-                return {id: r.id, title: r.title, unit: r.unit, value: value, text: readoutText(r, value),
+                return {id: r.id, title: r.title, unit: r.unit, value: value, text: readoutText(r, value), group: r.group || '',
                     card: (r.show || []).includes('card')};
             });
         },

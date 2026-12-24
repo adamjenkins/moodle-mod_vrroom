@@ -42,6 +42,7 @@ The plugin includes these sub-plugins, which install with it:
 | `vrroomsim_particles` | `sim/particles` | The simulation *Particles in a box*. |
 | `vrroomsim_orrery` | `sim/orrery` | The simulation *Sun, Earth and Moon*. |
 | `vrroomsim_numbers` | `sim/numbers` | Machines for fractions, ratios, decimals and gears. |
+| `vrroomsim_phenomena` | `sim/phenomena` | Phenomena one can stop, slow down and open. |
 
 On installation the plugin registers the `.glb` file type (`model/gltf-binary`) if the site does
 not have it yet, so teachers can upload 3D models. Uninstalling the plugin removes it again.
@@ -144,7 +145,7 @@ credits of the rooms an activity uses are shown on its activity page.
 A package (`.vrpack`, a zip of models, pictures and texts, never code) holds one room or one exhibit. Teachers
 upload packages into their activities, administrators into the site's room library (Site administration > Plugins >
 Activity modules > VR room > Room library), and both can download them again unchanged. Exhibits can name a
-simulation module (sub-plugin type `vrroomsim`, installed at `mod/vrroom/sim/<name>`); VR room includes three
+simulation module (sub-plugin type `vrroomsim`, installed at `mod/vrroom/sim/<name>`); VR room includes four
 (see *Installation*).
 
 To make packages by hand, read the maker's guide, [`docs/makers-guide.md`](docs/makers-guide.md). To check a package

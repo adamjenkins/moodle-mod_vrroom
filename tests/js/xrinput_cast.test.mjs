@@ -117,6 +117,36 @@ test('each frame the rays test the pick targets, never the room model; select te
     input.dispose();
 });
 
+test('a ray goes through what is cut away and into what is see-through', () => {
+    const renderer = fakeRenderer();
+    const exhibit = new THREE.Group();
+    const block = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+    const piston = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshBasicMaterial());
+    exhibit.add(block, piston);
+    exhibit.position.set(0, 1, -2);
+    exhibit.updateMatrixWorld(true);
+    let pointed = [];
+    const input = createXrInput(THREE, renderer, new THREE.Group(), {getTargets: () => [exhibit], getBlockers: () => [],
+        teleportAllowed: () => false, onPoint: (objects) => {
+            pointed = objects;
+        }});
+    const right = renderer.controllers[0];
+    right.position.set(0, 1, 0);
+    right.dispatchEvent({type: 'connected', data: {targetRayMode: 'tracked-pointer', handedness: 'right',
+        gamepad: {axes: [0, 0, 0, 0], buttons: []}}});
+    const met = () => {
+        input.update(1 / 72);
+        return pointed.filter(Boolean).map((o) => (o === piston ? 'piston' : 'block'));
+    };
+    assert.deepEqual(met(), ['block']);
+    block.material.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, -1), -2)];
+    assert.deepEqual(met(), ['piston']);
+    block.material.clippingPlanes = [];
+    block.userData.vrroomXray = true;
+    assert.deepEqual(met(), ['piston']);
+    input.dispose();
+});
+
 test('The dot has a dark rim, so it shows on a white panel too, and the room is told what each ray points at', () => {
     const renderer = fakeRenderer();
     const rig = new THREE.Group();

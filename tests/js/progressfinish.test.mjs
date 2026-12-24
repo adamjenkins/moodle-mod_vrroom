@@ -218,6 +218,27 @@ test('locked tasks can stay out of the list until they open: how many there are 
     assert.deepEqual(await shown(true), ['tasks completed,completed,completed,completed', 'All done']);
 });
 
+test('a room without tasks has no task pill; it comes with the first task a rule shows', async() => {
+    const task = {id: 'a', title: 'A', type: 'interact', status: 'available', required: true, points: 1, earned: 1, hints: [], hintstotal: 0};
+    const state = {objectives: [], byid: {}, hidden: new Set(['a']), earnedpoints: 0, maxpoints: 0};
+    const session = {preview: false, closed: false, getState: () => state, getConfig: () => ({}), getTimeLeft: () => null,
+        getDeadline: () => null, getHints: () => null, on: () => noop};
+    const [host, pill, button] = [new Part('host'), new Part('pill'), new Part('button')];
+    button.classList = {toggle: noop};
+    button.querySelector = () => null;
+    pill.closest = () => button;
+    const progress = await createProgress(host, session, {root: host, pill: pill});
+    const shown = async() => {
+        await progress.refresh();
+        return !button.hidden;
+    };
+    assert.equal(await shown(), false);
+    state.objectives = [task];
+    assert.equal(await shown(), false, 'one that is not shown yet');
+    state.hidden.clear();
+    assert.equal(await shown(), true);
+});
+
 test('bug: "Take me there" and "Get hint" of a task stay where they are while the panel is brought up to date', async() => {
     const task = (id, status) => ({id: id, title: id, type: 'interact', status: status, required: true, points: 1, earned: 1,
         hints: [], hintstotal: 2, hintsused: 0});

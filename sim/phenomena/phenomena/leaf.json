@@ -1,0 +1,55 @@
+{
+  "size": [2.5, 1.55, 0.7],
+  "params": [
+    {"id": "open", "min": 5, "max": 12.5, "step": 0.5, "default": 12.5, "unit": "µm"},
+    {"id": "tag", "min": 0, "max": 1, "step": 1, "default": 0, "names": 2}
+  ],
+  "outputs": [
+    {"id": "minutes", "unit": "min"},
+    {"id": "light", "unit": "", "names": 2},
+    {"id": "pore", "unit": "", "names": 4},
+    {"id": "width", "unit": "µm"},
+    {"id": "length", "unit": "µm"},
+    {"id": "oxygenway", "unit": "", "names": 2},
+    {"id": "dioxideway", "unit": "", "names": 2},
+    {"id": "split", "unit": ""},
+    {"id": "oxygen", "unit": ""},
+    {"id": "fixed", "unit": ""},
+    {"id": "sugar", "unit": ""},
+    {"id": "atp", "unit": ""},
+    {"id": "nadph", "unit": ""},
+    {"id": "faster", "unit": "×"}
+  ],
+  "moments": ["dark", "split", "light", "fix", "swell", "sugar", "open", "off", "close"],
+  "layers": [
+    {"id": "skin"},
+    {"id": "cells"},
+    {"id": "vein"},
+    {"id": "stoma"},
+    {"id": "chloroplast"},
+    {"id": "molecules"},
+    {"id": "light"}
+  ],
+  "parts": [
+    {"id": "cuticle", "layer": "skin"},
+    {"id": "upper", "layer": "skin"},
+    {"id": "lower", "layer": "skin"},
+    {"id": "stomata", "layer": "skin"},
+    {"id": "palisade", "layer": "cells"},
+    {"id": "spongy", "layer": "cells"},
+    {"id": "chloroplasts", "layer": "cells"},
+    {"id": "xylem", "layer": "vein"},
+    {"id": "phloem", "layer": "vein"},
+    {"id": "guard", "layer": "stoma"},
+    {"id": "neighbours", "layer": "stoma"},
+    {"id": "ions", "layer": "stoma"},
+    {"id": "gases", "layer": "molecules"},
+    {"id": "envelope", "layer": "chloroplast"},
+    {"id": "grana", "layer": "chloroplast"},
+    {"id": "rubisco", "layer": "chloroplast"},
+    {"id": "atoms", "layer": "molecules"},
+    {"id": "sun", "layer": "light"}
+  ],
+  "words": ["block", "stoma", "chloroplast", "carbondioxide", "oxygen", "water", "potassium", "hydrogen", "marked", "longblock", "longstoma",
+    "longchloroplast"]
+}

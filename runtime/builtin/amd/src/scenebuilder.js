@@ -38,6 +38,7 @@
 import Log from 'core/log';
 import {getString} from 'core/str';
 import {buildEnvironment, buildPanoramaPlaceholder, isPhone} from 'vrroomruntime_builtin/environment';
+import {PLINTH_EDGE} from 'vrroomruntime_builtin/exhibitstand';
 import {buildPortalMarker} from 'vrroomruntime_builtin/markers';
 import {paintMesh} from 'vrroomruntime_builtin/paint';
 import {placementTransform} from 'vrroomruntime_builtin/placement';
@@ -1020,7 +1021,7 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         record.group.add(mount);
         record.mount = mount;
         if (plinth > 0) {
-            const stand = new THREE.Mesh(new THREE.BoxGeometry(size[0] + 0.12, plinth, size[2] + 0.12),
+            const stand = new THREE.Mesh(new THREE.BoxGeometry(size[0] + PLINTH_EDGE, plinth, size[2] + PLINTH_EDGE),
                 new THREE.MeshStandardMaterial({color: new THREE.Color('#d9d4cc'), roughness: 0.85}));
             stand.position.y = plinth / 2;
             stand.name = 'vrroom-exhibit-plinth';

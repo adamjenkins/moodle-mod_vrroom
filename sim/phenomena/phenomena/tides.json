@@ -1,0 +1,216 @@
+{
+  "size": [
+    1.8,
+    1.9,
+    1.8
+  ],
+  "params": [
+    {
+      "id": "ocean",
+      "min": 0,
+      "max": 2,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "names": 3
+    },
+    {
+      "id": "pull",
+      "min": 0,
+      "max": 2,
+      "step": 1,
+      "default": 2,
+      "unit": "",
+      "names": 3
+    },
+    {
+      "id": "away",
+      "min": 363300,
+      "max": 405500,
+      "step": 100,
+      "default": 384400,
+      "unit": "km"
+    },
+    {
+      "id": "tilt",
+      "min": -20,
+      "max": 20,
+      "step": 5,
+      "default": 0,
+      "unit": "°"
+    },
+    {
+      "id": "north",
+      "min": 0,
+      "max": 30,
+      "step": 30,
+      "default": 0,
+      "unit": "°"
+    },
+    {
+      "id": "half",
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "names": 2
+    },
+    {
+      "id": "port",
+      "min": 0,
+      "max": 4,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "names": 5
+    },
+    {
+      "id": "span",
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "default": 0,
+      "unit": "",
+      "names": 2
+    }
+  ],
+  "outputs": [
+    {
+      "id": "day",
+      "unit": "",
+      "optional": true
+    },
+    {
+      "id": "days",
+      "unit": "",
+      "optional": true
+    },
+    {
+      "id": "now",
+      "unit": "m",
+      "optional": true
+    },
+    {
+      "id": "range",
+      "unit": "m",
+      "optional": true
+    },
+    {
+      "id": "shore",
+      "unit": "",
+      "names": 4,
+      "optional": true
+    },
+    {
+      "id": "port",
+      "unit": "m",
+      "optional": true
+    }
+  ],
+  "moments": [
+    "newmoon",
+    "low",
+    "far",
+    "near",
+    "first",
+    "full",
+    "last",
+    "eastshore",
+    "quarter",
+    "westshore",
+    "porthigh",
+    "portlow"
+  ],
+  "layers": [
+    {
+      "id": "water"
+    },
+    {
+      "id": "sky"
+    },
+    {
+      "id": "pull"
+    },
+    {
+      "id": "ports"
+    }
+  ],
+  "parts": [
+    {
+      "id": "floor",
+      "layer": "water",
+      "minor": true
+    },
+    {
+      "id": "ocean",
+      "layer": "water"
+    },
+    {
+      "id": "calm",
+      "layer": "water",
+      "minor": true
+    },
+    {
+      "id": "moon",
+      "layer": "sky"
+    },
+    {
+      "id": "sun",
+      "layer": "sky"
+    },
+    {
+      "id": "pull",
+      "layer": "pull"
+    },
+    {
+      "id": "place",
+      "layer": "water"
+    },
+    {
+      "id": "axis",
+      "layer": "sky"
+    },
+    {
+      "id": "basin",
+      "layer": "water"
+    },
+    {
+      "id": "land",
+      "layer": "water"
+    },
+    {
+      "id": "still",
+      "layer": "water"
+    },
+    {
+      "id": "highwater",
+      "layer": "water"
+    },
+    {
+      "id": "curve",
+      "layer": "ports"
+    },
+    {
+      "id": "now",
+      "layer": "ports"
+    }
+  ],
+  "words": [
+    "east",
+    "north",
+    "west",
+    "south",
+    "above",
+    "below",
+    "two",
+    "month",
+    "whole",
+    "simple",
+    "boston",
+    "sanfrancisco",
+    "pensacola",
+    "honolulu",
+    "eastport"
+  ]
+}

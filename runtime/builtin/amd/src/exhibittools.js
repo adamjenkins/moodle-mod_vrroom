@@ -37,6 +37,9 @@ const XRAY_OPACITY = 0.22;
 /** @var {number[]} The glow of a highlighted part (rgb). */
 const GLOW = [0.45, 0.36, 0.1];
 
+/** @var {number[]} The light that passes over a part of a phenomenon when it is chosen or pointed at: how bright, how long (ms). */
+const PULSE = [0.35, 500];
+
 /**
  * Eased amount: slow at both ends.
  *
@@ -46,6 +49,47 @@ const GLOW = [0.45, 0.36, 0.1];
 export const ease = (t) => {
     const c = Math.min(1, Math.max(0, t));
     return c * c * (3 - 2 * c);
+};
+
+/**
+ * Whether an object and all it hangs on is shown. What rests (vrroomResting: a copy is drawn in its place) counts as shown.
+ *
+ * @param {Object} object
+ * @returns {boolean}
+ */
+export const isShown = (object) => {
+    for (let o = object; o; o = o.parent) {
+        if (o.visible === false && !o.userData.vrroomResting) {
+            return false;
+        }
+    }
+    return true;
+};
+
+/**
+ * Whether one sees what a ray has met: it and all it hangs on are shown, and it is not cut away there.
+ *
+ * @param {Object} hit A raycaster's hit.
+ * @returns {boolean}
+ */
+export const isMet = (hit) => {
+    if (!isShown(hit.object)) {
+        return false;
+    }
+    return ![].concat(hit.object.material || []).some((m) => (m.clippingPlanes || [])
+        .some((plane) => plane.distanceToPoint(hit.point) < -1e-4));
+};
+
+/**
+ * What a ray means, of what it has met in one exhibit: the first thing one sees that has not been made see-through; if there is
+ * nothing else, that.
+ *
+ * @param {Object[]} hits A raycaster's hits, the nearest first.
+ * @returns {Object|undefined}
+ */
+export const meant = (hits) => {
+    const seen = hits.filter(isMet);
+    return seen.find((hit) => !hit.object.userData.vrroomXray) || seen[0];
 };
 
 /**
@@ -130,7 +174,8 @@ export const createTools = (THREE, renderer) => {
             x.planes = new Map([[-1, x.plane]]);
             x.meshes = [];
             x.model.traverse((mesh) => {
-                if (!mesh.isMesh) {
+                if (!mesh.isMesh || mesh.userData.plain) {
+                    // (userData.plain: what a module draws that is no part of the thing, a handle or an arrow: never cut.)
                     return;
                 }
                 let index = -1;
@@ -166,6 +211,27 @@ export const createTools = (THREE, renderer) => {
         },
 
         /**
+         * Light passes over the part of a phenomenon that was chosen or pointed at last; after half a second it is as it was.
+         *
+         * @param {Object} x The exhibit ({pulse: {part, at}}).
+         */
+        shine(x) {
+            if (!x.pulse || !(x.pulse.part >= 0)) {
+                return;
+            }
+            const share = (performance.now() - x.pulse.at) / PULSE[1];
+            const light = share < 1 ? PULSE[0] * Math.sin(Math.PI * share) : 0;
+            x.meshes.filter((m) => m.part === x.pulse.part).forEach((m) => [].concat(m.mesh.material).forEach((material) => {
+                if (material.emissive) {
+                    material.emissive.setScalar(light);
+                }
+            }));
+            if (share >= 1) {
+                x.pulse.part = -1;
+            }
+        },
+
+        /**
          * Give every mesh the materials its state needs: see-through, cut (with its cap), lit when highlighted.
          *
          * @param {Object} x The exhibit.
@@ -173,6 +239,14 @@ export const createTools = (THREE, renderer) => {
          * @param {number} hovered The part under the pointer, or -1.
          */
         apply(x, r, hovered) {
+            // Colours tell the parts of a phenomenon apart (a pole, hot and cold): light passes over a part, no more.
+            const passing = !!x.sim && !!x.ex.time && !!x.ex.time.bysim;
+            if (passing) {
+                const last = x.pulse || {highlight: -1, hovered: -1, part: -1, at: 0};
+                const next = [[r.highlight, last.highlight], [hovered, last.hovered]].filter(([is, was]) => is >= 0 && is !== was);
+                x.pulse = {highlight: r.highlight, hovered: hovered, part: next.length ? next[0][0] : last.part,
+                    at: next.length ? performance.now() : last.at};
+            }
             const layers = x.ex.layers || [];
             const cutting = r.plane !== null && r.plane !== undefined && !!x.ex.cut;
             if (cutting && renderer && !renderer.localClippingEnabled) {
@@ -183,11 +257,30 @@ export const createTools = (THREE, renderer) => {
                 const cut = cutting && m.cuttable;
                 m.mesh.material = materialOf(m, x, see, cut);
                 m.mesh.renderOrder = see ? 1 : 0;
+                m.mesh.userData.vrroomXray = see;
                 if (cut && !m.cap) {
-                    m.cap = new THREE.Mesh(m.mesh.geometry, new THREE.MeshBasicMaterial({
-                        color: new THREE.Color(x.ex.cut.cap || '#c0392b'), side: THREE.BackSide, clippingPlanes: [m.plane]}));
+                    const flat = new THREE.MeshBasicMaterial({color: new THREE.Color(x.ex.cut.cap || '#c0392b'),
+                        side: THREE.BackSide, clippingPlanes: [m.plane]});
+                    if (m.mesh.isInstancedMesh) {
+                        // Many in one piece: the caps stand where they do.
+                        m.cap = new THREE.InstancedMesh(m.mesh.geometry, flat, m.mesh.instanceMatrix.count);
+                        m.cap.instanceMatrix = m.mesh.instanceMatrix;
+                        m.cap.frustumCulled = false;
+                        m.cap.onBeforeRender = () => {
+                            m.cap.count = m.mesh.count;
+                        };
+                    } else {
+                        m.cap = new THREE.Mesh(m.mesh.geometry, flat);
+                        if (m.mesh.morphTargetInfluences) {
+                            // A shape that moves between key shapes: the cut face moves with it.
+                            m.cap.morphTargetInfluences = m.mesh.morphTargetInfluences;
+                        }
+                    }
                     m.cap.name = 'vrroom-exhibit-cap';
-                    m.cap.raycast = () => null;
+                    // One points at a cut face as at its part.
+                    const {cap} = m;
+                    const cast = cap.raycast;
+                    cap.raycast = (...ray) => (cap.visible ? cast.apply(cap, ray) : undefined);
                     m.mesh.add(m.cap);
                 }
                 if (m.cap) {
@@ -195,11 +288,14 @@ export const createTools = (THREE, renderer) => {
                 }
                 const glow = m.part >= 0 && (m.part === r.highlight || m.part === hovered);
                 (Array.isArray(m.mesh.material) ? m.mesh.material : [m.mesh.material]).forEach((material) => {
-                    if (material.emissive) {
+                    if (material.emissive && passing) {
+                        material.emissive.setScalar(0);
+                    } else if (material.emissive) {
                         material.emissive.setRGB(glow ? GLOW[0] : 0, glow ? GLOW[1] : 0, glow ? GLOW[2] : 0);
                     }
                 });
             });
+            this.shine(x);
         },
 
         /**

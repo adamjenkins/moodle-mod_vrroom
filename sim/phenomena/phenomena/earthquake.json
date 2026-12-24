@@ -1,0 +1,152 @@
+{
+  "size": [
+    1.6,
+    1.85,
+    0.8
+  ],
+  "params": [
+    {
+      "id": "waves",
+      "min": 0,
+      "max": 2,
+      "step": 1,
+      "default": 2,
+      "unit": "",
+      "names": 3
+    },
+    {
+      "id": "view",
+      "min": 0,
+      "max": 2,
+      "step": 1,
+      "default": 2,
+      "unit": "",
+      "names": 3
+    },
+    {
+      "id": "station",
+      "min": 5,
+      "max": 180,
+      "step": 5,
+      "default": 60,
+      "unit": "°"
+    },
+    {
+      "id": "place",
+      "min": -180,
+      "max": 180,
+      "step": 15,
+      "default": 0,
+      "unit": "°"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "minutes",
+      "unit": "min"
+    },
+    {
+      "id": "way",
+      "unit": "",
+      "names": 4
+    },
+    {
+      "id": "ptime",
+      "unit": "min",
+      "optional": true
+    },
+    {
+      "id": "sway",
+      "unit": "",
+      "names": 2
+    },
+    {
+      "id": "stime",
+      "unit": "min",
+      "optional": true
+    },
+    {
+      "id": "came",
+      "unit": "",
+      "names": 3
+    },
+    {
+      "id": "faster",
+      "unit": "×"
+    }
+  ],
+  "moments": [
+    "quake",
+    "pcore",
+    "score",
+    "p60",
+    "p90",
+    "s60",
+    "pfar",
+    "s90",
+    "shadows"
+  ],
+  "layers": [
+    {
+      "id": "earth"
+    },
+    {
+      "id": "p"
+    },
+    {
+      "id": "s"
+    },
+    {
+      "id": "record"
+    },
+    {
+      "id": "shadows"
+    }
+  ],
+  "parts": [
+    {
+      "id": "crust",
+      "layer": "earth"
+    },
+    {
+      "id": "mantle",
+      "layer": "earth"
+    },
+    {
+      "id": "outercore",
+      "layer": "earth"
+    },
+    {
+      "id": "innercore",
+      "layer": "earth"
+    },
+    {
+      "id": "pwaves",
+      "layer": "p"
+    },
+    {
+      "id": "swaves",
+      "layer": "s"
+    },
+    {
+      "id": "quake",
+      "layer": "earth"
+    },
+    {
+      "id": "station",
+      "layer": "record"
+    },
+    {
+      "id": "record",
+      "layer": "record"
+    },
+    {
+      "id": "pshadow",
+      "layer": "shadows"
+    },
+    {
+      "id": "sshadow",
+      "layer": "shadows"
+    }
+  ]
+}

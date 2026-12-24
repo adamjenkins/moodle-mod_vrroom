@@ -42,6 +42,7 @@ import {setUserPreference} from 'core_user/repository';
 import {buildScene, DEG, orbColourOf} from 'vrroomruntime_builtin/scenebuilder';
 import {VIEW_FAR_LEAST, isPhone, viewDistance} from 'vrroomruntime_builtin/environment';
 import {attach, createPeerLead, movementAllowed} from 'vrroomruntime_builtin/controls';
+import {standsOf} from 'vrroomruntime_builtin/exhibitstand';
 import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
 import {restartRoom, startSpot} from 'vrroomruntime_builtin/previewstate';
 import {createPanels, nextObjective, createInventory} from 'vrroomruntime_builtin/panels';
@@ -73,6 +74,8 @@ import {createTextScreens, screenMaterial, screensOf} from 'vrroomruntime_builti
 import {createFadeVeil} from 'vrroomruntime_builtin/fadeveil';
 import {createExhibits, insideSceneId, insideEventId} from 'vrroomruntime_builtin/exhibit';
 import {createInside} from 'vrroomruntime_builtin/exhibitinside';
+import {middleOf} from 'vrroomruntime_builtin/exhibitsheet';
+import {isShown} from 'vrroomruntime_builtin/exhibittools';
 import {createLeadFollow} from 'vrroomruntime_builtin/lead';
 import {waysOf} from 'vrroomruntime_builtin/onfoot';
 import {leastSize, nearSmall} from 'vrroomruntime_builtin/leastsize';
@@ -1200,16 +1203,6 @@ const run = (p) => { // eslint-disable-line complexity
 
     // Picking with the mouse or a tap.
     const raycaster = new THREE.Raycaster();
-    const isShown = (object) => {
-        let o = object;
-        while (o) {
-            if (o.visible === false) {
-                return false;
-            }
-            o = o.parent;
-        }
-        return true;
-    };
     /**
      * Where the middle of the view meets the room or a thing in it (the pointer's point), in room coordinates.
      *
@@ -1220,7 +1213,7 @@ const run = (p) => { // eslint-disable-line complexity
             return null;
         }
         camera.updateMatrixWorld(true);
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        raycaster.setFromCamera(new THREE.Vector2(0, middleOf(camera).y), camera);
         raycaster.far = POINT_REACH;
         const hit = raycaster.intersectObjects(current.handle.pickTargets(), true).find((h) => isShown(h.object)
             && !h.object.isLine && !h.object.isLineSegments && !h.object.isSprite);
@@ -1304,6 +1297,7 @@ const run = (p) => { // eslint-disable-line complexity
         openZones: () => zonesOf(current.doc).map((z) => z.id).filter((id) => zoneOpen(id) && stations.isStationZone(id)),
         // A machine's grips light up themselves for a mouse or finger that can reach them (exhibit.js).
         inHand: (item) => !xrmode && exhibits.inHand(item.id),
+        opened: (item) => item.kind === 'exhibit' && exhibits.opened(item.id),
     });
     // A dwell finished outside the zone box: the visit counts as a click from outside the zone does.
     const dwellVisit = (zoneid) => {
@@ -2082,6 +2076,15 @@ const run = (p) => { // eslint-disable-line complexity
         obstaclecache = {handle: handle, version: obstacleversion, list: list};
         return list;
     };
+    // What nobody walks through: those, and the place each solid exhibit takes up.
+    let walkcache = {from: null, list: []};
+    const walkMeshes = () => {
+        const from = obstacleMeshes();
+        if (walkcache.from !== from) {
+            walkcache = {from: from, list: from.concat(standsOf(THREE, current.handle.items.values()))};
+        }
+        return walkcache.list;
+    };
     refreshObstaclesWhenLoaded(current.handle);
     // The room's own meshes (its environment), apart from what a teacher added.
     let roomcache = null;
@@ -2180,7 +2183,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
     };
     // How a programmatic move on the screen decides between a glide and a fade (arrival.js travel).
-    const travelOptions = {feet: () => controls.getPosition(), blockers: () => obstacleMeshes()};
+    const travelOptions = {feet: () => controls.getPosition(), blockers: () => walkMeshes()};
     /**
      * Jump to a floor point of the current room (desktop: the controls; VR: the rig) with a short fade.
      *
@@ -2600,7 +2603,7 @@ const run = (p) => { // eslint-disable-line complexity
         });
     };
     const controls = attach(camera, canvas, {
-        obstacles: obstacleMeshes,
+        obstacles: walkMeshes,
         // X, Backspace, P, V, the turn and hold keys carry things (carry.js); only on the canvas, never in a field.
         onKey: (e) => letGoHelp(e) || ride.key(e) || carry.key(e) || (!!pointer && pointer.key(e))
             || (!!inventory && inventory.key(e)),
@@ -2671,23 +2674,25 @@ const run = (p) => { // eslint-disable-line complexity
             const small = pickNear(ndc);
             if (small) {
                 approach(small);
+                return true;
             }
-            return !!small;
+            return exhibits.clickOutline(ndc);
         },
         onActivate: () => {
-            if (slides.click({x: 0, y: 0}) || screens.click({x: 0, y: 0})) {
+            const middle = middleOf(camera);
+            if (slides.click(middle) || screens.click(middle)) {
                 return;
             }
             const reach = isPanorama() ? PANORAMA_REACH : REACH;
-            const item = pick({x: 0, y: 0}, reach);
-            if (exhibits.activate({x: 0, y: 0}, item, reach)) {
+            const item = pick(middle, reach);
+            if (exhibits.activate(middle, item, reach)) {
                 return;
             }
             if (item) {
                 activate(item);
                 return;
             }
-            if (characters.activate() || seats.click({x: 0, y: 0})) {
+            if (characters.activate() || seats.click(middle)) {
                 return;
             }
             // Enter inside a station's zone counts as its visit.
@@ -2696,7 +2701,7 @@ const run = (p) => { // eslint-disable-line complexity
                 return;
             }
             // Enter on a link pad, or looking at one, takes it.
-            const pad = padUnderfoot() || pickPad({x: 0, y: 0});
+            const pad = padUnderfoot() || pickPad(middle);
             if (pad) {
                 usePad(pad);
             }
@@ -4571,7 +4576,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (view && startAtView(THREE, view, {controls: controls, director: director, eye: EYE, walk: currentWalk(),
                 bounds: current.handle.environment.bounds,
                 avoid: (avatars ? avatars.getPeerPositions() : []).concat(characterSpots()),
-                blockers: obstacleMeshes()})) {
+                blockers: walkMeshes()})) {
             rememberSpawn(null, null);
             return;
         }
@@ -4798,7 +4803,7 @@ const run = (p) => { // eslint-disable-line complexity
                 return !found || found.kind === 'interactable';
             },
             // What stops the walker ends a jump too, when it is as high as one is: a wall, a shut door.
-            getWalls: () => obstacleMeshes(),
+            getWalls: () => walkMeshes(),
             walk: () => currentWalk(),
             movement: () => controls.getMovement(),
             onFlyToggle: () => vrFlyToggle(),
@@ -5780,6 +5785,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (avatars) {
             avatars.update(dt, performance.now());
         }
+        stations.follow();
     };
 
     let framefailed = false;

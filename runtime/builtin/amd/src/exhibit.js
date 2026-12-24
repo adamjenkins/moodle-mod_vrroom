@@ -25,11 +25,11 @@
  * when the teacher allows it.
  *
  * Events (as 'interacted' with an object): the exhibit on first use, <id>-part-<node> for each part read about,
- * <id>-marker-<id> for each marked moment reached, <id>-readout-<id> for each readout read (its gauge clicked, or its
- * line in the panel; slice 4), <id>-goal-<id> for each goal set for it in the room and reached (exhibitgoals.js)
- * (exhibit_view::event_id() makes the same ids). Readouts (exhibitreadouts.js) are read off
- * the shared time, so every browser shows the same value; the panel lists each one's value, the gauges' words for every
- * reader.
+ * <id>-marker-<id> for each marked moment reached (of a simulation, which runs by itself: each one chosen),
+ * <id>-readout-<id> for each readout read (its gauge clicked, or its line in the panel; slice 4), <id>-goal-<id> for
+ * each goal set for it in the room and reached (exhibitgoals.js; exhibit_view::event_id() makes the same ids).
+ * Readouts (exhibitreadouts.js) are read off the shared time, so every browser shows the same value; the panel lists
+ * each one's value, the gauges' words for every reader.
  *
  * @module     vrroomruntime_builtin/exhibit
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -38,9 +38,12 @@
 
 import Log from 'core/log';
 import {getString, getStrings} from 'core/str';
-import {createTools} from 'vrroomruntime_builtin/exhibittools';
+import {createTools, meant} from 'vrroomruntime_builtin/exhibittools';
+import {copyMaterial} from 'vrroomruntime_builtin/util';
+import {PHONE} from 'vrroomruntime_builtin/hudlayout';
+import {createSheet, isSheet, middleOf} from 'vrroomruntime_builtin/exhibitsheet';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
-import {createGauges, saidValue, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
+import {createGauges, headings, saidValue, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
 import {createDrives} from 'vrroomruntime_builtin/drives';
 import {goalsAt, heldBy} from 'vrroomruntime_builtin/exhibitgoals';
 import {simModule} from 'vrroomruntime_builtin/modulenames';
@@ -59,6 +62,9 @@ const ID_LENGTH = 64;
 /** @var {number} How far round an exhibit's footprint a person stands at it (m): the lectern's ZONE. */
 const NEAR = 1.2;
 
+/** @var {number[]} How far from an exhibit's footprint (m) one that draws itself wakes, and rests again. */
+const WAKES = [3, 3.6];
+
 /** @var {number} Farther than this from an exhibit's ring (m), a click on it first walks there. */
 const STEP_UP = 1.5;
 
@@ -67,6 +73,9 @@ const PLACE_TAKEN = 0.5;
 
 /** @var {number} How far left of what one looks at (a share of the distance) a walker on a screen aims: the panel. */
 const PANEL_SHIFT = 0.18;
+
+/** @var {number} Half the width of the view beside the open panel (in parts of the distance), on a laptop's screen. */
+const BESIDE = 0.68;
 
 /** @var {number} How near (m) the walker's feet must be to a standing place to stand on it. */
 const ON_PLACE = 0.4;
@@ -351,7 +360,8 @@ export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from)
  *     hint(text, by) (a goal's hint is said, by a person of the room or nobody),
  *     position() (feet),
  *     live (the live controller or null), mayPresent(atExhibit), canFollow (bool: live)}
- * @returns {Object} {setRoom(handle), update(), click(ndc), isOpen(), inHand(id), state(id), gaugeAt(id, readout), dispose()}
+ * @returns {Object} {setRoom(handle), update(), click(ndc), isOpen(), inHand(id), opened(id), state(id),
+ *     gaugeAt(id, readout), dispose()}
  */
 /**
  * Arrange the exhibit panel for a simulation: play and the time just above the part that scrolls (always in view),
@@ -359,8 +369,9 @@ export const newer = (a, b) => !b || a.n > b.n || (a.n === b.n && String(a.from)
  * The panel itself never scrolls, so anything outside the body must stay short.
  *
  * @param {Function} q The panel's region lookup (name → element or null).
+ * @param {boolean} [many] Whether its moments may be many, with long names: they come first in the part that scrolls.
  */
-export const arrangePanel = (q) => {
+export const arrangePanel = (q, many = false) => {
     const body = q('body');
     const time = q('time');
     const box = q('sim');
@@ -373,9 +384,17 @@ export const arrangePanel = (q) => {
     }
     // First but for the mark that says there is more above (scrollcue.js), which puts itself before all. Moved again at every
     // change, a slider in there would lose the keyboard each time.
+    const markers = q('markers');
+    const top = many && markers ? markers : box;
     const first = body.firstElementChild;
-    if ((first && /vrroom-scrollcue/.test(first.className || '') ? first.nextElementSibling : first) !== box) {
-        body.prepend(box);
+    if ((first && /vrroom-scrollcue/.test(first.className || '') ? first.nextElementSibling : first) !== top) {
+        body.prepend(top);
+    }
+    if (top !== box && markers.nextElementSibling !== box) {
+        markers.after(box);
+    }
+    if (time && markers && !many && body.contains(markers)) {
+        time.append(markers);
     }
     if (readouts && box.nextElementSibling !== readouts) {
         box.after(readouts);
@@ -472,6 +491,47 @@ export const createExhibits = (THREE, env) => {
         runs = n;
     };
 
+    const reduced = () => typeof env.reducedMotion === 'function' && env.reducedMotion();
+
+    /** Where the camera is, for what a simulation draws towards it. */
+    const eye = new THREE.Vector3();
+
+    /**
+     * What of a simulation's controls (`offers`) or readouts (`shows`) counts as it is set now, for a module that says so.
+     *
+     * @param {Object} x The exhibit.
+     * @param {string} what offers or shows.
+     * @param {number} [t] The exhibit's clock (s); now.
+     * @returns {string[]|null} Their ids; null for all
+     */
+    const counting = (x, what, t = null) => {
+        if (!x.sim || !x.record.sim || !x.ex.time || typeof x.sim.module[what] !== 'function') {
+            return null;
+        }
+        const {sim} = x.record;
+        return x.sim.module[what](sim.values, simAcc(x, sim, t === null ? clockAt(x.record, x.ex.time.loop, Date.now()) : t));
+    };
+
+    /**
+     * Whether an exhibit's simulation knows its own named moments (its module's moments(), at() and now()).
+     *
+     * @param {Object} x The exhibit.
+     * @returns {boolean}
+     */
+    const bySim = (x) => !!(x.ex.time && x.ex.time.bysim);
+
+    /**
+     * A speed no faster than the fastest the exhibit offers, whoever set it: faster, what turns in it could seem to turn back.
+     *
+     * @param {Object} x The exhibit.
+     * @param {number} speed
+     * @returns {number}
+     */
+    const capped = (x, speed) => {
+        const most = bySim(x) ? Math.max(...x.ex.time.speeds.map(Math.abs)) : Infinity;
+        return Math.min(most, Math.max(-most, speed));
+    };
+
     /**
      * The exhibit's starting record, from the teacher's choices (opens_with) and the package's layers.
      *
@@ -486,7 +546,7 @@ export const createExhibits = (THREE, env) => {
         layers.forEach((l, i) => {
             mask = withBit(mask, i, shown.includes(l.id));
         });
-        const speed = Number(opens.speed) > 0 ? Number(opens.speed) : 1;
+        const speed = Number(opens.speed) > 0 ? capped(x, Number(opens.speed)) : 1;
         let see = 0;
         layers.forEach((l, i) => {
             see = withBit(see, i, l.xray && Array.isArray(opens.xray) && opens.xray.includes(l.id));
@@ -497,7 +557,9 @@ export const createExhibits = (THREE, env) => {
         const start = opens.sim && typeof opens.sim === 'object' ? opens.sim : {};
         const sim = x.ex.sim && x.ex.sim.available ? {s: 0, acc: [], values: x.ex.sim.params.map((p) => (Number.isFinite(
             Number(start[p.id])) ? Math.min(p.max, Math.max(p.min, Number(start[p.id]))) : p.default))} : null;
-        return {n: 0, from: '', phase: Number(opens.t) || 0, rate: openingRate(opens, !!sim, speed), speed: speed,
+        // A phenomenon that is stopped at its moments does not start by itself for somebody who asked for less motion.
+        const rate = bySim(x) && reduced() ? 0 : openingRate(opens, !!sim, speed);
+        return {n: 0, from: '', phase: Number(opens.t) || 0, rate: rate, speed: speed,
             t0: Date.now(), layers: mask, highlight: -1, marker: -1, plane: cut,
             explode: Math.min(1, Math.max(0, Number(opens.explode) || 0)), xray: see, sim: sim};
     };
@@ -533,7 +595,7 @@ export const createExhibits = (THREE, env) => {
                 node.traverse((o) => {
                     if (o.isMesh) {
                         // Each part's own materials, so a highlight touches only it.
-                        o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
+                        o.material = Array.isArray(o.material) ? o.material.map(copyMaterial) : copyMaterial(o.material);
                         meshes.push(o);
                     }
                 });
@@ -561,9 +623,9 @@ export const createExhibits = (THREE, env) => {
         x.insideLabel = null;
         x.insideCount = 0;
         // Where a group stands round it (exhibitplaces.js), clear of the room's furniture, marked on the floor.
-        // (A room's own exhibit, which a visitor flies round, has no standing places.)
+        // (A room's own exhibit, which a visitor flies round, has no standing places; a phenomenon stands on the floor.)
         x.marks = [];
-        x.places = ex.builtin ? [] : buildPlaces(x, record);
+        x.places = ex.builtin && !bySim(x) ? [] : buildPlaces(x, record);
         exhibits.set(x.id, x);
         showReopen();
         loadSim(x);
@@ -609,6 +671,32 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * The parts of an exhibit that its module has drawn itself: named now, so that they can be pointed at, hidden, seen through
+     * and cut like a model's.
+     *
+     * @param {Object} x The exhibit.
+     * @param {Object} [nodes] {part: its object}; without, the module names none.
+     */
+    const adopt = (x, nodes) => {
+        if (!nodes) {
+            return;
+        }
+        x.parts.forEach((part) => {
+            part.object = nodes[part.node] || null;
+            part.meshes = [];
+            if (part.object) {
+                part.object.traverse((o) => {
+                    if (o.isMesh && !o.userData.plain) {
+                        o.material = Array.isArray(o.material) ? o.material.map(copyMaterial) : copyMaterial(o.material);
+                        part.meshes.push(o);
+                    }
+                });
+            }
+        });
+        tools.setup(x);
+    };
+
+    /**
      * Load an exhibit's simulation module (vrroomsim_<name>/sim), only when such an exhibit is in the room. Without the
      * module on this site (or when it fails to load), the exhibit shows without it and its panel says so.
      *
@@ -623,10 +711,12 @@ export const createExhibits = (THREE, env) => {
         if (!sim || x.simfail || typeof window.require !== 'function') {
             return;
         }
-        window.require([name], (module) => {
+        window.require([name], (loaded) => {
             if (!exhibits.has(x.id)) {
                 return;
             }
+            // A module whose variants differ in more than their picture gives the one this exhibit is.
+            const module = typeof loaded.bind === 'function' ? loaded.bind(sim.variant) : loaded;
             // A room's own exhibit is all drawn by its module, into its (empty) model, so it is picked like a model.
             const parent = x.ex.builtin ? x.model : (x.model.parent || x.group);
             // Its dates and times in the user's time zone (the moment itself stays UTC).
@@ -636,8 +726,13 @@ export const createExhibits = (THREE, env) => {
             }
             x.sim = {module: module, parent: parent,
                 run: module.create(THREE, {box: sim.box, seed: module.hashSeed(x.id), parent: parent,
-                    timezone: timezone, variant: sim.variant, ready: () => {
+                    timezone: timezone, variant: sim.variant,
+                    title: x.ex.title, words: x.ex.words || {},
+                    titles: Object.fromEntries(x.parts.map((p) => [p.node, p.title || p.node])),
+                    minor: x.parts.filter((p) => p.minor).map((p) => p.node),
+                    ready: (nodes) => {
                         // A module of several machines has loaded this one: it can be drawn now.
+                        adopt(x, nodes);
                         x.simdrawn = '';
                         apply(x);
                     }})};
@@ -672,6 +767,26 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * Whether nobody here needs to see an exhibit go: this person is not near it, does not work it (its panel, a handle), and
+     * follows nobody who shows it from beside it.
+     *
+     * @param {Object} x The exhibit.
+     * @returns {boolean}
+     */
+    const isFar = (x) => {
+        const feet = typeof env.position === 'function' ? env.position() : null;
+        if (!feet || open === x || x.held) {
+            x.far = false;
+            return false;
+        }
+        x.group.getWorldPosition(goalAt);
+        const off = (at) => Math.hypot(at[0] - goalAt.x, at[2] - goalAt.z) - Math.max(x.ex.size[0], x.ex.size[2]) / 2;
+        const shows = heads.get(x.record.from);
+        x.far = off(feet) > WAKES[x.far === false ? 1 : 0] && !(shows && off(shows) < WAKES[1]);
+        return x.far;
+    };
+
+    /**
      * Draw an exhibit's simulation at time t and read its outputs (with reduced motion asked for, the particles are
      * drawn again only when a value changes; the readouts go on).
      *
@@ -687,12 +802,17 @@ export const createExhibits = (THREE, env) => {
         const hand = x.machine ? x.machine.hand : null;
         const key = x.record.sim.values.concat(hand ? [hand.drag].concat([hand.held, hand.over].map((o) => (o ? o.id : ''))) : [])
             .join('|');
-        const still = typeof env.reducedMotion === 'function' && env.reducedMotion();
-        if (!still || x.simdrawn !== key) {
-            x.sim.run.draw(acc, x.record.sim.values, {still: still, hand: hand});
+        const still = reduced();
+        // (A phenomenon with moments goes when it is asked to, tick().)
+        if (!still || bySim(x) || x.simdrawn !== key) {
+            const far = bySim(x) && isFar(x);
+            tools.shine(x);
+            x.sim.run.draw(acc, x.record.sim.values, {still: still, hand: hand, far: far, mark: x.changes || 0,
+                eye: camera.getWorldPosition(eye),
+                chosen: x.parts[x.record.highlight] ? x.parts[x.record.highlight].node : ''});
             x.simdrawn = key;
         }
-        x.simout = x.sim.run.outputs(acc, x.record.sim.values);
+        x.simout = x.sim.run.outputs(acc, x.record.sim.values, x.record.rate || x.record.speed);
         x.simshown = simShown(x.sim.module, acc, x.record.sim.values);
     };
 
@@ -881,7 +1001,8 @@ export const createExhibits = (THREE, env) => {
             tools.update(x, x.record);
             return;
         }
-        const t = clockAt(x.record, x.ex.time.loop, now);
+        // With less motion asked for, what somebody else set going stands still here, each time where it was set.
+        const t = bySim(x) && reduced() && !x.moving ? x.record.phase : clockAt(x.record, x.ex.time.loop, now);
         // Whether a hand is on one of its handles (a goal counts only without).
         x.held = !!(x.machine && x.machine.hand.held);
         if (x.mixer) {
@@ -895,7 +1016,7 @@ export const createExhibits = (THREE, env) => {
             showSim(x);
         }
         tools.update(x, x.record);
-        if (x.record.rate !== 0 && x.last !== undefined) {
+        if (x.record.rate !== 0 && x.last !== undefined && !bySim(x)) {
             (x.ex.time.markers || []).forEach((m) => {
                 const passed = x.last <= t ? m.t > x.last && m.t <= t : m.t > x.last || m.t <= t;
                 if (passed) {
@@ -904,6 +1025,19 @@ export const createExhibits = (THREE, env) => {
             });
         }
         x.last = t;
+    };
+
+    /**
+     * An exhibit has another record: no moment was passed on the way to it, and one at rest wakes.
+     *
+     * @param {Object} x The exhibit.
+     * @param {boolean} own Whether this person did it.
+     * @param {number} [rate] The rate it was given; one they set going themselves goes with less motion asked for, too.
+     */
+    const stirred = (x, own, rate) => {
+        x.moving = x.moving || !!(own && rate);
+        x.last = undefined;
+        x.changes = (x.changes || 0) + 1;
     };
 
     /**
@@ -956,7 +1090,7 @@ export const createExhibits = (THREE, env) => {
             x.following = false;
         }
         x.record = record;
-        x.last = undefined;
+        stirred(x, own, change.rate);
         apply(x);
     };
 
@@ -969,22 +1103,31 @@ export const createExhibits = (THREE, env) => {
     const onlyLooking = (fields) => Object.keys(fields).every((key) => key === 'highlight');
 
     /**
+     * How far feet stand from an exhibit's footprint (0 or less: within it).
+     *
+     * @param {Object} x The exhibit.
+     * @param {number[]|null} feet [x, y, z]
+     * @returns {number} m; Infinity on another floor
+     */
+    const farFrom = (x, feet) => {
+        if (!Array.isArray(feet)) {
+            return Infinity;
+        }
+        const at = new THREE.Vector3();
+        x.group.getWorldPosition(at);
+        const size = x.ex.size || [1, 1, 1];
+        return Math.abs(feet[1] - at.y) >= 2 ? Infinity
+            : Math.hypot(feet[0] - at.x, feet[2] - at.z) - Math.max(size[0], size[2]) / 2;
+    };
+
+    /**
      * Whether feet stand at an exhibit: within its footprint and NEAR round it.
      *
      * @param {Object} x The exhibit.
      * @param {number[]|null} feet [x, y, z]
      * @returns {boolean}
      */
-    const atExhibit = (x, feet) => {
-        if (!Array.isArray(feet)) {
-            return false;
-        }
-        const at = new THREE.Vector3();
-        x.group.getWorldPosition(at);
-        const size = x.ex.size || [1, 1, 1];
-        const reach = Math.max(size[0], size[2]) / 2 + NEAR;
-        return Math.hypot(feet[0] - at.x, feet[2] - at.z) <= reach && Math.abs(feet[1] - at.y) < 2;
-    };
+    const atExhibit = (x, feet) => farFrom(x, feet) <= NEAR;
 
     /**
      * The exhibit part under a point of the view.
@@ -1002,7 +1145,7 @@ export const createExhibits = (THREE, env) => {
             if (!x.group.visible) {
                 return;
             }
-            const hit = raycaster.intersectObject(x.model, true).find((h) => h.object.visible);
+            const hit = meant(raycaster.intersectObject(x.model, true));
             if (hit && (!best || hit.distance < best.distance)) {
                 let index = -1;
                 for (let o = hit.object; o && o !== x.model && index < 0; o = o.parent) {
@@ -1016,6 +1159,37 @@ export const createExhibits = (THREE, env) => {
             }
         });
         return best;
+    };
+
+    /**
+     * The closed phenomenon whose outline (its box) is under a point of the view, with nothing of the room before it: many have
+     * thin parts only, and gaps between them.
+     *
+     * @param {Object} ndc {x, y}
+     * @returns {Object|null} The exhibit.
+     */
+    const outlined = (ndc) => {
+        raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
+        const {ray} = raycaster;
+        const point = new THREE.Vector3();
+        let best = null;
+        exhibits.forEach((x) => {
+            if (!bySim(x) || x === open || !x.group.visible || !x.model.parent) {
+                return;
+            }
+            const [wide, high, deep] = x.ex.size || [1, 1, 1];
+            const box = new THREE.Box3(new THREE.Vector3(-wide / 2, 0, -deep / 2), new THREE.Vector3(wide / 2, high, deep / 2));
+            const frame = x.model.parent;
+            frame.updateWorldMatrix(true, false);
+            const own = ray.clone().applyMatrix4(frame.matrixWorld.clone().invert());
+            if (box.containsPoint(own.origin) || !own.intersectBox(box, point)) {
+                return;
+            }
+            const distance = point.applyMatrix4(frame.matrixWorld).distanceTo(ray.origin);
+            best = best && best.distance <= distance ? best : {x, distance};
+        });
+        const walls = best && typeof env.obstacles === 'function' ? raycaster.intersectObjects(env.obstacles(), false) : [];
+        return best && !walls.some((hit) => hit.distance < best.distance) ? best.x : null;
     };
 
     /**
@@ -1047,12 +1221,23 @@ export const createExhibits = (THREE, env) => {
     // The panel: title, time (play, speed, scrub, moments), layers, parts, following.
     const isWorked = (x) => !!x.machine && x.machine.handles.length > 0;
     const openPanel = (x) => {
+        const fresh = open !== x;
+        if (fresh && q('card')) {
+            // What stood there was a part of the exhibit that was open before.
+            q('card').classList.add('d-none');
+        }
         open = x;
         lastOpen = x;
         once(x.id);
         showPanel(x);
         if (panel) {
             panel.classList.remove('d-none');
+        }
+        if (fresh && bySim(x) && typeof window.matchMedia === 'function' && window.matchMedia(PHONE).matches) {
+            // On a phone held sideways the panel would hide the exhibit one has just touched: its title, play and moments only.
+            foldPanel(!isSheet());
+        } else if (fresh && isSheet()) {
+            foldPanel(false);
         }
         showReopen();
     };
@@ -1068,12 +1253,14 @@ export const createExhibits = (THREE, env) => {
      * Fold the panel away to its title, or open it out again.
      *
      * @param {boolean} fold Whether to fold it.
+     * @param {boolean} [left] Whether because one walked away: then its title is all that stays.
      */
-    const foldPanel = (fold) => {
+    const foldPanel = (fold, left = false) => {
         if (!panel) {
             return;
         }
         panel.classList.toggle('vrroom-exhibit-collapsed', fold);
+        panel.classList.toggle('vrroom-exhibit-left', fold && left);
         const button = panel.querySelector('[data-action="vrroom-exhibit-collapse"]');
         if (button) {
             button.setAttribute('aria-expanded', fold ? 'false' : 'true');
@@ -1081,6 +1268,10 @@ export const createExhibits = (THREE, env) => {
         hideTip();
         showReopen();
     };
+    const sheet = createSheet({camera, canvas, panel, ring: canvas.parentElement && canvas.parentElement.querySelector
+        ? canvas.parentElement.querySelector('.vrroom-crosshair') : null, fold: (on) => foldPanel(on, on),
+        isStill: () => typeof env.reducedMotion === 'function' && env.reducedMotion()});
+
     /**
      * The toolbar's button for the exhibit's controls: there while the room has an exhibit, pressed while they are open
      * and not folded away.
@@ -1116,7 +1307,7 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         // The one in the middle of the view, else the last one open, else the nearest.
-        const faced = pick({x: 0, y: 0});
+        const faced = pick(middleOf(camera));
         let x = faced && faced.distance <= FACED ? faced.x : null;
         x = x || (lastOpen && exhibits.get(lastOpen.id) === lastOpen ? lastOpen : null);
         const feet = typeof env.position === 'function' ? env.position() : null;
@@ -1150,6 +1341,14 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         q('title').textContent = x.ex.title || x.item.name || '';
+        const about = panel.querySelector('[data-action="vrroom-exhibit-about"]');
+        if (about && about.dataset.exhibit !== x.id) {
+            about.dataset.exhibit = x.id;
+            about.classList.toggle('d-none', !x.ex.about);
+            about.setAttribute('aria-expanded', 'false');
+            q('about').classList.add('d-none');
+            q('about').textContent = x.ex.about || '';
+        }
         // Its controls scroll from the keyboard too, named by its title.
         keyboardScroll(q('body'), q('title').textContent);
         showReadouts(x, Date.now());
@@ -1275,11 +1474,15 @@ export const createExhibits = (THREE, env) => {
         if (!list) {
             return;
         }
-        const values = offers(x, 'readouts') ? x.gauges.values(timeOf(x, now)) : [];
+        const some = counting(x, 'shows', timeOf(x, now));
+        const counts = (v) => !some || some.includes((x.ex.readouts.find((r) => r.id === v.id) || {}).output);
+        const values = offers(x, 'readouts') ? x.gauges.values(timeOf(x, now)).filter(counts) : [];
+        const which = [x.id, ...values.map((v) => v.id)].join(' ');
         list.classList.toggle('d-none', !values.length);
-        if (list.dataset.exhibit !== x.id) {
-            list.dataset.exhibit = x.id;
-            list.replaceChildren(...values.flatMap((v) => {
+        if (list.dataset.exhibit !== which) {
+            list.dataset.exhibit = which;
+            const heads = headings(values);
+            list.replaceChildren(...values.flatMap((v, i) => {
                 const dt = document.createElement('dt');
                 dt.textContent = v.title || v.id;
                 const dd = document.createElement('dd');
@@ -1292,7 +1495,13 @@ export const createExhibits = (THREE, env) => {
                 line.dataset.action = 'vrroom-exhibit-readout';
                 line.dataset.readout = v.id;
                 dd.append(line);
-                return [dt, dd];
+                if (!heads[i]) {
+                    return [dt, dd];
+                }
+                const head = document.createElement('dt');
+                head.className = 'vrroom-exhibit-readoutgroup';
+                head.textContent = heads[i];
+                return [head, dt, dd];
             }));
         }
         // A simulation may give an output a tooltip (outputs().tips: the orrery's time in UTC).
@@ -1467,7 +1676,7 @@ export const createExhibits = (THREE, env) => {
         const scrub = q('scrub');
         // A simulation with no clip has no moments to scrub to: play, pause and speed only.
         scrub.classList.toggle('d-none', !time.clips.length);
-        q('markers').classList.toggle('d-none', !time.clips.length);
+        q('markers').classList.toggle('d-none', !time.clips.length && !time.bysim);
         scrub.max = String(time.loop);
         scrub.value = String(Math.round(clockAt(r, time.loop, Date.now()) * 100) / 100);
         const markers = q('markers');
@@ -1483,6 +1692,10 @@ export const createExhibits = (THREE, env) => {
                 return b;
             }));
         }
+        // Only the moments a phenomenon has as it is set now (all of them until it has loaded).
+        const now = bySim(x) && x.sim && r.sim ? Object.keys(x.sim.module.moments(r.sim.values)) : [];
+        markers.querySelectorAll('button').forEach((b) =>
+            b.classList.toggle('d-none', now.length > 0 && !now.includes(time.markers[Number(b.dataset.index)].id)));
     };
 
     /**
@@ -1719,7 +1932,7 @@ export const createExhibits = (THREE, env) => {
         }
         note.classList.add('d-none');
         const values = x.record.sim ? x.record.sim.values : sim.params.map((p) => p.default);
-        arrangePanel(q);
+        arrangePanel(q, bySim(x));
         // Built again when another exhibit opens.
         if (list.dataset.exhibit !== x.id) {
             list.dataset.exhibit = x.id;
@@ -1763,7 +1976,19 @@ export const createExhibits = (THREE, env) => {
             }));
             fitRows(list);
         }
+        // What does nothing as it is set now is not offered; its value is kept.
+        const some = counting(x, 'offers');
         sim.params.forEach((p, i) => {
+            if (some && !p.local) {
+                const control = list.querySelector(`div[role="group"][data-index="${i}"], input[data-index="${i}"]`);
+                const row = control && control.tagName === 'INPUT' ? control.parentNode : control;
+                if (row) {
+                    row.classList.toggle('d-none', !some.includes(p.id));
+                }
+                if (!some.includes(p.id)) {
+                    return;
+                }
+            }
             if (Array.isArray(p.choices) && p.choices.length) {
                 const group = list.querySelector(`div[role="group"][data-index="${i}"]`);
                 // Its name, and what is chosen (the buttons' words may be cut short in a narrow panel).
@@ -1877,6 +2102,36 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * Go to a marked moment, which counts as reached. A phenomenon stops there, to be looked at.
+     *
+     * @param {Object} x The exhibit.
+     * @param {Object} marker One of its time.markers.
+     */
+    const goMoment = (x, marker) => {
+        const index = x.ex.time.markers.indexOf(marker);
+        if (bySim(x)) {
+            if (!x.sim || !x.record.sim) {
+                return;
+            }
+            const t = Math.round(clockAt(x.record, x.ex.time.loop, Date.now()) * 1000) / 1000;
+            const values = x.record.sim.values;
+            const acc = x.sim.module.at(marker.id, simAcc(x, x.record.sim, t), values);
+            if (!acc) {
+                return;
+            }
+            // Where its moments are seen inside only, it is opened for them, unless one has shut it oneself.
+            const {cut} = x.ex;
+            const inside = cut && cut.moments && offers(x, 'cut') && x.record.plane === null && !x.shut
+                ? {plane: (cut.planes[0].min + cut.planes[0].max) / 2} : {};
+            change(x, {...inside, phase: t, rate: 0, marker: index,
+                sim: {s: t, acc: acc.map((v) => Math.round(v * SIM_ROUND) / SIM_ROUND), values: values}});
+        } else {
+            change(x, {phase: marker.t, marker: index});
+        }
+        once(eventId(x.id, 'marker', marker.id));
+    };
+
+    /**
      * The panel's buttons, by their data-action: each is given the open exhibit and the button.
      */
     const ACTIONS = {
@@ -1902,13 +2157,17 @@ export const createExhibits = (THREE, env) => {
             const playing = x.record.rate !== 0;
             change(x, {rate: playing ? 0 : (x.record.speed || 1)});
             const t = clockAt(x.record, x.ex.time.loop, Date.now());
-            say(playing ? 'exhibitpausedat' : 'exhibitplayingat', momentOf(x, t));
+            const at = momentOf(x, t);
+            if (at) {
+                say(playing ? 'exhibitpausedat' : 'exhibitplayingat', at);
+            } else {
+                say(playing ? 'exhibitpaused' : 'exhibitplaying');
+            }
         },
         'vrroom-exhibit-marker': (x, target) => {
             const marker = (x.ex.time.markers || [])[Number(target.dataset.index)];
             if (marker) {
-                change(x, {phase: marker.t, marker: Number(target.dataset.index)});
-                once(eventId(x.id, 'marker', marker.id));
+                goMoment(x, marker);
                 say('exhibitjumped', marker.title || marker.id);
             }
         },
@@ -1924,6 +2183,12 @@ export const createExhibits = (THREE, env) => {
         },
         'vrroom-exhibit-collapse': () => foldPanel(!panel.classList.contains('vrroom-exhibit-collapsed')),
         'vrroom-exhibit-section': (x, target) => toggleSection(target),
+        // The "?" by its title: how the exhibit is simplified, and what it leaves out.
+        'vrroom-exhibit-about': (x, target) => {
+            const on = target.getAttribute('aria-expanded') !== 'true';
+            target.setAttribute('aria-expanded', on ? 'true' : 'false');
+            q('about').classList.toggle('d-none', !on);
+        },
     };
 
     // The panel's controls.
@@ -1962,6 +2227,7 @@ export const createExhibits = (THREE, env) => {
         },
         cuton: (x, t) => {
             const range = x.ex.cut.planes[0];
+            x.shut = !t.checked;
             change(x, {plane: t.checked ? (range.min + range.max) / 2 : null});
             say(t.checked ? 'exhibitcutopen' : 'exhibitcutclosed', '50%');
         },
@@ -2067,13 +2333,21 @@ export const createExhibits = (THREE, env) => {
     }
 
     /**
-     * The moment a time is at: the latest marker at or before it, else the time in seconds.
+     * The moment a time is at: the latest marker at or before it, else the time in seconds. A phenomenon's is named only while
+     * it is so: at it and just after, or, where it begins a stage, until the next one.
      *
      * @param {Object} x The exhibit.
      * @param {number} t Seconds.
      * @returns {string}
      */
     const momentOf = (x, t) => {
+        if (bySim(x)) {
+            const stages = x.ex.time.markers.filter((m) => m.stage).map((m) => m.id);
+            const id = x.sim && x.record.sim ? x.sim.module.now(simAcc(x, x.record.sim, t), x.record.sim.values,
+                {speed: x.record.rate || x.record.speed || 1, stages: stages}) : '';
+            const at = x.ex.time.markers.find((m) => m.id === id);
+            return at ? (at.title || at.id) : '';
+        }
         const markers = (x.ex.time && x.ex.time.markers) || [];
         const before = markers.filter((m) => m.t <= t + 1e-6).sort((a, b) => b.t - a.t)[0];
         return before ? (before.title || before.id) : `${Math.round(t * 10) / 10} s`;
@@ -2098,11 +2372,12 @@ export const createExhibits = (THREE, env) => {
      * @param {Object} rec {n, from, t: [phase, rate, t0 local], l, h, m}
      */
     const take = (x, rec) => {
-        x.record = {n: rec.n, from: rec.from, phase: rec.t[0], rate: rec.t[1], t0: rec.t[2],
-            speed: rec.t[1] !== 0 ? rec.t[1] : (x.record.speed || 1), layers: rec.l, highlight: rec.h,
+        const rate = capped(x, rec.t[1]);
+        x.record = {n: rec.n, from: rec.from, phase: rec.t[0], rate: rate, t0: rec.t[2],
+            speed: rate !== 0 ? rate : (x.record.speed || 1), layers: rec.l, highlight: rec.h,
             marker: rec.m, plane: rec.p === undefined ? null : rec.p, explode: rec.a || 0, xray: rec.x || 0,
             sim: simOf(x, rec.v) || x.record.sim};
-        x.last = undefined;
+        stirred(x, false, 0);
         apply(x);
     };
 
@@ -2234,15 +2509,33 @@ export const createExhibits = (THREE, env) => {
             change(x, r.rate !== 0 ? {speed: speed, rate: speed} : {speed: speed});
             return true;
         }
-        const markers = (time.markers || []).slice().sort((a, b) => a.t - b.t);
-        const t = clockAt(r, time.loop, Date.now());
-        const found = action === 'next' ? markers.find((m) => m.t > t + 0.01) || markers[0]
-            : markers.slice().reverse().find((m) => m.t < t - 0.05) || markers[markers.length - 1];
+        const {markers, t, near} = momentsNow(x);
+        const found = action === 'next' ? markers.find((m) => m.t > t + near[0]) || markers[0]
+            : markers.slice().reverse().find((m) => m.t < t - near[1]) || markers[markers.length - 1];
         if (found) {
-            change(x, {phase: found.t, marker: time.markers.indexOf(found)});
-            once(eventId(x.id, 'marker', found.id));
+            goMoment(x, time.markers.find((m) => m.id === found.id));
         }
         return true;
+    };
+
+    /**
+     * An exhibit's marked moments in their order, and where it is among them: seconds of its clip, or shares of a phenomenon's
+     * cycle.
+     *
+     * @param {Object} x The exhibit.
+     * @returns {Object} {markers: [{id, t}], t, near: how close to the next one and the one before counts as at it}
+     */
+    const momentsNow = (x) => {
+        const r = x.record;
+        const now = clockAt(r, x.ex.time.loop, Date.now());
+        const all = x.ex.time.markers || [];
+        const sorted = (list) => list.filter((m) => Number.isFinite(m.t)).sort((a, b) => a.t - b.t);
+        if (!bySim(x)) {
+            return {markers: sorted(all.slice()), t: now, near: [0.01, 0.05]};
+        }
+        const when = x.sim && r.sim ? x.sim.module.moments(r.sim.values) : {};
+        return {markers: sorted(all.map((m) => ({id: m.id, t: when[m.id]}))),
+            t: x.sim && r.sim ? simAcc(x, r.sim, now)[0] % 1 : 0, near: [0.001, 0.001]};
     };
 
     /**
@@ -2259,7 +2552,10 @@ export const createExhibits = (THREE, env) => {
         const looks = {
             layers: () => change(x, {layers: withBit(r.layers, 0, !hasBit(r.layers, 0))}),
             xray: () => firstxray >= 0 && change(x, {xray: withBit(r.xray || 0, firstxray, !hasBit(r.xray || 0, firstxray))}),
-            cut: () => change(x, {plane: r.plane === null && range ? (range.min + range.max) / 2 : null}),
+            cut: () => {
+                x.shut = r.plane !== null;
+                change(x, {plane: r.plane === null && range ? (range.min + range.max) / 2 : null});
+            },
             cutless: () => moveCut(x, -0.1),
             cutmore: () => moveCut(x, 0.1),
             apartless: () => change(x, {explode: Math.max(0, (r.explode || 0) - 0.25)}),
@@ -2285,7 +2581,9 @@ export const createExhibits = (THREE, env) => {
         const size = x.ex.size || [1, 1, 1];
         const mounted = record.mount ? record.mount.position.y : 0;
         const side = x.gauges && x.gauges.meshes.length ? x.gauges.side : 0;
-        const local = placesFor(size, mounted, record.viewDistance || 1.7, side);
+        // All of a phenomenon is to be seen beside its panel.
+        const front = Math.max(record.viewDistance || 1.7, bySim(x) ? size[0] / 2 / BESIDE + size[2] / 2 : 0);
+        const local = placesFor(size, mounted, front, side);
         const room = typeof env.room === 'function' ? env.room() : null;
         x.group.updateMatrixWorld(true);
         const base = x.group.getWorldPosition(new THREE.Vector3());
@@ -2412,6 +2710,68 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
+     * How much of the view's width the open panel covers, from its left edge.
+     *
+     * @returns {number} 0 where it is closed, or (a phone) leaves no room beside it.
+     */
+    const covered = () => {
+        if (!open || !panel || panel.classList.contains('d-none') || panel.classList.contains('vrroom-exhibit-collapsed')) {
+            return 0;
+        }
+        const [view, over] = [canvas.getBoundingClientRect(), panel.getBoundingClientRect()];
+        const share = (over.right - view.left) / (view.width || 1);
+        return share > 0 && share < 0.55 ? share : 0;
+    };
+
+    /**
+     * How far beside an exhibit one looks so that it stands in the part of the view the panel leaves free.
+     *
+     * @param {Object} x The exhibit.
+     * @returns {number} In parts of the distance.
+     */
+    const shiftOf = (x) => (bySim(x) && open === x
+        ? Math.tan(camera.fov * Math.PI / 360) * camera.aspect * covered() : PANEL_SHIFT);
+
+    /**
+     * A point beside another one, to its left as seen from a place.
+     *
+     * @param {number[]} look [x, y, z]
+     * @param {Object} from {x, z}
+     * @param {number} shift How far, in parts of the distance.
+     * @returns {number[]}
+     */
+    const asideOf = (look, from, shift) => {
+        const [fx, fz] = [look[0] - from.x, look[2] - from.z];
+        return [look[0] + fz * shift, look[1], look[2] - fx * shift];
+    };
+
+    /**
+     * Whether all of an exhibit is seen beside the open panel.
+     *
+     * @param {Object} x The exhibit.
+     * @returns {boolean}
+     */
+    const isInView = (x) => {
+        const [w, h, d] = x.ex.size || [1, 1, 1];
+        const mount = x.model.parent ? x.model.parent.position.y : 0;
+        const left = covered() * 2 - 1;
+        camera.updateMatrixWorld();
+        return [-w / 2, w / 2].every((px) => [mount, mount + h].every((py) => [-d / 2, d / 2].every((pz) => {
+            const p = x.group.localToWorld(new THREE.Vector3(px, py, pz)).project(camera);
+            return p.z < 1 && p.x >= left && p.x <= 1 && Math.abs(p.y) <= 1;
+        })));
+    };
+
+    /**
+     * Whether somebody presents an exhibit from the presenter's place: they face the group, not the exhibit.
+     *
+     * @param {Object} x The exhibit.
+     * @param {boolean} presenter Whether this person presents.
+     * @returns {boolean}
+     */
+    const isPresented = (x, presenter) => presenter && x.places.some((p) => p.row === 'presenter');
+
+    /**
      * Step up to an exhibit: walk to a place of its own, unless standing on one already (or near it with none free).
      * Its presenter's place for a person who presents; the back row for a level view; else the nearest free place in
      * front. Without places (no room), the walk to its viewing spot of before.
@@ -2420,7 +2780,9 @@ export const createExhibits = (THREE, env) => {
      */
     const stepUp = (x) => {
         const feet = typeof env.position === 'function' ? env.position() : null;
-        if (!feet || typeof env.walkTo !== 'function') {
+        // (Its panel hides nothing in a headset: opening it there turns and moves nobody.)
+        const isWorn = typeof env.isXr === 'function' && env.isXr();
+        if (!feet || typeof env.walkTo !== 'function' || (isWorn && bySim(x))) {
             return;
         }
         if (!x.places.length) {
@@ -2428,7 +2790,14 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         const presenter = typeof env.isPresenter === 'function' && env.isPresenter();
+        if (bySim(x) && !isPresented(x, presenter) && isInView(x)) {
+            return;
+        }
         if (staysOnPlace(x, feet, presenter)) {
+            // There already: only turned, where the open panel would hide some of a phenomenon.
+            if (bySim(x) && !isPresented(x, presenter)) {
+                env.walkTo(feet, asideOf(viewOf(x).look, {x: feet[0], z: feet[2]}, shiftOf(x)), true);
+            }
             return;
         }
         const place = choosePlace(x.places.filter((p) => !taken(p)), feet,
@@ -2448,10 +2817,7 @@ export const createExhibits = (THREE, env) => {
         if (!(typeof env.isXr === 'function' && env.isXr())) {
             // On a screen the exhibit's panel covers the left of the view: aim a little to its left so what one came
             // to see sits in the clear part (PANEL_SHIFT of the distance).
-            const fx = view.look[0] - place.x;
-            const fz = view.look[2] - place.z;
-            const d = Math.hypot(fx, fz) || 1;
-            view.look = [view.look[0] - (-fz / d) * PANEL_SHIFT * d, view.look[1], view.look[2] - (fx / d) * PANEL_SHIFT * d];
+            view.look = asideOf(view.look, place, shiftOf(x));
         }
         setGoal({x: place.x, z: place.z, exhibit: x});
         if (place.row === 'presenter') {
@@ -2798,6 +3164,8 @@ export const createExhibits = (THREE, env) => {
             if (want) {
                 want.group.getWorldPosition(focusAt);
             }
+            sheet.update({open: open, isWorn: xr,
+                far: open && typeof env.position === 'function' ? farFrom(open, env.position()) : 0}, now);
             lens.update(!!want && !xr, want ? focusAt.toArray() : null, now,
                 xr || (typeof env.reducedMotion === 'function' && env.reducedMotion()));
             if (open) {
@@ -2821,10 +3189,15 @@ export const createExhibits = (THREE, env) => {
             if (!hit) {
                 return false;
             }
-            stepUp(hit.x);
+            // The click that opens a phenomenon chooses nothing of it yet.
+            const own = bySim(hit.x);
+            const first = own && open !== hit.x;
+            if (!own) {
+                stepUp(hit.x);
+            }
             if (hit.readout) {
                 readReadout(hit.x, hit.readout);
-            } else if (hit.index >= 0 && offers(hit.x, 'parts')) {
+            } else if (hit.index >= 0 && offers(hit.x, 'parts') && !first) {
                 readPart(hit.x, hit.index);
             } else if (isWorked(hit.x)) {
                 once(hit.x.id);
@@ -2833,6 +3206,26 @@ export const createExhibits = (THREE, env) => {
             } else {
                 openPanel(hit.x);
             }
+            if (first) {
+                // Once only, and with the panel there: whoever works at it already keeps the view they chose.
+                stepUp(hit.x);
+            }
+            return true;
+        },
+
+        /**
+         * A click or tap that met nothing else: a closed phenomenon whose outline is there opens.
+         *
+         * @param {Object} ndc {x, y}
+         * @returns {boolean} Whether one took it.
+         */
+        clickOutline(ndc) {
+            const x = outlined(ndc);
+            if (!x) {
+                return false;
+            }
+            openPanel(x);
+            stepUp(x);
             return true;
         },
 
@@ -2872,8 +3265,8 @@ export const createExhibits = (THREE, env) => {
             if (!x) {
                 return false;
             }
-            stepUp(x);
             openPanel(x);
+            stepUp(x);
             return true;
         },
 
@@ -2969,6 +3362,16 @@ export const createExhibits = (THREE, env) => {
         },
 
         /**
+         * Whether a phenomenon's panel is open: a rim round all its parts would cover the colours that tell them apart.
+         *
+         * @param {string} id The item id.
+         * @returns {boolean}
+         */
+        opened(id) {
+            return !!open && open.id === id && bySim(open);
+        },
+
+        /**
          * An exhibit's record (for tests).
          *
          * @param {string} id The item id.
@@ -3028,6 +3431,7 @@ export const createExhibits = (THREE, env) => {
 
         /** Release everything. */
         dispose() {
+            sheet.dispose();
             canvas.removeEventListener('pointermove', hover);
             holds.dropAll();
             handlers.forEach(([type, handler]) => round.removeEventListener(type, handler, true));

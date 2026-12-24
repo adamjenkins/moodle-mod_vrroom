@@ -1,0 +1,36 @@
+{
+  "size": [2.4, 1.9, 0.5],
+  "params": [
+    {"id": "angle", "min": 5, "max": 90, "step": 1, "default": 45, "unit": "°"},
+    {"id": "speed", "min": 5, "max": 30, "step": 1, "default": 30, "unit": "m/s"},
+    {"id": "heavy", "min": 1, "max": 20, "step": 1, "default": 1, "unit": "×"},
+    {"id": "air", "min": 0, "max": 1, "step": 1, "default": 1, "unit": "", "names": 2}
+  ],
+  "outputs": [
+    {"id": "time", "unit": "s"},
+    {"id": "freespeed", "unit": "m/s"},
+    {"id": "airspeed", "optional": true, "unit": "m/s"},
+    {"id": "drag", "optional": true, "unit": "N"},
+    {"id": "weight", "unit": "N"},
+    {"id": "freerange", "unit": "m"},
+    {"id": "airrange", "optional": true, "unit": "m"},
+    {"id": "freeheight", "unit": "m"},
+    {"id": "airheight", "optional": true, "unit": "m"},
+    {"id": "freetime", "unit": "s"},
+    {"id": "airtime", "optional": true, "unit": "s"},
+    {"id": "slower", "unit": "×"}
+  ],
+  "words": ["weight", "drag"],
+  "moments": ["launch", "airtop", "freetop", "airland", "freeland"],
+  "layers": [{"id": "field"}, {"id": "free"}, {"id": "air"}, {"id": "speed"}, {"id": "forces"}],
+  "parts": [
+    {"id": "field", "layer": "field"},
+    {"id": "launcher", "layer": "field"},
+    {"id": "freeball", "layer": "free"},
+    {"id": "freetrail", "layer": "free"},
+    {"id": "airball", "layer": "air"},
+    {"id": "airtrail", "layer": "air"},
+    {"id": "speed", "layer": "speed"},
+    {"id": "forces", "layer": "forces"}
+  ]
+}

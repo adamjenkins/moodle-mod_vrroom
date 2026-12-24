@@ -30,6 +30,19 @@ export const BADGES = {
 };
 
 /**
+ * A material of its own that is drawn as the one it is made from: three.js' clone() leaves out what is added to a shader.
+ *
+ * @param {Object} material THREE.Material
+ * @returns {Object}
+ */
+export const copyMaterial = (material) => {
+    const copy = material.clone();
+    copy.onBeforeCompile = material.onBeforeCompile;
+    copy.customProgramCacheKey = material.customProgramCacheKey;
+    return copy;
+};
+
+/**
  * Find a region inside the VR room root.
  *
  * @param {HTMLElement} root The VR room root element.

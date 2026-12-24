@@ -1,0 +1,39 @@
+{
+  "size": [0.8, 1.75, 1.3],
+  "params": [
+    {"id": "driver", "min": 0, "max": 6, "step": 1, "default": 3, "unit": "", "names": 7},
+    {"id": "damped", "min": 0, "max": 2, "step": 1, "default": 0, "unit": "", "names": 3}
+  ],
+  "outputs": [
+    {"id": "time", "unit": "s"},
+    {"id": "bar", "unit": "", "names": 2},
+    {"id": "beat", "unit": "s"},
+    {"id": "widest", "unit": "", "names": 7},
+    {"id": "size1", "unit": "mm"},
+    {"id": "size2", "unit": "mm"},
+    {"id": "size3", "unit": "mm"},
+    {"id": "size4", "unit": "mm"},
+    {"id": "size5", "unit": "mm"},
+    {"id": "size6", "unit": "mm"},
+    {"id": "size7", "unit": "mm"},
+    {"id": "lag1", "unit": "°"},
+    {"id": "lag2", "unit": "°"},
+    {"id": "lag3", "unit": "°"},
+    {"id": "lag4", "unit": "°"},
+    {"id": "lag5", "unit": "°"},
+    {"id": "lag6", "unit": "°"},
+    {"id": "lag7", "unit": "°"},
+    {"id": "slower", "unit": "×"}
+  ],
+  "moments": ["start", "early", "leads", "steady", "middle"],
+  "layers": [{"id": "frame"}, {"id": "pendulums"}, {"id": "reach"}],
+  "parts": [
+    {"id": "frame", "layer": "frame"},
+    {"id": "bar", "layer": "frame"},
+    {"id": "dial", "layer": "frame"},
+    {"id": "strings", "layer": "pendulums"},
+    {"id": "bobs", "layer": "pendulums"},
+    {"id": "match", "layer": "pendulums"},
+    {"id": "reach", "layer": "reach"}
+  ]
+}

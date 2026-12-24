@@ -1,0 +1,53 @@
+{
+  "size": [2.02, 1.55, 0.66],
+  "params": [
+    {"id": "speed", "min": 600, "max": 6000, "step": 100, "default": 1500, "unit": "rpm"},
+    {"id": "advance", "min": 10, "max": 50, "step": 5, "default": 30, "unit": "°"},
+    {"id": "cylinder", "min": 1, "max": 4, "step": 1, "default": 1, "names": 4}
+  ],
+  "outputs": [
+    {"id": "stroke1", "unit": "", "names": 4},
+    {"id": "stroke2", "unit": "", "names": 4},
+    {"id": "stroke3", "unit": "", "names": 4},
+    {"id": "stroke4", "unit": "", "names": 4},
+    {"id": "angle", "unit": "°", "group": "followed"},
+    {"id": "piston", "unit": "mm", "group": "followed"},
+    {"id": "intake", "unit": "", "names": 2, "group": "followed"},
+    {"id": "exhaust", "unit": "", "names": 2, "group": "followed"},
+    {"id": "pressure", "unit": "bar", "optional": true, "group": "followed"},
+    {"id": "slower", "unit": "×"}
+  ],
+  "moments": ["burn", "pressure", "blowdown", "bottom", "opens", "closed", "spark"],
+  "words": ["angle", "pressure", "intake", "compression", "power", "exhaust"],
+  "layers": [
+    {"id": "casing", "xray": true},
+    {"id": "gas"},
+    {"id": "curve"},
+    {"id": "valves"},
+    {"id": "works"},
+    {"id": "drive"}
+  ],
+  "parts": [
+    {"id": "block", "layer": "casing", "minor": true},
+    {"id": "head", "layer": "casing", "minor": true},
+    {"id": "crankshaft", "layer": "works"},
+    {"id": "rods", "layer": "works", "minor": true},
+    {"id": "piston1", "layer": "works"},
+    {"id": "piston2", "layer": "works"},
+    {"id": "piston3", "layer": "works"},
+    {"id": "piston4", "layer": "works"},
+    {"id": "intakecam", "layer": "valves", "minor": true},
+    {"id": "exhaustcam", "layer": "valves", "minor": true},
+    {"id": "intakevalves", "layer": "valves"},
+    {"id": "exhaustvalves", "layer": "valves"},
+    {"id": "plugs", "layer": "valves"},
+    {"id": "gas", "layer": "gas"},
+    {"id": "belt", "layer": "drive"},
+    {"id": "pressurecurve", "layer": "curve"}
+  ],
+  "cut": {
+    "axis": "z", "min": -0.3, "max": 0.3, "cap": "#b5482f", "moments": true,
+    "keep": ["crankshaft", "rods", "piston1", "piston2", "piston3", "piston4", "intakecam", "exhaustcam", "intakevalves",
+      "exhaustvalves", "plugs", "gas", "belt", "pressurecurve"]
+  }
+}

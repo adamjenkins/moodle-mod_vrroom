@@ -36,6 +36,7 @@
 
 import Log from 'core/log';
 import {getString} from 'core/str';
+import {middleOf} from 'vrroomruntime_builtin/exhibitsheet';
 import {plainText} from 'vrroomruntime_builtin/util';
 
 /** How long a look at a station from inside its zone takes to count (s). */
@@ -115,7 +116,8 @@ const isShown = (object) => {
  * viewOf(record) → {look: [x, y, z]} (guide3d stationView: the content's middle) or null, rangeDwell() →
  * whether dwells count by range from the content (screen and VR), openZones() → ids of the station zones
  * whose visit is still open, inHand(item) → whether the item shows by itself where to take hold of it (a machine
- * whose grips are within reach of a mouse or finger): it has no outline then.
+ * whose grips are within reach of a mouse or finger): it has no outline then; opened(item) → whether one works it already, and
+ * sees the part one points at by itself: none either, by keyboard too.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env Env.
@@ -269,13 +271,36 @@ export const createStations = (THREE, env) => {
         });
     };
 
+    // Whether a mesh is in the room still, and not opened: an exhibit's part that is cut or see-through would show its rim's
+    // inside, over all that is in it.
+    const isWhole = (mesh) => {
+        let top = mesh;
+        while (top.parent) {
+            top = top.parent;
+        }
+        return top === scene3 && !mesh.userData.vrroomXray && !materialsOf(mesh).some((m) => (m.clippingPlanes || []).length);
+    };
+
     // Follow the outlined meshes (a carried object moves).
     const followOutline = () => {
         hulls.forEach((h) => {
+            h.mesh.updateWorldMatrix(true, false);
             h.hull.matrix.multiplyMatrices(h.mesh.matrixWorld, h.local);
             h.hull.matrixWorldNeedsUpdate = true;
-            h.hull.visible = isShown(h.mesh);
+            h.hull.visible = isShown(h.mesh) && isWhole(h.mesh);
         });
+    };
+
+    /**
+     * Whether an item has no outline while one points at it: one works it already (opened()), or stands at its grips.
+     *
+     * @param {Object|null} item
+     * @param {boolean} bykey Whether it is pointed at by keyboard.
+     * @returns {boolean}
+     */
+    const isBare = (item, bykey) => {
+        const says = (what) => typeof env[what] === 'function' && !!env[what](item);
+        return !!item && (says('opened') || (!bykey && says('inHand')));
     };
 
     // Point at an item (or nothing): outline it, or grow its marker, and show the pointer cursor.
@@ -287,7 +312,7 @@ export const createStations = (THREE, env) => {
         }
         // Whoever steps up to a machine, or back from it, points at the same item still. By keyboard nothing else shows which
         // one Enter opens, so there it always has its outline.
-        const bare = !!item && !bykey && typeof env.inHand === 'function' && !!env.inHand(item);
+        const bare = isBare(item, bykey);
         if (hovered.handle === handle && hovered.id === id && hovered.bare === bare) {
             return;
         }
@@ -318,7 +343,6 @@ export const createStations = (THREE, env) => {
         }
         hoverclock -= dt;
         if (hoverclock > 0) {
-            followOutline();
             return;
         }
         hoverclock = HOVER_INTERVAL;
@@ -327,10 +351,10 @@ export const createStations = (THREE, env) => {
         let item = null;
         try {
             if (bykey && !gaze) {
-                const middle = env.pick({x: 0, y: 0}, env.reach());
+                const middle = env.pick(middleOf(camera), env.reach());
                 item = middle && middle.kind === 'exhibit' ? middle : null;
             } else if (gaze) {
-                item = env.pick({x: 0, y: 0}, env.reach());
+                item = env.pick(middleOf(camera), env.reach());
             } else if (ndc) {
                 item = env.pick(ndc, Infinity);
             }
@@ -338,7 +362,6 @@ export const createStations = (THREE, env) => {
             item = null;
         }
         setHover(handle, item, !!item && !gaze && !bykey);
-        followOutline();
     };
 
     // Each frame: the dwell of every open station zone. With range dwells (on the screen and in VR) a
@@ -500,7 +523,17 @@ export const createStations = (THREE, env) => {
         },
 
         /**
-         * Each frame: dwells, the outline, and the next station's glow.
+         * Each frame, when all that moves has moved: the outline goes with it. (Before that it would stand where its thing was
+         * a frame ago.)
+         */
+        follow() {
+            if (!disposed) {
+                followOutline();
+            }
+        },
+
+        /**
+         * Each frame: dwells, what the pointer is on, and the next station's glow.
          *
          * @param {number} dt Seconds since the last frame.
          * @param {Set} awaiting Zones the walker is in whose visit waits for a deliberate act (with range

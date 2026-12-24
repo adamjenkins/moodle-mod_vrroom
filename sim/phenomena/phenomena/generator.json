@@ -1,0 +1,45 @@
+{
+  "size": [3.05, 1.7, 1.1],
+  "params": [
+    {"id": "speed", "min": 1000, "max": 3600, "step": 100, "default": 3000, "unit": "rev/min"},
+    {"id": "poles", "min": 0, "max": 2, "step": 1, "default": 0, "unit": "", "names": 3},
+    {"id": "field", "min": 50, "max": 100, "step": 5, "default": 100, "unit": "%"},
+    {"id": "load", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2},
+    {"id": "direction", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2}
+  ],
+  "outputs": [
+    {"id": "frequency", "unit": "Hz"},
+    {"id": "voltagea", "unit": "V"},
+    {"id": "voltageb", "unit": "V"},
+    {"id": "voltagec", "unit": "V"},
+    {"id": "fluxa", "unit": "%"},
+    {"id": "phasepeak", "unit": "V"},
+    {"id": "linepeak", "unit": "V"},
+    {"id": "order", "unit": "", "names": 2},
+    {"id": "power", "unit": "%"},
+    {"id": "torque", "unit": "%"},
+    {"id": "slower", "unit": "×"}
+  ],
+  "moments": ["aflux", "apeak", "bpeak", "cpeak"],
+  "layers": [
+    {"id": "stator", "xray": true},
+    {"id": "windings"},
+    {"id": "rotor"},
+    {"id": "fixed"},
+    {"id": "diagrams"}
+  ],
+  "parts": [
+    {"id": "stator", "layer": "stator"},
+    {"id": "windinga", "layer": "windings"},
+    {"id": "windingb", "layer": "windings"},
+    {"id": "windingc", "layer": "windings"},
+    {"id": "rotor", "layer": "rotor"},
+    {"id": "fieldcoil", "layer": "rotor"},
+    {"id": "shaft", "layer": "rotor"},
+    {"id": "sliprings", "layer": "rotor"},
+    {"id": "brushes", "layer": "fixed"},
+    {"id": "phasors", "layer": "diagrams"},
+    {"id": "curves", "layer": "diagrams"}
+  ],
+  "words": ["angle", "voltage", "toward", "away"]
+}

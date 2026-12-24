@@ -710,6 +710,7 @@ html.vrroom-noscroll body {
 }
 
 .vrroom-stage .vrroom-hud-pills .d-none,
+.vrroom-stage .vrroom-pill[hidden],
 .vrroom-stage .vrroom-hud-pills [hidden] {
     display: none;
 }
@@ -2641,7 +2642,7 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     pointer-events: auto;
 }
 
-/* The card is always whole; only the controls scroll when the view is short. */
+/* What scrolls when the view is short; a long card scrolls too, so that the controls stay within reach. */
 .vrroom-exhibit-body {
     flex: 1 1 auto;
     min-height: 0;
@@ -2855,6 +2856,18 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     gap: 0.25rem;
 }
 
+/* A long name goes on in a second line. */
+.vrroom-exhibit-markers .vrroom-gbtn {
+    max-width: 100%;
+    height: auto;
+    min-height: 40px;
+    padding: 0.25rem 0.5rem;
+    line-height: 1.2;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .vrroom-exhibit-layers {
     margin: 0.5rem 0 0;
     padding: 0;
@@ -2885,8 +2898,10 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
 .vrroom-exhibit-card {
     position: relative;
     flex: 0 0 auto;
+    max-height: 30%;
     margin: 0 0 0.5rem;
     padding: 0.5rem 2rem 0.5rem 0.75rem;
+    overflow-y: auto;
     border-radius: 10px;
     background-color: var(--vrroom-glass-button);
 }
@@ -2902,6 +2917,17 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     right: 0.25rem;
 }
 
+.vrroom-exhibit-about {
+    flex: 0 0 auto;
+    max-height: 40%;
+    margin: 0 0 0.5rem;
+    padding: 0.5rem 0.75rem;
+    overflow-y: auto;
+    border-radius: 10px;
+    font-size: 0.875rem;
+    background-color: var(--vrroom-glass-button);
+}
+
 .vrroom-exhibit-following {
     margin: 0 0 0.25rem;
     font-size: 0.875rem;
@@ -2910,12 +2936,40 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
 
 .vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-body,
 .vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-card,
+.vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-about,
 .vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-speedbox {
     display: none;
 }
 
 .vrroom-exhibit.vrroom-exhibit-collapsed {
     width: auto;
+}
+
+/* Folded away, a phenomenon's moments stay (exhibit.js arrangePanel() puts them first in the body). */
+.vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-body:has(> .vrroom-exhibit-markers) {
+    display: block;
+    max-height: 7.5rem;
+    margin-top: 0.5rem;
+}
+
+.vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-body > :not(.vrroom-exhibit-markers) {
+    display: none;
+}
+
+/* On a phone it opens so, and a part one touches says what it is. */
+@media (max-width: 575.98px), (pointer: coarse) and (max-height: 500px) {
+    .vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-card {
+        display: block;
+        max-height: 7rem;
+    }
+}
+
+/* Walked away from (exhibitsheet.js): its title only. */
+.vrroom-exhibit.vrroom-exhibit-left .vrroom-exhibit-body,
+.vrroom-exhibit.vrroom-exhibit-left .vrroom-exhibit-body:has(> .vrroom-exhibit-markers),
+.vrroom-exhibit.vrroom-exhibit-left .vrroom-exhibit-time,
+.vrroom-exhibit.vrroom-exhibit-left .vrroom-exhibit-card {
+    display: none;
 }
 
 .vrroom-exhibit.vrroom-exhibit-collapsed .vrroom-exhibit-head {
@@ -2936,6 +2990,14 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
 
 .vrroom-exhibit-readouts dt {
     font-weight: 600;
+}
+
+/* A heading over several readouts. */
+.vrroom-exhibit-readouts dt.vrroom-exhibit-readoutgroup {
+    grid-column: 1 / -1;
+    margin-top: 0.375rem;
+    font-weight: 400;
+    font-style: italic;
 }
 
 .vrroom-exhibit-readouts dd {
@@ -3694,4 +3756,29 @@ html[data-a11y-colour] .vrroom-keycapture.vrroom-keycapture-faded {
 .vrroom-npc-free .vrroom-npc-saybox {
     flex: 1 1 100%;
     resize: vertical;
+}
+
+/* On an upright phone an exhibit's panel is a sheet at the foot of the view, and scrolls inside; the picture moves up into the
+   part it leaves free (exhibitsheet.js), the joystick and the fly buttons stand above it. */
+@media (max-width: 575.98px) and (orientation: portrait) {
+    .vrroom-stage:not(.vrroom-working) .vrroom-exhibit {
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: auto;
+        max-width: none;
+        max-height: 45%;
+        border-end-start-radius: 0;
+        border-end-end-radius: 0;
+    }
+
+    .vrroom-stage:not(.vrroom-working):has(.vrroom-exhibit:not(.d-none, .vrroom-exhibit-collapsed)) .vrroom-stick,
+    .vrroom-stage:not(.vrroom-working):has(.vrroom-exhibit:not(.d-none, .vrroom-exhibit-collapsed)) .vrroom-fly-pad {
+        bottom: calc(45% + 0.5rem);
+    }
+
+    .vrroom-stage:not(.vrroom-working):has(.vrroom-exhibit.vrroom-exhibit-collapsed:not(.d-none, .vrroom-exhibit-left)) .vrroom-stick,
+    .vrroom-stage:not(.vrroom-working):has(.vrroom-exhibit.vrroom-exhibit-collapsed:not(.d-none, .vrroom-exhibit-left)) .vrroom-fly-pad {
+        bottom: max(15rem, 25%);
+    }
 }

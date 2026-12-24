@@ -153,6 +153,8 @@ final class exhibit_view {
             'box' => $exhibit['box'], 'params' => null] + ($variant !== null ? ['variant' => $variant] : []));
         $titles = array_column($sim['outputs'], 'title', 'id');
         $names = array_column($sim['outputs'], 'names', 'id');
+        $none = array_column($sim['outputs'], 'none', 'id');
+        $groups = array_column($sim['outputs'], 'group', 'id');
         return [
             'key' => 'builtin:' . $name . ($variant !== null ? '/' . $variant : ''),
             'id' => 'vrroom.' . $name . ($variant !== null ? '.' . $variant : ''),
@@ -160,25 +162,40 @@ final class exhibit_view {
             'title' => $title,
             'summary' => $summary,
             'size' => array_map('floatval', $exhibit['size']),
+            // Whether it stands in the way of whoever walks, as the room's things do (left out: one walks through it).
+            'solid' => !empty($exhibit['solid']),
             'url' => null,
             'builtin' => $name,
             'variant' => $variant,
             'previewurl' => null,
             'library' => false,
-            'layers' => [],
-            'parts' => [],
+            // What the module says of itself beyond its summary (how it is simplified): behind the panel's "?" and in the list.
+            'about' => (string)($exhibit['about'] ?? ''),
+            // A module that names its parts once it has drawn them (exhibit.js adopt()) has layers, cards and a cutaway too.
+            'layers' => $exhibit['layers'] ?? [],
+            'parts' => $exhibit['parts'] ?? [],
+            'words' => (object)($exhibit['words'] ?? []),
             // A module that runs backwards offers the speeds each way; one whose clock's seconds mean nothing to a
             // learner (the orrery shows its date instead) hides them.
             'time' => ['clips' => [], 'loop' => self::SIM_LOOP, 'unit' => '',
-                'speeds' => !empty($exhibit['reverse']) ? self::SIM_SPEEDS_BOTH_WAYS : self::SIM_SPEEDS, 'markers' => [],
+                // One that would seem to run backwards when it is faster says how fast it may go.
+                'speeds' => array_values(array_filter(
+                    !empty($exhibit['reverse']) ? self::SIM_SPEEDS_BOTH_WAYS : self::SIM_SPEEDS,
+                    fn($s) => abs($s) <= ($exhibit['fastest'] ?? INF)
+                )),
+                // The module knows when its moments are (its sim.js moments()): bysim.
+                'markers' => array_map(fn($m) => $m + ['t' => 0.0], $exhibit['moments'] ?? []),
+                'bysim' => !empty($exhibit['moments']),
                 'clock' => ($exhibit['clock'] ?? true) !== false],
-            'cut' => null,
+            'cut' => $exhibit['cut'] ?? null,
             'explode' => null,
             'open' => [],
             'readouts' => array_map(fn($r) => ['id' => $r['id'], 'title' => $titles[$r['output']] ?? $r['id'],
                 'unit' => (string)$r['unit'], 'source' => 'sim', 'table' => [], 'output' => $r['output'],
                 'range' => $r['range'], 'show' => array_values($r['show'])]
-                + (isset($names[$r['output']]) ? ['names' => $names[$r['output']]] : []), $exhibit['readouts']),
+                + (isset($names[$r['output']]) ? ['names' => $names[$r['output']]] : [])
+                + (isset($none[$r['output']]) ? ['none' => $none[$r['output']]] : [])
+                + (isset($groups[$r['output']]) ? ['group' => $groups[$r['output']]] : []), $exhibit['readouts']),
             'sim' => $sim,
             // Whether the placed exhibit may set other things in the room going (scene_validator validate_drives()).
             'drives' => !empty($exhibit['drives']),

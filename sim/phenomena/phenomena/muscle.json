@@ -1,0 +1,48 @@
+{
+  "size": [2, 1.7, 0.5],
+  "params": [
+    {"id": "length", "min": 2.54, "max": 3.2, "step": 0.01, "default": 3.2, "unit": "µm"},
+    {"id": "calcium", "min": 0, "max": 1, "step": 1, "default": 1, "unit": "", "names": 2},
+    {"id": "atp", "min": 0, "max": 1, "step": 1, "default": 1, "unit": "", "names": 2}
+  ],
+  "outputs": [
+    {"id": "sarcomere", "unit": "µm"},
+    {"id": "aband", "unit": "µm"},
+    {"id": "iband", "unit": "µm"},
+    {"id": "hzone", "unit": "µm"},
+    {"id": "overlap", "unit": "µm"},
+    {"id": "withheads", "unit": "µm"},
+    {"id": "slid", "unit": "nm"},
+    {"id": "strokes", "unit": ""},
+    {"id": "calcium", "unit": "", "names": 2},
+    {"id": "sliding", "unit": "", "names": 3},
+    {"id": "atp", "unit": "", "names": 3},
+    {"id": "head", "unit": "", "names": 6},
+    {"id": "attached", "unit": "", "names": 3}
+  ],
+  "moments": ["rest", "calcium", "attach", "stroke", "release", "recocked", "long", "best", "closed", "relaxed", "rigor"],
+  "layers": [{"id": "bars"}, {"id": "thick"}, {"id": "thin"}, {"id": "heads"}, {"id": "zdisc"}, {"id": "sections"}, {"id": "closeup"}],
+  "parts": [
+    {"id": "sarcomere", "layer": "bars"},
+    {"id": "aband", "layer": "bars"},
+    {"id": "iband", "layer": "bars"},
+    {"id": "overlap", "layer": "bars"},
+    {"id": "hzone", "layer": "bars"},
+    {"id": "thick", "layer": "thick"},
+    {"id": "mline", "layer": "thick", "minor": true},
+    {"id": "thin", "layer": "thin"},
+    {"id": "zdisc", "layer": "zdisc"},
+    {"id": "heads", "layer": "heads"},
+    {"id": "isection", "layer": "sections", "minor": true},
+    {"id": "osection", "layer": "sections", "minor": true},
+    {"id": "hsection", "layer": "sections", "minor": true},
+    {"id": "myosin", "layer": "closeup"},
+    {"id": "backbone", "layer": "closeup", "minor": true},
+    {"id": "actin", "layer": "closeup"},
+    {"id": "tropomyosin", "layer": "closeup"},
+    {"id": "troponin", "layer": "closeup", "minor": true},
+    {"id": "calcium", "layer": "closeup"},
+    {"id": "nucleotide", "layer": "closeup"},
+    {"id": "pull", "layer": "closeup", "minor": true}
+  ]
+}

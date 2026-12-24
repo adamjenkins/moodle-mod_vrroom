@@ -1,0 +1,41 @@
+{
+  "size": [2, 1.85, 0.5],
+  "params": [
+    {"id": "current", "min": 0, "max": 0.6, "step": 0.1, "default": 0.5, "unit": "A"},
+    {"id": "swapped", "min": 0, "max": 1, "step": 1, "default": 0, "unit": "", "names": 2},
+    {"id": "indicator", "min": 0, "max": 1, "step": 1, "default": 1, "unit": "", "names": 2}
+  ],
+  "outputs": [
+    {"id": "left", "unit": "", "names": 3},
+    {"id": "right", "unit": "", "names": 3},
+    {"id": "leftcolour", "unit": "", "names": 4},
+    {"id": "rightcolour", "unit": "", "names": 4},
+    {"id": "mixture", "optional": true, "unit": "", "names": 2},
+    {"id": "minutes", "unit": "min"},
+    {"id": "charge", "unit": "C"},
+    {"id": "hydrogen", "unit": "cm³"},
+    {"id": "oxygen", "unit": "cm³"},
+    {"id": "ratio", "optional": true, "unit": ""},
+    {"id": "faster", "unit": "×"}
+  ],
+  "moments": ["rest", "on", "cathode", "anode", "colours", "volumes", "mixed"],
+  "layers": [{"id": "apparatus"}, {"id": "electrodes"}, {"id": "solution"}, {"id": "gas"}, {"id": "closeup"}, {"id": "ions"}],
+  "parts": [
+    {"id": "tubes", "layer": "apparatus"},
+    {"id": "reservoir", "layer": "apparatus", "minor": true},
+    {"id": "taps", "layer": "apparatus", "minor": true},
+    {"id": "clip", "layer": "apparatus", "minor": true},
+    {"id": "supply", "layer": "electrodes"},
+    {"id": "wires", "layer": "electrodes"},
+    {"id": "cathode", "layer": "electrodes"},
+    {"id": "anode", "layer": "electrodes"},
+    {"id": "solution", "layer": "solution"},
+    {"id": "beaker", "layer": "solution", "minor": true},
+    {"id": "hydrogen", "layer": "gas"},
+    {"id": "oxygen", "layer": "gas"},
+    {"id": "atcathode", "layer": "closeup"},
+    {"id": "atanode", "layer": "closeup"},
+    {"id": "sodium", "layer": "ions"},
+    {"id": "sulfate", "layer": "ions"}
+  ]
+}
