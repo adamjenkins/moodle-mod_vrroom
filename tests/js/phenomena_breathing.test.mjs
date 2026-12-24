@@ -544,7 +544,7 @@ test('the texts: what they say about numbers is what is drawn and reckoned', () 
     assert.match(say('parttext_breathing_cells'), /[Hh]aemoglobin/);
     assert.match(say('parttext_breathing_ribs'), /muscles between them/);
     assert.match(say('parttext_breathing_trachea'), /150 mL/);
-    assert.match(say('parttext_breathing_trachea'), /slides down a little, with the larynx/);
+    assert.match(say('parttext_breathing_trachea'), /When one breathes in, it slides down a little\./);
     assert.match(say('parttext_breathing_bronchusl'), /coloured piece ends shortly before/);
     assert.match(say('parttext_breathing_front'), /ribs 8, 9 and 10/);
     assert.match(say('parttext_breathing_air'), /16 to 17% oxygen/);
