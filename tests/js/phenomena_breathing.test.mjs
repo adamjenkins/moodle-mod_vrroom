@@ -501,6 +501,7 @@ test('the texts: what they say about numbers is what is drawn and reckoned', () 
     assert.match(say('parttext_breathing_cells'), /[Hh]aemoglobin/);
     assert.match(say('parttext_breathing_ribs'), /muscles between them/);
     assert.match(say('parttext_breathing_trachea'), /150 mL/);
+    assert.match(say('parttext_breathing_trachea'), /slides down a little, with the larynx/);
     assert.match(say('parttext_breathing_bronchusl'), /coloured piece ends shortly before/);
     assert.match(say('parttext_breathing_front'), /ribs 8, 9 and 10/);
     assert.match(say('parttext_breathing_air'), /16 to 17% oxygen/);
@@ -746,6 +747,54 @@ check('C21', 'the windpipe gets at most 0.6 cm longer in a breath, and the main 
             }
         });
     }));
+    assert.deepEqual(wrong, []);
+});
+
+check('C22', 'the whole windpipe slides down with the fork, and the angle between the main bronchi stays', () => {
+    picture.at(0);
+    const mean = (points, list) => [0, 1, 2].map((k) => list.reduce((sum, i) => sum + points[i][k] / list.length, 0));
+    const pick = (points, wanted) => points.map((p, i) => [p, i]).filter(([p]) => wanted(p)).map(([, i]) => i);
+    const pipe = body('trachea').points;
+    const [low, high] = reach(pipe, 1);
+    const [top, fork] = [pick(pipe, (p) => p[1] > high - 0.003), pick(pipe, (p) => p[1] < low + 0.003)];
+    // Both ends of a pipe: what lies farthest from the fork, and what lies farthest from there.
+    // The right pipe is short and wide, so only the change of the angle between them is worth reading, not the angle.
+    const ends = ['bronchusr', 'bronchusl'].map((id) => {
+        const {points} = body(id);
+        const away = (from) => {
+            const far = (p) => Math.hypot(...p.map((x, k) => x - from[k]));
+            const most = Math.max(...points.map(far));
+            return pick(points, (p) => far(p) > most - 0.006);
+        };
+        const end = away(mean(pipe, fork));
+        return [id, away(mean(points, end)), end];
+    });
+    const now = () => {
+        const [a, b] = ends.map(([id, root, end]) => {
+            const {points} = body(id);
+            const [from, to] = [mean(points, root), mean(points, end)];
+            const way = to.map((x, k) => x - from[k]);
+            return way.map((x) => x / Math.hypot(...way));
+        });
+        const {points} = body('trachea');
+        return {top: mean(points, top)[1] * 1000, fork: mean(points, fork)[1] * 1000,
+            angle: Math.acos(a.reduce((sum, x, k) => sum + x * b[k], 0)) * 180 / Math.PI};
+    };
+    const rest = now();
+    const wrong = [];
+    [[0, 4, 6.5, 1.7, 3.5], [1, 10, 15, 5, 10]].forEach(([depth, least, most, leastTop, mostTop]) => {
+        [0.1, 0.2, 0.3, 0.4].forEach((share) => {
+            picture.at(when(share, {depth}), {depth});
+            const {top: up, fork: down, angle} = now();
+            const [slid, sunk, turned] = [rest.top - up, rest.fork - down, angle - rest.angle];
+            const full = share === 0.4;
+            if (Math.abs(turned) > 3 || slid < 0 || sunk < slid
+                || (full && (sunk < least || sunk > most || slid < leastTop || slid > mostTop))) {
+                wrong.push(`depth ${depth}, ${share}: upper end ${slid.toFixed(1)} mm down, fork ${sunk.toFixed(1)}, `
+                    + `angle between the bronchi ${turned.toFixed(1)} degrees`);
+            }
+        });
+    });
     assert.deepEqual(wrong, []);
 });
 
