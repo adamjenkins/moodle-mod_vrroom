@@ -41,7 +41,7 @@ const {attach} = await import('../../runtime/builtin/amd/src/controls.js');
 
 /** @var {number} The slope rises this much (m) from z 0 to z -LONG. */
 const RISE = 4;
-const LONG = 9;
+const LONG = 8;
 
 const mesh = (corners) => {
     const geometry = new THREE.BufferGeometry();

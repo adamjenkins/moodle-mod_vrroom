@@ -134,6 +134,9 @@ test('a long gentle street with low treads is a slope, a real staircase is not',
     // Laddertop's street: 14 degrees, its treads level. Then the gentlest staircase of the rooms that come with the plugin: 26.
     const [street] = roomStairs([{foot: [0, 0, 0], head: [0, 1.8, -7.2], width: 3}], null);
     const [stair] = roomStairs([{foot: [0, 0, 0], head: [0, 0.6, -1.22], width: 2}], null);
+    // A stepped mountain path of 22 degrees.
+    const [path] = roomStairs([{foot: [0, 0, 0], head: [0, 2.3, -5.7], width: 2}], null);
     assert.equal(isSlope(street, level), true);
+    assert.equal(isSlope(path, level), true);
     assert.equal(isSlope(stair, level), false);
 });

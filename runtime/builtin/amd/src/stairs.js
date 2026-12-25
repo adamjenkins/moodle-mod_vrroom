@@ -33,6 +33,11 @@
 
 /** @var {number} Degrees: a walkable triangle steeper than this is part of a flight. */
 export const SLOPE = 20;
+/**
+ * @var {number} Degrees from foot to head: whatever is gentler is a street, also with steps drawn on it. (The gentlest staircase
+ * of our own rooms has 26, the steepest stepped path of a landscape 22.)
+ */
+export const GENTLE = 24;
 /** @var {number} Least height (m) between a flight's foot and head. */
 export const RISE = 0.5;
 /** @var {number} A click this close (m) to a flight, on any side, counts as a click on it. */
@@ -243,7 +248,7 @@ const ASKED = 7;
  */
 export const isSlope = (s, tiltAt) => {
     // Steep in places only: a street, whatever is drawn on it. Stairs are steep from foot to head.
-    if (s.flights.every((f) => Math.atan2(f.head[1] - f.foot[1], f.length) * 180 / Math.PI < SLOPE)) {
+    if (s.flights.every((f) => Math.atan2(f.head[1] - f.foot[1], f.length) * 180 / Math.PI < GENTLE)) {
         return true;
     }
     let asked = 0;
