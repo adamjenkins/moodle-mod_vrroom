@@ -2682,12 +2682,14 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
 
 /* What scrolls when the view is short; a long card scrolls too, so that the controls stay within reach. */
 .vrroom-exhibit-body {
-    flex: 1 1 auto;
+    /* It gives way first, before the About text and a part's card. */
+    flex: 1 99999 auto;
     min-height: 0;
     overflow-y: auto;
 }
 
 /* It is in the tab order (exhibitpanel.js keyboardScroll()), with the room's amber focus ring, inside its edge. */
+.vrroom-exhibit-about:focus-visible,
 .vrroom-exhibit-body:focus-visible {
     outline: 3px solid var(--vrroom-glass-focus);
     outline-offset: -3px;
@@ -2935,8 +2937,8 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
 
 .vrroom-exhibit-card {
     position: relative;
-    flex: 0 0 auto;
-    max-height: 30%;
+    flex: 0 1 auto;
+    min-height: 0;
     margin: 0 0 0.5rem;
     padding: 0.5rem 2rem 0.5rem 0.75rem;
     overflow-y: auto;
@@ -2955,15 +2957,22 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     right: 0.25rem;
 }
 
+/* A long one takes what the controls leave, and scrolls: a percentage of the panel, which has no height of its own, is none. */
 .vrroom-exhibit-about {
-    flex: 0 0 auto;
-    max-height: 40%;
+    flex: 0 1 auto;
+    min-height: 0;
     margin: 0 0 0.5rem;
     padding: 0.5rem 0.75rem;
     overflow-y: auto;
     border-radius: 10px;
     font-size: 0.875rem;
     background-color: var(--vrroom-glass-button);
+}
+
+/* Under a long About text or card the first controls stay in sight. */
+.vrroom-exhibit:not(.vrroom-exhibit-collapsed) .vrroom-exhibit-about:not(.d-none) ~ .vrroom-exhibit-body,
+.vrroom-exhibit:not(.vrroom-exhibit-collapsed) .vrroom-exhibit-card:not(.d-none) ~ .vrroom-exhibit-body {
+    min-height: 4.5rem;
 }
 
 .vrroom-exhibit-following {
@@ -3723,6 +3732,12 @@ html[data-a11y-colour] .vrroom-keycapture.vrroom-keycapture-faded {
     border-radius: .5rem;
     color: var(--vrroom-page-text);
     pointer-events: auto;
+}
+
+/* Over the room it ends above what stands at the foot (hudlayout.js) and scrolls. */
+.vrroom-stage .vrroom-roles {
+    max-height: var(--vrroom-roles-height, 50vh);
+    overflow-y: auto;
 }
 
 .vrroom-roles-heading {

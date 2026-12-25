@@ -301,3 +301,15 @@ test('The panel\'s scrolling body is reachable from the keyboard, named by the p
     const ratio = (Math.max(ring, panel) + 0.05) / (Math.min(ring, panel) + 0.05);
     assert.ok(ratio >= 3, 'the ring on the panel: ' + ratio.toFixed(2) + ':1');
 });
+
+test('bug: a long About text scrolls inside the panel, which has no height of its own a percentage could go by', () => {
+    const css = readFileSync(new URL('../../runtime/builtin/styles.css', import.meta.url), 'utf8');
+    const rule = (name) => css.match(new RegExp('\\n\\.' + name + ' \\{([^}]*)\\}'))[1];
+    for (const name of ['vrroom-exhibit-about', 'vrroom-exhibit-card']) {
+        assert.doesNotMatch(rule(name), /max-height: [\d.]+%/, name);
+        assert.match(rule(name), /flex: 0 1 auto;/, name + ' gives way');
+        assert.match(rule(name), /min-height: 0;/, name);
+        assert.match(rule(name), /overflow-y: auto;/, name);
+    }
+    assert.match(css, /\.vrroom-exhibit-about:focus-visible[^{]*\{\s*outline: 3px solid var\(--vrroom-glass-focus\);/);
+});

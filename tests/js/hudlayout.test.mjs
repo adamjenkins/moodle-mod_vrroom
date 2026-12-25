@@ -22,6 +22,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {across, chipBottom, keepClear, noticesBottom, pillTop} from '../../runtime/builtin/amd/src/hudlayout.js';
 
 const rect = (left, top, width, height) => ({left: left, top: top, width: width, height: height, right: left + width,
@@ -136,4 +137,28 @@ test('bug: notices moved off the joystick stay as narrow as they were, or they r
     const now = rectOf(notices);
     assert.ok(now.left >= 136, 'off the joystick');
     assert.ok(now.width <= 246, 'as narrow as before: ' + now.width);
+});
+
+test('bug: the roles panel ends above "Leave keyboard control" at the foot of the room, and scrolls', () => {
+    // The airport at 1280 x 720: the stage 540 px high, the panel from 58 px, five roles (700 px), the chip from 492 px.
+    const set = {};
+    const el = (box) => ({style: {setProperty: (name, value) => {
+        set[name] = value;
+    }}, dataset: {}, getBoundingClientRect: box, addEventListener: () => undefined, classList: {contains: () => false}});
+    const height = () => Math.min(700, parseFloat(set['--vrroom-roles-height'] || 700));
+    const roles = el(() => rect(12, 58, 352, height()));
+    const parts = {'.vrroom-hud-buttons': el(() => rect(500, 12, 620, 48)),
+        '.vrroom-hud-topleft': el(() => rect(12, 12, 352, 46 + height())), '[data-region="vrroom-roles"]': roles,
+        '[data-region="vrroom-keycapture"]': el(() => rect(12, 492, 420, 36))};
+    const stage = Object.assign(el(() => rect(0, 0, 1130, 540)), {querySelector: (selector) => parts[selector] || null,
+        querySelectorAll: () => []});
+    keepClear(stage)();
+    assert.ok(roles.getBoundingClientRect().bottom <= 492, 'the panel ends at ' + roles.getBoundingClientRect().bottom);
+    // With no chip: within the room.
+    delete parts['[data-region="vrroom-keycapture"]'];
+    keepClear(stage)();
+    assert.ok(roles.getBoundingClientRect().bottom <= 540, 'the panel ends at ' + roles.getBoundingClientRect().bottom);
+    assert.ok(roles.getBoundingClientRect().bottom > 500, 'and takes the room there is');
+    const css = readFileSync(new URL('../../runtime/builtin/styles.css', import.meta.url), 'utf8');
+    assert.match(css, /\n\.vrroom-stage \.vrroom-roles \{[^}]*max-height: var\(--vrroom-roles-height[^}]*overflow-y: auto;/);
 });

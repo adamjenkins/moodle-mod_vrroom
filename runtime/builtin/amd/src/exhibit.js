@@ -1351,6 +1351,7 @@ export const createExhibits = (THREE, env) => {
         }
         // Its controls scroll from the keyboard too, named by its title.
         keyboardScroll(q('body'), q('title').textContent);
+        keyboardScroll(q('about'), about ? about.getAttribute('title') : '');
         showReadouts(x, Date.now());
         q('insidebox').classList.toggle('d-none', !x.ex.inside || !offers(x, 'inside'));
         showInsideCount(x);
@@ -2188,6 +2189,7 @@ export const createExhibits = (THREE, env) => {
             const on = target.getAttribute('aria-expanded') !== 'true';
             target.setAttribute('aria-expanded', on ? 'true' : 'false');
             q('about').classList.toggle('d-none', !on);
+            q('about').scrollTop = 0;
         },
     };
 

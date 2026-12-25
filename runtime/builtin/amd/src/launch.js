@@ -742,11 +742,16 @@ export class Controller {
             this.announcedrequired = true;
             announce(this.root, this.strings.allrequireddone);
             showMessage(this.root, this.strings.allrequireddone, 'success');
-            // Everything required is done: open the progress panel, so Finish is in reach.
-            if (this.mode === '3d' && this.progress) {
-                this.progressopen = true;
-                this.setProgressOpen(true);
-            }
+            // Everything required is done: open the progress panel, so Finish is in reach. Not beside an open exhibit, whose
+            // panel would lie over it: the exhibit tells of itself first and opens its panel after (exhibit.js), so look then.
+            Promise.resolve().then(() => {
+                const exhibit = region(this.root, 'vrroom-exhibit');
+                if (this.mode === '3d' && this.progress && (!exhibit || exhibit.classList.contains('d-none'))) {
+                    this.progressopen = true;
+                    this.setProgressOpen(true);
+                }
+                return undefined;
+            }).catch((error) => Log.debug(error));
         }
     }
 

@@ -27,6 +27,7 @@
  * On a touch screen none of the things placed here covers the joystick or the fly buttons beside it: one that would (a
  * phone held sideways, where the room is low) moves to their right (2026-12-22). When the live room's panel opens under the
  * room, they stay where the thumb is (--vrroom-panel-height, 2026-12-24).
+ * The roles panel under the pill ends above what stands at the foot under it, and scrolls (--vrroom-roles-height).
  *
  * @module     vrroomruntime_builtin/hudlayout
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -106,6 +107,21 @@ export const beside = (o) => {
     }
     const left = Math.max(...keep.map((r) => r.right)) - o.stage.left + GAP;
     return {left: left, width: Math.max(0, o.stage.width - left - GAP)};
+};
+
+/** @var {number} The least height (px) of the roles panel: its heading and a role. */
+const ROLES_MIN = 96;
+
+/**
+ * How high the roles panel may be: down to the foot of the room, or to the highest thing there that it would meet.
+ *
+ * @param {Object} o {panel: DOMRect of the panel, foot: DOMRect[] (the keyboard chip, the joystick; an empty rectangle for
+ *     one not shown), stageBottom}
+ * @returns {number} pixels
+ */
+export const rolesHeight = (o) => {
+    const tops = o.foot.filter((r) => r.height > 0 && across(o.panel, r) && r.top > o.panel.top).map((r) => r.top);
+    return Math.max(ROLES_MIN, Math.floor(Math.min(o.stageBottom, ...tops) - GAP - o.panel.top));
 };
 
 /** @var {string} The stylesheet's phone layout (styles.css), where the notices go under the buttons at the top. */
@@ -251,6 +267,12 @@ export const keepClear = (stage) => {
                 }
                 clearStick(stage, chip);
             }
+        }
+        const roles = stage.querySelector('[data-region="vrroom-roles"]');
+        if (roles) {
+            const foot = [chip && !chip.hidden ? chip : null, stage.querySelector('.vrroom-stick'), flypad].filter((el) => el);
+            stage.style.setProperty('--vrroom-roles-height', rolesHeight({panel: roles.getBoundingClientRect(),
+                foot: foot.map((el) => el.getBoundingClientRect()), stageBottom: stage.getBoundingClientRect().bottom}) + 'px');
         }
         // The notices (a house rule's warning nobody near says, a say effect, a locked station): last, clear of both.
         if (notices) {
