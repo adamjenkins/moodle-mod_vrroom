@@ -86,6 +86,8 @@ test('natural: never paler than a rose on a dark skin, never black on a brown on
 test('brown lips are lighter than the skin, as on dark ones; tan ones deeper and red, not brown black', () => {
     ['brown', 'dark', 'deep'].forEach((name) => assert.ok(lightnessOf(lipsOf(SKIN_TONES[name])) > lightnessOf(SKIN_TONES[name]),
         name));
+    const [red, , blue] = channels(lipsOf(SKIN_TONES.brown));
+    assert.ok(red - blue >= 88, 'a warm red on brown, not a pale pink');
     const [r, g] = channels(lipsOf(SKIN_TONES.tan));
     const [skinr, sking] = channels(SKIN_TONES.tan);
     assert.ok(lightnessOf(lipsOf(SKIN_TONES.tan)) < lightnessOf(SKIN_TONES.tan));

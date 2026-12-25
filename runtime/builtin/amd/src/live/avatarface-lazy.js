@@ -573,7 +573,8 @@ const seenLips = (skin, lip) => {
     const isLighter = from < 48;
     // Lighter by 17; deeper by 13, less from a lightness of 50 on to 9 at 75.
     const least = isLighter ? 17 : Math.max(9, Math.min(13, 13 - (from - 50) * 4 / 25));
-    const towards = isLighter ? '#dc9a8c' : '#74222a';
+    // A brown skin needs the redder tint: the paler one looks like lipstick on it.
+    const towards = [[38, '#dc9a8c'], [48, '#e38c78'], [Infinity, '#74222a']].find(([below]) => from < below)[1];
     let shade = lip;
     for (let t = 0.02; t <= 1 && Math.abs(evenLightness(shade) - from) < least; t += 0.02) {
         shade = mix(lip, towards, t);
