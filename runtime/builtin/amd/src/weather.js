@@ -54,6 +54,55 @@ export const MAX_KEEPOUT = 8;
 /** @var {number} The share of the buffer drawn in a headset. */
 export const HEADSET_SHARE = 0.5;
 
+/** @var {string[]} What is one plain colour, and so may be lost before air of about the same: made lighter or darker there. */
+const PLAIN = ['rain', 'snow', 'winter', 'storm'];
+
+/** @var {number} How much it must change the picture to be left as it is, and how much it does once changed (of 1). */
+const SEEN = 20 / 255;
+const CLEAR = 30 / 255;
+
+/** @var {number} How much of the way to another colour is left after a second. */
+const SLOW = 0.1;
+
+/**
+ * How much something falling changes the picture before some air: the least of the two ways the viewer draws, straight onto the
+ * page and through its glow (render.js), where the colours are added up as light.
+ *
+ * @param {number[]} drop its colour, as light (r, g, b)
+ * @param {number} opacity
+ * @param {number[]} air the colour behind, as light
+ * @returns {number} 0 to 1
+ */
+const contrastOf = (drop, opacity, air) => {
+    const show = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
+    const weigh = (change) => Math.abs(0.2126 * change(0) + 0.7152 * change(1) + 0.0722 * change(2));
+    return Math.min(weigh((i) => (drop[i] - show(air[i])) * opacity),
+        weigh((i) => show(air[i] + (drop[i] - air[i]) * opacity) - show(air[i])));
+};
+
+/**
+ * The colour of what falls before some air: its own where that is seen, else as little lighter or darker as it takes.
+ *
+ * @param {number[]} own its own colour, as light (r, g, b)
+ * @param {number} opacity
+ * @param {number[]|null} air the colour behind, as light
+ * @returns {number[]}
+ */
+export const seenColour = (own, opacity, air) => {
+    if (!air || contrastOf(own, opacity, air) >= SEEN) {
+        return own;
+    }
+    let best = own;
+    for (let step = 1; step <= 50; step++) {
+        const tries = [1, 0].map((end) => own.map((v) => v + (end - v) * step / 50));
+        best = tries.concat([best]).reduce((a, b) => (contrastOf(b, opacity, air) > contrastOf(a, opacity, air) ? b : a));
+        if (contrastOf(best, opacity, air) >= CLEAR) {
+            break;
+        }
+    }
+    return best;
+};
+
 /**
  * How many fall: the kind's budget, half of it in a headset, none with reduced motion.
  *
@@ -193,8 +242,9 @@ void main() {
  *
  * @param {Object} THREE three.js.
  * @param {Object} options {weather (daylight.js weatherOf()), parent (the room's group), reduced() (reduced motion),
- *     headset() (in a WebXR session)}. A weather's particles {area: {center, size}, follow?, keepout?}: with follow the
- *     box is centred on the walker in x and z (only center's y counts); keepout boxes [{min, max}] are left dry.
+ *     headset() (in a WebXR session), air() (THREE.Color of the fog or sky behind, or null)}. A weather's particles
+ *     {area: {center, size}, follow?, keepout?}: with follow the box is centred on the walker in x and z
+ *     (only center's y counts); keepout boxes [{min, max}] are left dry.
  * @returns {Object|null} {object, update(seconds), dispose()}
  */
 export const createWeather = (THREE, options) => {
@@ -263,6 +313,19 @@ export const createWeather = (THREE, options) => {
         object.visible = n > 0;
         geometry.setDrawRange(0, n * per);
     };
+    // Rain before pale fog, snow before a white sky: as much lighter or darker as it takes to be seen.
+    const own = material.uniforms.color.value.toArray();
+    const colour = {before: null, goal: material.uniforms.color.value.clone(), at: null};
+    const follows = (seconds) => {
+        const air = PLAIN.includes(weather.name) && typeof options.air === 'function' ? options.air() : null;
+        if (air && !(colour.before && colour.before.equals(air))) {
+            colour.before = air.clone();
+            colour.goal.fromArray(seenColour(own, def.opacity, air.toArray()));
+        }
+        const since = colour.at === null ? Infinity : Math.max(0, seconds - colour.at);
+        colour.at = seconds;
+        material.uniforms.color.value.lerp(colour.goal, 1 - Math.pow(SLOW, since));
+    };
     shown();
     if (options.parent) {
         options.parent.add(object);
@@ -278,6 +341,7 @@ export const createWeather = (THREE, options) => {
         update(seconds, walker = null) {
             shown();
             material.uniforms.time.value = Number(seconds) || 0;
+            follows(Number(seconds) || 0);
             if (follow && walker && Number.isFinite(walker.x) && Number.isFinite(walker.z)) {
                 boxmin.x = walker.x - size[0] / 2;
                 boxmin.z = walker.z - size[2] / 2;

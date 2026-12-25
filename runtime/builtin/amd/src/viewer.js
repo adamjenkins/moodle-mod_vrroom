@@ -862,7 +862,8 @@ const run = (p) => { // eslint-disable-line complexity
             compile: readyToDraw,
             thunder: createThunder(doc && doc.environment ? doc.environment.thunder : null, {audioOutput})}) : null;
         falling = createWeather(THREE, {weather: weather, parent: handle.root,
-            reduced: () => reducedMotion(), headset: () => !!xrmode});
+            reduced: () => reducedMotion(), headset: () => !!xrmode, air: () => (scene3.fog ? scene3.fog.color
+                : scene3.background && scene3.background.isColor && scene3.background) || null});
         fallsince = performance.now();
     };
     /**
