@@ -31,6 +31,7 @@ import Notification from 'core/notification';
 import {forgetQuestion, targets as dialogueTargets} from 'mod_vrroom/editor_dialogue-lazy';
 import Pending from 'core/pending';
 import {exhibitTargets, rideTargets} from 'mod_vrroom/editor_model-lazy';
+import {MOVE_PLACE, movablesOf, moveOf, movePlaces, setMove} from 'mod_vrroom/editor_moves-lazy';
 import {hasLine} from 'mod_vrroom/editor_lines-lazy';
 import {strikeOptions, strikeTargets} from 'mod_vrroom/editor_strikes-lazy';
 import Templates from 'core/templates';
@@ -39,7 +40,7 @@ import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/edito
 import {itemOptions} from 'mod_vrroom/editor_items-lazy';
 import {WALK_STRINGS, afterField, isSpecialPlace, personPlaces, personSpecials, saidToField, settleWalk,
     walkFields} from 'mod_vrroom/editor_walks-lazy';
-import {validate, PROBLEM_KEYS, MAX_CLIP_SPEED, MAX_DELAY, MAX_MIN_INTERVAL, MAX_SCALE, MAX_STILL,
+import {validate, PROBLEM_KEYS, MAX_CLIP_SPEED, MAX_DELAY, MAX_MIN_INTERVAL, MAX_MOVE_TIME, MAX_SCALE, MAX_STILL,
     MAX_TURN_SPEED} from 'vrroomruntime_builtin/graph';
 import {numberWithin, problemInWords, WORD_KEYS} from 'mod_vrroom/editor_words-lazy';
 import {forgetTask} from 'mod_vrroom/editor_tour-lazy';
@@ -55,18 +56,18 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 /** Rule actions, in menu order. */
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
     'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take', 'show_item',
-    'weather', 'turn', 'ride', 'strike', 'draw'];
+    'weather', 'turn', 'move', 'ride', 'strike', 'draw'];
 
 /** The actions of a room's mechanics, edited with fields (mechanicsFields()) rather than one target. */
 const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say',
-    'sound', 'give', 'take', 'show_item', 'weather', 'turn', 'ride', 'strike', 'draw'];
+    'sound', 'give', 'take', 'show_item', 'weather', 'turn', 'move', 'ride', 'strike', 'draw'];
 
 /** The actions with one target and a field besides: how long somebody or something takes to come or go; who is moved. */
 const TARGET_FIELDS = ['show', 'hide', 'teleport'];
 
 // What a rule can do some seconds later (graph_validator::DELAYED): what a student sees, hears or is told.
 export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-    'scale', 'turn', 'ride', 'show_item', 'strike', 'draw'];
+    'scale', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw'];
 
 /** @var {string[]} The task types and rule triggers the editor offers, for the tests. */
 export const TASK_TYPES = TYPES;
@@ -106,6 +107,8 @@ const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weat
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
     'logicstrikeplace', 'logicstruck', 'logicdrawon', 'logicdrawnext',
     'logicrideat', 'logicrideleft', 'logicridestop', 'logicridestopn',
+    'logicmoveplace', 'logicmoveover', 'editorpositionx', 'editorpositiony', 'editorpositionz',
+    'editorrotationx', 'editorrotationy', 'editorrotationz',
     'logicturnpart', 'logicturnclip', 'logicturnaxis', 'logicturnspeed', 'logicclipspeed', 'logicturnonce',
     'logicturnstill',
     'logicfor_everyone', 'logicfor_roles', 'logicforrole', ...WALK_STRINGS];
@@ -575,6 +578,29 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     };
 
     /**
+     * The fields of a move action: the thing, a place to take over, the place and the turn in numbers, the size, the seconds.
+     *
+     * @param {Function} f (key, label, spec) → a field
+     * @param {Function} v (key) → the action's value as text
+     * @param {Function} num (key) → its number, or ''
+     * @param {Object} node The action.
+     * @param {Object} doc The document.
+     * @returns {Object[]}
+     */
+    const moveFields = (f, v, num, node, doc) => {
+        const three = (key, labels) => labels.map((label, axis) => f(`${key}.${axis}`, label, {
+            number: Number.isFinite(list(node[key])[axis]) ? node[key][axis] : '', col: 'col-4 col-md-2'}));
+        return [f('object', str.logicobject, {select: groups(doc, movablesOf, v('object') || null, false)}),
+            f(MOVE_PLACE, str.logicmoveplace, {select: [{label: '', options: [{value: '', label: '', selected: true}]
+                .concat(movePlaces(doc, v('object')).map((p) => ({value: p.id, label: p.name})))}]})]
+            .concat(three('position', [str.editorpositionx, str.editorpositiony, str.editorpositionz]),
+                three('rotation', [str.editorrotationx, str.editorrotationy, str.editorrotationz]),
+                [f('size', str.logicsize, {number: num('size'), min: 0, max: MAX_SCALE, placeholder: 1, col: 'col-6 col-md-3'}),
+                    f('over', str.logicmoveover, {number: num('over'), min: 0, max: MAX_MOVE_TIME, placeholder: 0,
+                        col: 'col-6 col-md-3'})]);
+    };
+
+    /**
      * The fields of a meter, carried_into or laid_wrong trigger, a mechanics action or a collect or meter_reached task.
      *
      * @param {Object} doc The document.
@@ -676,6 +702,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             }
             case 'turn':
                 return turnFields(f, v, num, doc);
+            case 'move':
+                return moveFields(f, v, num, node, doc);
             case 'strike':
             case 'draw':
                 return [f('target', str.logicstrikeplace, {select: groups(doc, strikeOptions, v('target') || null, false)})]
@@ -1375,7 +1403,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         const key = target.dataset.key;
         const kind = target.dataset.kind;
         const raw = fieldValue(target);
-        if (setRoleField(draft, node, key, raw, target)) {
+        if (setRoleField(draft, node, key, raw, target) || setMove(draft, node, key, raw)) {
             return;
         }
         if (key === 'roomscope') {
@@ -1587,7 +1615,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
      * @param {string} what Its do.
      * @returns {Object}
      */
-    const newMechanicsAction = (doc, what) => {
+    const newMechanicsAction = (doc, what) => { // eslint-disable-line complexity
         const meter = metersOf(doc)[0];
         const meterid = meter ? String(meter.id) : '';
         switch (what) {
@@ -1608,6 +1636,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 return {object: firstOf(doc, lookablesOf), meter: meterid, color: '#ffa040'};
             case 'turn':
                 return {object: firstOf(doc, lookablesOf), speed: 30};
+            case 'move':
+                return {...moveOf(doc, firstOf(doc, movablesOf)), over: 3};
             case 'strike':
                 return {target: firstOf(doc, strikeOptions)};
             case 'draw':

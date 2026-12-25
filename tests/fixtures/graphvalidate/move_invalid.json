@@ -1,0 +1,96 @@
+{
+  "name": "move_invalid",
+  "intent": "Each part of a move wrong once, in the order the validator reports.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "o1",
+        "type": "interact",
+        "title": "Pull",
+        "target": "lever",
+        "points": 1
+      }
+    ],
+    "rules": [
+      {
+        "id": "r",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "move",
+            "object": "a b",
+            "position": [
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "do": "move",
+            "object": "stone"
+          },
+          {
+            "do": "move",
+            "object": "stone",
+            "position": [
+              0,
+              1
+            ]
+          },
+          {
+            "do": "move",
+            "object": "stone",
+            "rotation": [
+              0,
+              "90",
+              0
+            ]
+          },
+          {
+            "do": "move",
+            "object": "stone",
+            "size": 0
+          },
+          {
+            "do": "move",
+            "object": "stone",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "over": 61
+          },
+          {
+            "do": "move",
+            "object": "stone",
+            "position": [
+              1,
+              -2,
+              0.5
+            ],
+            "rotation": [
+              0,
+              90,
+              0
+            ],
+            "size": 2,
+            "over": 60,
+            "delay": 3
+          }
+        ]
+      }
+    ]
+  },
+  "errors": [
+    "rules[0].actions[0].object is not a valid id",
+    "rules[0].actions[1] needs a place, a turn or a size to move to",
+    "rules[0].actions[2].position must be three numbers, [x, y, z]",
+    "rules[0].actions[3].rotation must be three numbers, [x, y, z]",
+    "rules[0].actions[4].size must be a number above 0 and at most 100",
+    "rules[0].actions[5].over must be a number of seconds from 0 to 60"
+  ]
+}

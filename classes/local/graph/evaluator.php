@@ -2294,6 +2294,20 @@ final class evaluator {
                     'target' => self::str($action['object'] ?? ''), 'meter' => self::str($action['meter'] ?? ''),
                     'color' => strtolower(self::str($action['color'] ?? graph_validator::DEFAULT_LIGHT_COLOR))];
                 break;
+            case 'move':
+                $effect = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => self::str($action['object'] ?? '')];
+                foreach (['position', 'rotation'] as $key) {
+                    if (graph_validator::is_vector($action[$key] ?? null)) {
+                        $effect[$key] = $action[$key];
+                    }
+                }
+                foreach (['size', 'over'] as $key) {
+                    if (self::num($action[$key] ?? 0, 0.0) > 0) {
+                        $effect[$key] = self::num($action[$key], 0.0);
+                    }
+                }
+                $this->effects[] = $effect;
+                break;
             case 'ride':
                 $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do,
                     'target' => self::str($action['object'] ?? ''), 'stop' => self::str($action['stop'] ?? '')];

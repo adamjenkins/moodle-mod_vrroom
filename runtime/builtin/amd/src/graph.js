@@ -109,7 +109,7 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
     'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take',
-    'weather', 'turn', 'ride', 'show_item', 'strike', 'draw'];
+    'weather', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw'];
 /** @var {RegExp} An item's id (conditions.php ITEM_PATTERN): a scene's items, give, take and the has condition. */
 const ITEM_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 /**
@@ -164,7 +164,7 @@ export const MAX_FADE = 10;
 
 /** @var {string[]} The actions the page can keep back for some seconds (graph_validator::DELAYED). */
 export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-    'scale', 'turn', 'ride', 'show_item', 'strike', 'draw'];
+    'scale', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw'];
 
 /** @var {number} Fastest a turn action turns a thing, in turns a minute: one bright mark never flickers. */
 export const MAX_TURN_SPEED = 120;
@@ -186,6 +186,9 @@ export const MAX_PART = 100;
 
 /** @var {string[]} The axes a thing turns about: the part's own. */
 export const TURN_AXES = ['x', 'y', 'z'];
+
+/** @var {number} Longest a thing takes to its place, in seconds (graph_validator::MAX_MOVE_TIME). */
+export const MAX_MOVE_TIME = 60;
 
 /** @var {number} Longest a scale action takes to reach its size, in seconds (graph_validator::MAX_SCALE_TIME). */
 export const MAX_SCALE_TIME = 10;
@@ -220,7 +223,8 @@ export const PROBLEM_KEYS = Object.freeze([
     'graphcheck_dupthreshold', 'graphcheck_frommintomax', 'graphcheck_hidden', 'graphcheck_hints',
     'graphcheck_hintssequence', 'graphcheck_idarray', 'graphcheck_integernonneg', 'graphcheck_integerpositive',
     'graphcheck_itemid', 'graphcheck_meterorvalue', 'graphcheck_meterroom', 'graphcheck_meters', 'graphcheck_minmax',
-    'graphcheck_needsclip', 'graphcheck_nonemptyarray', 'graphcheck_notbool', 'graphcheck_notid', 'graphcheck_notnegative',
+    'graphcheck_movewhere', 'graphcheck_needsclip', 'graphcheck_nonemptyarray', 'graphcheck_notbool', 'graphcheck_notid',
+    'graphcheck_notnegative',
     'graphcheck_notobject', 'graphcheck_notspot', 'graphcheck_notstring', 'graphcheck_notunique', 'graphcheck_number',
     'graphcheck_numberfromzero', 'graphcheck_numberornull', 'graphcheck_numberpositive', 'graphcheck_objectives',
     'graphcheck_partorclip', 'graphcheck_passfraction', 'graphcheck_passfractiononly', 'graphcheck_repeat',
@@ -231,7 +235,8 @@ export const PROBLEM_KEYS = Object.freeze([
     'graphcheck_textlength', 'graphcheck_thresholds', 'graphcheck_timelimit', 'graphcheck_timename',
     'graphcheck_togetherpeople', 'graphcheck_togetherwhat', 'graphcheck_togetherwithin', 'graphcheck_turnspeed',
     'graphcheck_unknown', 'graphcheck_unknownaction', 'graphcheck_unknownmeter', 'graphcheck_unknownobjective',
-    'graphcheck_unknownthreshold', 'graphcheck_unknowntrigger', 'graphcheck_updown', 'graphcheck_weatherfade',
+    'graphcheck_unknownthreshold', 'graphcheck_unknowntrigger', 'graphcheck_updown', 'graphcheck_vector',
+    'graphcheck_weatherfade',
     'graphcheck_weatherto',
 ]);
 
@@ -407,6 +412,14 @@ const changedBy = (action) => {
     }
     return what === 'give' || what === 'take' ? 'have:' + str(action.item) : '';
 };
+
+/**
+ * Whether a value is three numbers in a list: a place, or a turn.
+ *
+ * @param {*} value the value
+ * @returns {boolean}
+ */
+const isVector = (value) => Array.isArray(value) && value.length === 3 && value.every((v) => Number.isFinite(v));
 
 /**
  * An action's seconds that only the page waits or takes (session.js, meterview.js); the rule itself is done at once.
@@ -1526,6 +1539,12 @@ class Run {
             Object.assign(effect, {target: str(action.object), part: str(action.part), clip: str(action.clip),
                 axis: str(action.axis ?? 'z'), speed: num(action.speed, 0), ...secondsOf(action, 'over')},
             action.once === true ? {once: true} : {}, isGiven(action.still) ? {still: num(action.still, 0)} : {});
+        } else if (what === 'move') {
+            Object.assign(effect, {target: str(action.object)});
+            ['position', 'rotation'].filter((key) => isVector(action[key])).forEach((key) => {
+                effect[key] = action[key];
+            });
+            Object.assign(effect, secondsOf(action, 'size'), secondsOf(action, 'over'));
         } else if (what === 'ride') {
             Object.assign(effect, {target: str(action.object), stop: str(action.stop)});
         } else if (what === 'strike') {
@@ -3181,6 +3200,30 @@ const validateLook = (action, what, where, meters, errors) => {
 };
 
 /**
+ * Validate a move action: an object, and where to: a place, a turn, a size, or more than one of them.
+ *
+ * @param {Object} action the action
+ * @param {string} where path for messages
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateMove = (action, where, errors) => {
+    const has = (key) => Object.hasOwn(action, key);
+    if (!isId(action.object)) {
+        errors.push({key: 'graphcheck_notid', a: `${where}.object`});
+        return;
+    }
+    if (!['position', 'rotation', 'size'].some(has)) {
+        errors.push({key: 'graphcheck_movewhere', a: where});
+    }
+    ['position', 'rotation'].filter((key) => has(key) && !isVector(action[key])).forEach((key) =>
+        errors.push({key: 'graphcheck_vector', a: `${where}.${key}`}));
+    if (has('size') && (!isFiniteNumber(action.size) || action.size <= 0 || action.size > MAX_SCALE)) {
+        errors.push({key: 'graphcheck_scalevalue', a: {where: `${where}.size`, max: MAX_SCALE}});
+    }
+    validateSeconds(action, 'over', where, MAX_MOVE_TIME, errors);
+};
+
+/**
  * Validate a turn action: an object, one of its model's parts or animations (neither: the whole object), an axis, a speed.
  *
  * @param {Object} action the action
@@ -3278,6 +3321,8 @@ const validatePresentationAction = (action, what, where, meters, errors) => {
         validateLook(action, what, where, meters, errors);
     } else if (what === 'turn') {
         validateTurn(action, where, errors);
+    } else if (what === 'move') {
+        validateMove(action, where, errors);
     } else if (what === 'ride') {
         // A ride along a line sent to one of its stops (lineride.js).
         ['object', 'stop'].filter((key) => !isId(action[key])).forEach((key) =>
