@@ -544,6 +544,44 @@ const lightness = (hex) => {
 };
 
 /**
+ * Lightness of a hex colour in even steps for the eye (CIE L*), 0 (black) to 100 (white): how far two colours can be told apart.
+ *
+ * @param {string} hex Colour '#rrggbb'.
+ * @returns {number}
+ */
+const evenLightness = (hex) => {
+    const channel = (at) => {
+        const v = (parseInt(String(hex).slice(at, at + 2), 16) || 0) / 255;
+        return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    const y = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+    return y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y;
+};
+
+/**
+ * Natural lips that can be told from the skin. Rose mixed into a brown skin has the skin's own lightness, and a closed mouth
+ * was lost on it: there the lips are taken further, a lighter rose brown on a brown or dark skin, where darker looks black and
+ * painted, a deeper brown red on a tan one. On fair skins the difference is there already and the line between the lips is far
+ * darker.
+ *
+ * @param {string} skin Colour '#rrggbb'.
+ * @param {string} lip The natural shade so far, '#rrggbb'.
+ * @returns {string} Colour '#rrggbb'.
+ */
+const seenLips = (skin, lip) => {
+    const from = evenLightness(skin);
+    // How far, and towards what: lighter on a dark skin; on a brown one less, or the mouth is seen before the face, and redder,
+    // or it looks like lipstick; deeper on a tan one, less so from a lightness of 50 on, to 9 at 75.
+    const [, least, towards] = [[38, 17, '#dc9a8c'], [48, 14, '#e1917f'],
+        [Infinity, Math.max(9, Math.min(13, 13 - (from - 50) * 4 / 25)), '#74222a']].find(([below]) => from < below);
+    let shade = lip;
+    for (let t = 0.02; t <= 1 && Math.abs(evenLightness(shade) - from) < least; t += 0.02) {
+        shade = mix(lip, towards, t);
+    }
+    return shade;
+};
+
+/**
  * A value of the appearance, or the key's default when it is missing or unknown.
  *
  * @param {Object} env FaceEnv.
@@ -2045,13 +2083,13 @@ export const drawMouth = (ctx, env, open) => {
     // Lip colour: the chosen one; full lips and a pout in a natural shade of the skin.
     let lip = pickColour(env, 'lips', LIP_COLOURS);
     if (!lip && (gloss || spec.kind === 'lips') && env.drawn) {
-        lip = mix(c.skin, '#9c3f4a', lightness(c.skin) > 0.45 ? 0.38 : 0.3);
+        lip = seenLips(c.skin, mix(c.skin, '#9c3f4a', lightness(c.skin) > 0.45 ? 0.38 : 0.3));
     }
     // On the skin every mouth has lips (in a natural shade of the skin unless a colour is chosen), drawn with a line
     // of the lips' colour rather than black; the cat's mouth stays a line.
     let natural = false;
     if (!lip && env.drawn && style !== 'cat') {
-        lip = mix(c.skin, '#9c3f4a', lightness(c.skin) > 0.45 ? 0.26 : 0.22);
+        lip = seenLips(c.skin, mix(c.skin, '#9c3f4a', lightness(c.skin) > 0.45 ? 0.26 : 0.22));
         natural = true;
     }
     const [mx, my] = env.px(0, env.mouthY);

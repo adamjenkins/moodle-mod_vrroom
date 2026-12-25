@@ -53,6 +53,8 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 
 - **A zone drawn a little above the floor counts.** A visitor whose floor lies up to 10 cm below a zone is in it; more than one
   centimetre was outside, and a required visit could never be made.
+- **A closed mouth can be seen on brown and dark skin.** The natural lip colour had the skin's own lightness there; now it always
+  differs enough, a lighter rose brown or, on tan skin, a deeper red brown. Fair skins and chosen lip colours stay as they were.
 - **Somebody whose computer pauses stays in the live room.** A slow computer, a tab in the background, a locked phone or a server
   that answers late no longer takes them out of the others' picture after seconds: they stand where they stood for up to
   75 seconds and are there again with their browser's next word. After 20 seconds of silence somebody else may have their place in a
