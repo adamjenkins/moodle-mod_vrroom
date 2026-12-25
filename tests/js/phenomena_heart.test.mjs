@@ -1189,19 +1189,38 @@ test('through the whole beat nothing goes through anything: no cusp outside its 
     assert.deepEqual(wrong, []);
 });
 
-test('the three corners where two aortic cusps meet stay on the aorta\'s wall through the whole beat', () => {
+test('the cusps of both arteries hang on their artery\'s wall, corners and feet, through the whole beat', () => {
     const wrong = [];
     for (let ms = 0; ms < BEAT; ms += 20) {
         show(ms);
-        const {leaves} = allLeaves(ms).aortic;
-        const {m} = ring('aortic', ms);
-        const wall = triangles(['ao']).filter((t) => size(minus(t[0], m)) < 45 && size(cross(minus(t[1], t[0]), minus(t[2], t[0]))) > 1e-6);
-        const far = leaves.flatMap((leaf) => [leaf.points[0], leaf.points[leaf.points.length - 1]].map((strip) => [leaf.id,
-            Math.min(...wall.map((t) => apart(strip[strip.length - 1], t)))]));
-        if (process.env.CORNERS) {
-            console.log('C', ms, far.map(([id, x]) => `${id} ${x.toFixed(1)}`).join(', '));
-        }
-        far.filter(([, x]) => x > 0.6).forEach(([id, x]) => wrong.push(`${ms} ms: ${id} cusp's corner ${x.toFixed(1)} mm off the wall`));
+        const all = allLeaves(ms);
+        [['aortic', 'ao'], ['pulmonary', 'pt']].forEach(([valve, artery]) => {
+            const {m} = ring(valve, ms);
+            const near = triangles([artery, 'fib', 'wall']).filter((t) => size(minus(t[0], m)) < 45 &&
+                size(cross(minus(t[1], t[0]), minus(t[2], t[0]))) > 1e-6);
+            const held = within(triangles(['fib']));
+            const own = triangles([artery]).filter((t) => size(minus(t[0], m)) < 45 &&
+                size(cross(minus(t[1], t[0]), minus(t[2], t[0]))) > 1e-6);
+            all[valve].leaves.forEach(({id, points}) => {
+                // Only the triangles close by are measured; with none within 4 mm it is far enough off to be named.
+                const off = (p, wall) => Math.min(4, ...wall.filter((t) => [0, 1, 2].every((k) =>
+                    Math.min(t[0][k], t[1][k], t[2][k]) < p[k] + 4 && Math.max(t[0][k], t[1][k], t[2][k]) > p[k] - 4))
+                    .map((t) => apart(p, t)));
+                // The corner is the top end of the first and of the last strip; it hangs on the artery itself.
+                const corners = [points[0], points[points.length - 1]].map((strip) => strip[strip.length - 1])
+                    .map((p) => off(p, own));
+                // The feet: the hinge, along which each strip begins, on the artery or on the ring and muscle it stands on;
+                // a foot within the ring's own tissue is held by it.
+                const feet = points.map((strip) => (held(strip[0]) ? 0 : off(strip[0], near)));
+                if (process.env.CORNERS) {
+                    console.log('C', ms, valve, id, ...corners.map((x) => x.toFixed(1)), 'feet', ...feet.map((x) => x.toFixed(1)));
+                }
+                corners.filter((x) => x > 0.6).forEach((x) =>
+                    wrong.push(`${ms} ms: ${valve} valve, ${id} cusp's corner ${x.toFixed(1)} mm off the wall`));
+                feet.filter((x) => x > 1).forEach((x) =>
+                    wrong.push(`${ms} ms: ${valve} valve, ${id} cusp's foot ${x.toFixed(1)} mm off the wall`));
+            });
+        });
     }
     assert.deepEqual(wrong, []);
 });
