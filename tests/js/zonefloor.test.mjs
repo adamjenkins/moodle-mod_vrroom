@@ -52,6 +52,12 @@ test('feet on a walk mesh (float32) floor a zone stands on are inside it', () =>
     assert.ok(zoneContains(standing(0.45, 2.5), [2, Math.fround(0.45), -3]), 'a 2.5 m zone on a 0.45 m floor');
 });
 
+test('feet on a floor a little lower than the zone, which nobody sees when drawing it, are inside it; not above its top', () => {
+    assert.ok(zoneContains(standing(0.015, 3), [2, 0, -3]), 'a floor 1.5 cm below the zone');
+    assert.ok(zoneContains(standing(0.1, 3), [2, 0, -3]), 'a floor 10 cm below it');
+    assert.equal(zoneContains(standing(0, 2.6), [2, 2.65, -3]), false, 'the floor above it');
+});
+
 test('a zone still ends: a step below it, above it, or beside it is outside', () => {
     const zone = standing(0.6, 3);
     assert.equal(zoneContains(zone, [2, 0.6 - 0.15, -3]), false, 'a step below the floor');

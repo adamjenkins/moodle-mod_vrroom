@@ -369,14 +369,20 @@ const triple = (value) => (Array.isArray(value) && value.length === 3
     ? value.map((v) => (Number.isFinite(Number(v)) ? Number(v) : 0)) : [0, 0, 0]);
 
 /**
- * @var {number} How far the feet may be below a zone's floor or above its top and still be in it (m). A zone stands on
+ * @var {number} How far the feet may be above a zone's top and still be in it (m). A zone stands on
  * its floor, and center - size / 2 lands a rounding error above it (0.6000000000000001), while the feet stand on a
  * walk mesh's float32 heights (2.5999999046325684): without slack a visitor standing in the zone was not in it.
  */
 const ZONE_SLACK = 0.01;
 
 /**
- * Whether a point (the visitor's feet) is inside a scene zone's box, give or take ZONE_SLACK up and down.
+ * @var {number} How far the feet may be below a zone's floor and still be in it (m): a zone drawn a little above the floor
+ * looks right, and its task could never count. Less than a stair's step, which is outside.
+ */
+const ZONE_SINK = 0.105;
+
+/**
+ * Whether a point (the visitor's feet) is inside a scene zone's box, give or take ZONE_SINK below and ZONE_SLACK above.
  *
  * @param {Object} zone The zone: {center: [x, y, z], size: [x, y, z]}.
  * @param {number[]} p The point [x, y, z].
@@ -386,5 +392,5 @@ export const zoneContains = (zone, p) => {
     const c = triple(zone.center);
     const s = triple(zone.size);
     return Math.abs(p[0] - c[0]) <= s[0] / 2 && Math.abs(p[2] - c[2]) <= s[2] / 2 &&
-        p[1] >= c[1] - s[1] / 2 - ZONE_SLACK && p[1] <= c[1] + s[1] / 2 + ZONE_SLACK;
+        p[1] >= c[1] - s[1] / 2 - ZONE_SINK && p[1] <= c[1] + s[1] / 2 + ZONE_SLACK;
 };
