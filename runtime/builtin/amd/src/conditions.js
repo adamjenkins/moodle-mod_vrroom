@@ -44,6 +44,15 @@ export const MAX_TIMES = 8;
 /** @var {number} Latest a time may be, in minutes after the start. */
 export const MAX_MINUTES = 600;
 
+/** @var {Object} How large a condition may be (conditions.php MAX_DEPTH, MAX_ATOMS, MAX_LIST). */
+const MOST = {depth: 4, atoms: 16, list: 8};
+
+/** @var {RegExp} The id of a thing, an ending or a task (scene_validator.php ID_PATTERN). */
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** @var {RegExp} An item's id. */
+const ITEM = /^[a-z][a-z0-9_]{0,31}$/;
+
 /** @var {RegExp} A {time:name} in a text. */
 const TIME_TOKEN = /\{time:([a-z][a-z0-9_]{0,23})\}/g;
 
@@ -137,6 +146,53 @@ const timeHolds = (c, facts) => {
     }
     return c.is === 'before' && !came;
 };
+
+/**
+ * How many atoms a condition has, or Infinity when it is none.
+ *
+ * @param {*} c The condition.
+ * @param {number} depth How many logic objects hold it.
+ * @returns {number}
+ */
+const atomsOf = (c, depth) => {
+    const keys = isObject(c) ? Object.keys(c) : [];
+    if (keys.includes('time')) {
+        return keys.length === 2 && typeof c.time === 'string' && TIME_NAME.test(c.time) && ['before', 'after'].includes(c.is)
+            ? 1 : Infinity;
+    }
+    if (keys.length !== 1) {
+        return Infinity;
+    }
+    const value = c[keys[0]];
+    if (['not', 'all', 'any'].includes(keys[0])) {
+        const list = keys[0] === 'not' ? [value] : value;
+        return depth < MOST.depth && Array.isArray(list) && list.length > 0 && list.length <= MOST.list
+            ? list.reduce((sum, one) => sum + atomsOf(one, depth + 1), 0) : Infinity;
+    }
+    const right = {ending: ID, object: ID, objective: ID, has: ITEM};
+    if (keys[0] === 'activity') {
+        return Number.isInteger(value) && value > 0 ? 1 : Infinity;
+    }
+    return Object.prototype.hasOwnProperty.call(right, keys[0]) && typeof value === 'string' && right[keys[0]].test(value)
+        ? 1 : Infinity;
+};
+
+/**
+ * Whether something is a condition a rule may have (as \mod_vrroom\local\scene\conditions::check() without a context).
+ *
+ * @param {*} c The condition.
+ * @returns {boolean}
+ */
+export const isCondition = (c) => atomsOf(c, 0) <= MOST.atoms;
+
+/**
+ * The condition of a rule as it is held against the facts: itself, or one that never holds when it is no condition (as
+ * \mod_vrroom\local\scene\conditions::of_rule()).
+ *
+ * @param {*} c What the rule has as its when.
+ * @returns {Object}
+ */
+export const ofRule = (c) => (isCondition(c) ? c : {any: []});
 
 /**
  * Whether a condition holds for some facts (as \mod_vrroom\local\scene\conditions::holds()). Anything not a

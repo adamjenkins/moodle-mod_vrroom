@@ -415,6 +415,8 @@ const createTag = (THREE, model) => {
 /** The shape clicks and rays meet: slices so high (m), none narrower to a side than this (m, characters.js BODY). */
 const SLICE = 0.2;
 const NARROW = 0.3;
+/** @var {number} Most slices: 10 m, twice the tallest figure a room may have (room_looks.php MAX_FIGURE_HEIGHT). */
+const SLICES = 50;
 
 /** @var {WeakMap} The shapes made: model → {movement: geometry}. */
 const shapes = new WeakMap();
@@ -468,7 +470,8 @@ const shapeOf = (THREE, gltf, name) => {
         const point = new THREE.Vector3();
         const points = Array.from({length: attributes.position.count}, (_, i) => {
             const {x, y, z} = o.getVertexPosition(i, point).applyMatrix4(o.matrixWorld);
-            const at = Math.max(0, Math.floor(y / SLICE));
+            // A point higher than any figure is in the top slice, one that is nowhere in the lowest.
+            const at = Math.min(SLICES - 1, Math.max(0, Math.floor(y / SLICE) || 0));
             reach(at, x, z);
             return {x: x, y: y, z: z, at: at};
         });

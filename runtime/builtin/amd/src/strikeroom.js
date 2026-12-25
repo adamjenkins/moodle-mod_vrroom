@@ -141,7 +141,8 @@ export const createStrikeRoom = (THREE, env) => {
         }
     };
     const take = (id, at) => {
-        if (told.get(id) === at) {
+        // The same one again, or another in the same place at once: one is enough to see.
+        if (told.has(id) && at < told.get(id) + FRESH) {
             return;
         }
         told.set(id, at);

@@ -119,6 +119,7 @@ class provider implements
             'timemodified' => 'privacy:metadata:vrroom_overrides:timemodified',
         ], 'privacy:metadata:vrroom_overrides');
 
+        $collection->add_subsystem_link('core_message', [], 'privacy:metadata:core_message');
         $collection->add_subsystem_link('core_question', [], 'privacy:metadata:core_question');
         $collection->add_subsystem_link('core_xapi', [], 'privacy:metadata:core_xapi');
         // Character brains keep their own data per attempt (a conversation with an AI character) and describe it.

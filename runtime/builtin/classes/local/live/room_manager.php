@@ -211,12 +211,12 @@ final class room_manager {
         $maxrooms = access::max_rooms($vrroom);
         $capacity = access::max_peers($vrroom);
 
-        $all = self::fresh_rooms($vrroomid, $groupid, $now, 0);
+        $all = self::kept_rooms($vrroomid, $groupid, $now, 0);
         $others = self::fresh_rooms($vrroomid, $groupid, $now, $userid);
 
         if ($mode === access::ROOMMODE_DYNAMIC) {
             $numbers = array_slice(array_keys($all), 0, self::MAX_LISTED_ROOMS);
-            $open = count($others);
+            $open = count(self::kept_rooms($vrroomid, $groupid, $now, $userid));
             $canstart = $maxrooms === 0 || $open < $maxrooms;
             $startreason = $canstart ? '' : 'limit';
         } else {
@@ -272,6 +272,36 @@ final class room_manager {
     }
 
     /**
+     * Somebody is heard again. After a silence in which they held no place they need one: others may have taken every one.
+     *
+     * @param \stdClass $peer Their presence.
+     * @param \stdClass $vrroom vrroom row.
+     * @param int $now Current time.
+     * @return bool Whether they are in the room.
+     * @throws \moodle_exception errorlivebusy
+     */
+    private static function take_place_again(\stdClass $peer, \stdClass $vrroom, int $now): bool {
+        global $DB;
+        if ((int)$peer->timeseen >= $now - self::STALE_AFTER) {
+            return true;
+        }
+        [$vrroomid, $groupid, $room] = [(int)$peer->vrroomid, (int)$peer->groupid, (int)$peer->room];
+        // Under the room's lock, as a join: two of them must not both take the last place.
+        $lock = self::lock("room_{$vrroomid}_{$groupid}_{$room}");
+        try {
+            $others = self::fresh_rooms($vrroomid, $groupid, $now, (int)$peer->userid);
+            if (($others[$room] ?? 0) >= access::max_peers($vrroom)) {
+                return false;
+            }
+            $DB->set_field(self::TABLE_PEERS, 'timeseen', $now, ['id' => (int)$peer->id]);
+            $peer->timeseen = $now;
+            return true;
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
      * A poll: keep the presence alive and deliver the signals addressed to it.
      *
      * @param \stdClass $peer The caller's own presence (get_own_peer()).
@@ -307,14 +337,10 @@ final class room_manager {
             return $result;
         }
 
-        if ((int)$peer->timeseen < $now - self::STALE_AFTER) {
-            // Back after a silence in which they held no place: others may have taken every one.
-            $others = self::fresh_rooms((int)$peer->vrroomid, (int)$peer->groupid, $now, (int)$peer->userid);
-            if (($others[(int)$peer->room] ?? 0) >= access::max_peers($vrroom)) {
-                self::remove_peer($peer);
-                $result['status'] = 'full';
-                return $result;
-            }
+        if (!self::take_place_again($peer, $vrroom, $now)) {
+            self::remove_peer($peer);
+            $result['status'] = 'full';
+            return $result;
         }
 
         $update = (object)['id' => (int)$peer->id];
@@ -403,6 +429,10 @@ final class room_manager {
         if (!access::still_allowed($peer, $cm, $context, $vrroom)) {
             self::remove_peer($peer);
             return ['status' => 'closed', 'results' => []];
+        }
+        if (!self::take_place_again($peer, $vrroom, $now)) {
+            // Their next poll hears it too, and takes them out of the room.
+            return ['status' => 'full', 'results' => []];
         }
 
         $update = (object)['id' => (int)$peer->id];
@@ -970,12 +1000,11 @@ final class room_manager {
             // The caller's own presence is removed first, so leaving a room to start one uses no slot.
             self::remove_own_presence($vrroomid, (int)$template->userid);
 
-            $occupied = self::fresh_rooms($vrroomid, $groupid, $now, 0);
-            if ($maxrooms > 0 && count($occupied) >= $maxrooms) {
+            // A room whose people are only silent is open too: its number stays theirs, and they can come back to it.
+            $kept = self::kept_rooms($vrroomid, $groupid, $now, 0);
+            if ($maxrooms > 0 && count($kept) >= $maxrooms) {
                 throw new \moodle_exception('errorliveroomlimit', 'vrroomruntime_builtin', '', $maxrooms);
             }
-            // The number of a room whose people are only silent stays theirs.
-            $kept = self::fresh_rooms($vrroomid, $groupid, $now + self::STALE_AFTER - self::KEPT_FOR, 0);
             $room = self::lowest_free(array_keys($kept));
             if ($room > self::MAX_ROOM_NUMBER) {
                 throw new \moodle_exception('errorliveroomlimit', 'vrroomruntime_builtin', '', self::MAX_ROOM_NUMBER);
@@ -1094,6 +1123,19 @@ final class room_manager {
         }
         ksort($rooms);
         return $rooms;
+    }
+
+    /**
+     * The rooms somebody is in, silent people counted too (KEPT_FOR).
+     *
+     * @param int $vrroomid Activity id.
+     * @param int $groupid Group, 0 without groups.
+     * @param int $now Current time.
+     * @param int $excludeuserid A user whose own presence is not counted, 0 for none.
+     * @return int[] People by room number, lowest number first.
+     */
+    private static function kept_rooms(int $vrroomid, int $groupid, int $now, int $excludeuserid): array {
+        return self::fresh_rooms($vrroomid, $groupid, $now + self::STALE_AFTER - self::KEPT_FOR, $excludeuserid);
     }
 
     /**

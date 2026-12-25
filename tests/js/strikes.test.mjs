@@ -401,3 +401,28 @@ test('in a live room somebody whose page stood still for three seconds sees the 
     ben.run(0.2);
     assert.deepEqual(ben.struck.slice(before).map(([id]) => id), [at[0]]);
 });
+
+test('strikes told by somebody else, however many, keep neither one\'s own story nor the storm waiting', () => {
+    const sky = stormOf({shared: () => true}, {every: [7, 13]});
+    sky.t = 1000;
+    for (let i = 0; i < 1350; i++) {
+        sky.d.seen(['far-1', 'far-2'][i % 2]);
+    }
+    sky.run(0.1);
+    sky.d.strike('old-one');
+    sky.run(4);
+    assert.ok(sky.recorded.includes('old-one-Struck'), 'one\'s own comes next');
+    const had = sky.struck.length;
+    for (let t = 0; t < 60; t++) {
+        for (let i = 0; i < 45; i++) {
+            sky.d.seen('far-1');
+        }
+        sky.run(1);
+    }
+    assert.ok(sky.recorded.length >= 5, 'the storm goes on');
+    assert.ok(sky.struck.length > had);
+    sky.run(3);
+    const quiet = sky.struck.length;
+    sky.run(4);
+    assert.ok(sky.struck.length - quiet <= 1, 'nothing is left over of what was told');
+});

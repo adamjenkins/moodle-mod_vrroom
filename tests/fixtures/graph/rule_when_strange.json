@@ -1,0 +1,267 @@
+{
+  "name": "rule_when_strange",
+  "intent": "A rule whose when is no condition (unknown, broken, nested too deep or too long, as a file made elsewhere can hold) never runs, and neither does the opposite of such a when. The rule beside it does.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "gate",
+        "type": "interact",
+        "title": "Open the gate",
+        "target": "lever",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-many",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "porter"
+        },
+        "when": {
+          "any": [
+            {
+              "object": "porter"
+            },
+            {
+              "object": "porter"
+            },
+            {
+              "object": "porter"
+            },
+            {
+              "object": "porter"
+            },
+            {
+              "object": "porter"
+            },
+            {
+              "object": "porter"
+            },
+            {
+              "object": "porter"
+            },
+            {
+              "object": "porter"
+            },
+            {
+              "object": "porter"
+            }
+          ]
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "r-many"
+          }
+        ]
+      },
+      {
+        "id": "r-deep",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "porter"
+        },
+        "when": {
+          "not": {
+            "not": {
+              "not": {
+                "not": {
+                  "not": {
+                    "not": {
+                      "not": {
+                        "objective": "gate"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "r-deep"
+          }
+        ]
+      },
+      {
+        "id": "r-unknown",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "porter"
+        },
+        "when": {
+          "not": {
+            "bogus": 1
+          }
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "r-unknown"
+          }
+        ]
+      },
+      {
+        "id": "r-time",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "porter"
+        },
+        "when": {
+          "time": [
+            "x"
+          ],
+          "is": "before"
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "r-time"
+          }
+        ]
+      },
+      {
+        "id": "r-other",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "porter"
+        },
+        "when": {
+          "not": {
+            "cleared": "roleplay:security:b"
+          }
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "r-other"
+          }
+        ]
+      },
+      {
+        "id": "r-text",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "porter"
+        },
+        "when": "gate",
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "r-text"
+          }
+        ]
+      },
+      {
+        "id": "r-number",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "porter"
+        },
+        "when": 5,
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "r-number"
+          }
+        ]
+      },
+      {
+        "id": "r-list",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "porter"
+        },
+        "when": [
+          {
+            "objective": "gate"
+          }
+        ],
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "r-list"
+          }
+        ]
+      },
+      {
+        "id": "r-good",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "porter"
+        },
+        "when": {
+          "not": {
+            "objective": "gate"
+          }
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "r-good"
+          }
+        ]
+      }
+    ]
+  },
+  "options": {
+    "now": 100
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "porter",
+      "scene": null,
+      "fraction": null,
+      "t": 1
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "ignored"
+    ],
+    "effects": [
+      {
+        "event": 0,
+        "rule": "r-good",
+        "do": "say",
+        "target": "",
+        "text": "r-good",
+        "from": ""
+      }
+    ]
+  }
+}

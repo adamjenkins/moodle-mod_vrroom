@@ -772,3 +772,16 @@ test('a bubble keeps off the head of somebody who carries it far in front of the
     }
     assert.ok(Math.abs(boxes[0] - boxes[1]) > 50, `${boxes}`);
 });
+
+test('a model with a point far too high or nowhere takes no more than the shape of the tallest figure', async() => {
+    for (const y of [20000, Infinity, NaN]) {
+        const odd = giant();
+        odd.scene.children.find((o) => o.isSkinnedMesh).geometry.attributes.position.setY(0, y);
+        const figure = make({...WADER, name: 'odd', url: `/odd${y}.glb`}, {loader: {loadAsync: () => Promise.resolve(odd)}});
+        await figure.ready;
+        figure.setPose(poseAt(0, 1.9, 0));
+        const corners = figure.shape().geometry.attributes.position.count;
+        assert.ok(corners > 0 && corners <= 36 * 60, `${y}: ${corners} corners`);
+        figure.dispose();
+    }
+});

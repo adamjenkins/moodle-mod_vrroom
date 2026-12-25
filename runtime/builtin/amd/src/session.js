@@ -686,7 +686,7 @@ class Session {
      * @returns {boolean}
      */
     hasRuleConditions() {
-        return Array.isArray(this.graph.rules) && this.graph.rules.some((r) => r && r.when !== null && typeof r.when === 'object');
+        return Array.isArray(this.graph.rules) && this.graph.rules.some((r) => r && r.when !== null && r.when !== undefined);
     }
 
     /**

@@ -144,6 +144,9 @@ final class scene_formatter {
                     $item['alt'] = self::plain($item['alt'], $context);
                 }
                 if ($list === 'interactables') {
+                    if (is_array($item['line']['stops'] ?? null)) {
+                        $item['line']['stops'] = self::plain_names($item['line']['stops'], $context);
+                    }
                     $item = self::place_in_slot($item, $scene['environment']['slots'] ?? []);
                     if (($item['kind'] ?? '') === 'exhibit') {
                         $item = self::prepare_exhibit($item, $context);
@@ -151,6 +154,9 @@ final class scene_formatter {
                 }
                 $scene[$list][$i] = $item;
             }
+        }
+        if (is_array($scene['strikes']['places'] ?? null)) {
+            $scene['strikes']['places'] = self::plain_names($scene['strikes']['places'], $context);
         }
         // The room's own exhibits (contract C1), unless the teacher's saved copy of one is in the scene already.
         $scene = self::add_room_exhibits($scene, $context);
@@ -694,6 +700,22 @@ final class scene_formatter {
      */
     public static function file_ref(array $ref, \context $context, ?callable $fileurl = null): array {
         return self::resolve($ref, $fileurl ?? self::default_fileurl($context))['ref'];
+    }
+
+    /**
+     * A list of things with their names as plain-text labels.
+     *
+     * @param array $things The things.
+     * @param \context $context
+     * @return array
+     */
+    private static function plain_names(array $things, \context $context): array {
+        foreach ($things as $i => $thing) {
+            if (is_array($thing) && isset($thing['name']) && is_string($thing['name'])) {
+                $things[$i]['name'] = self::plain($thing['name'], $context);
+            }
+        }
+        return $things;
     }
 
     /**

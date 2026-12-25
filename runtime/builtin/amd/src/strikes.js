@@ -322,16 +322,25 @@ export const createDirector = (strikes, env) => {
             const due = struck.filter((one) => now >= one.at);
             struck = struck.filter((one) => now < one.at);
             due.forEach((one) => env.record(strikeEvent(one.id)));
-            const next = now - last >= GAP ? called.find((one) => now >= one.at) : null;
-            if (next) {
-                called = called.filter((one) => one !== next);
-                fire(places.get(next.id), Math.floor(now) % 100000, next.own);
-                if (next.own && env.tell) {
-                    env.tell(next.id);
+            // One's own story comes before the storm, the storm before what others only show: they cannot hold either up.
+            const next = (own) => (now - last >= GAP ? called.find((one) => one.own === own && now >= one.at) : null);
+            const strike = (one) => {
+                called = called.filter((other) => other !== one);
+                fire(places.get(one.id), Math.floor(now) % 100000, one.own);
+            };
+            const own = next(true);
+            if (own) {
+                strike(own);
+                if (env.tell) {
+                    env.tell(own.id);
                 }
                 return;
             }
             byThemselves(now);
+            const told = next(false);
+            if (told) {
+                strike(told);
+            }
         },
         /**
          * A strike now, in any weather.
@@ -361,12 +370,12 @@ export const createDirector = (strikes, env) => {
             }
         },
         /**
-         * One that somebody else's story called: seen, and no step of one's own.
+         * One that somebody else's story called: seen, and no step of one's own. One at a time for each place.
          *
          * @param {string} id The place.
          */
         seen: (id) => {
-            if (places.has(id)) {
+            if (places.has(id) && !called.some((one) => one.id === id && !one.own)) {
                 called.push({id: id, at: env.now(), own: false});
             }
         },

@@ -119,6 +119,31 @@ final class usage_test extends \advanced_testcase {
     }
 
     /**
+     * A picture in the general feedback may be fetched once the question is done with, and not for an earlier try of a question
+     * that is still open: that feedback often gives the answer away. A reviewer may fetch both.
+     */
+    public function test_pictures_of_an_earlier_try(): void {
+        $attempt = $this->make_attempt();
+        $may = function (int $slot, bool $reviewing = false) use ($attempt): bool {
+            $quba = \question_engine::load_questions_usage_by_activity($attempt->uniqueid);
+            $options = files::display_options($attempt, $quba, $slot, $reviewing);
+            $options->context = $this->context;
+            $args = [(string)$this->questions['A']->id, 'answer.png'];
+            return $quba->check_file_access($slot, $options, 'question', 'generalfeedback', $args, false);
+        };
+        $slot = usage::get_usage_slot($attempt, 1);
+        $this->assertFalse($may($slot), 'not answered yet');
+        usage::submit($attempt, 1, $this->responses($attempt, 1, '0'), time());
+        $this->assertTrue($may($slot), 'answered, and no other try');
+        usage::restart($attempt, 1, time());
+        $slots = \question_engine::load_questions_usage_by_activity($attempt->uniqueid)->get_slots();
+        $this->assertCount(3, $slots);
+        $this->assertFalse($may((int)max($slots)), 'an earlier try');
+        $this->assertTrue($may((int)max($slots), true), 'an earlier try, for a reviewer');
+        $this->assertFalse($may($slot), 'the new try, not answered yet');
+    }
+
+    /**
      * An activity with no questions still gets a (empty) usage.
      */
     public function test_create_with_no_questions(): void {

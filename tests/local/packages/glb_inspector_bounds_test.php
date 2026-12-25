@@ -123,6 +123,38 @@ final class glb_inspector_bounds_test extends \advanced_testcase {
     }
 
     /**
+     * A node "far" whose mesh is no number is a figure not made as it should be, not the end of the check.
+     */
+    public function test_far_without_a_mesh(): void {
+        $meshes = ['meshes' => [['primitives' => [['attributes' => ['POSITION' => 0]]]]]];
+        foreach ([[], ['a' => 1], 'x', null, 7] as $mesh) {
+            $nodes = [['name' => 'body', 'mesh' => 0, 'skin' => 0], ['name' => 'far', 'mesh' => $mesh, 'skin' => 0]];
+            $path = self::nodes($nodes, $meshes);
+            $this->assertTrue(glb_inspector::inspect($path)['farapart'], json_encode($mesh));
+        }
+    }
+
+    /**
+     * Whether the meshes for afar fit is found in one look at each node, however many there are: 20,000 of each took
+     * more than five seconds while every one was held against all the others.
+     */
+    public function test_many_far_meshes(): void {
+        $most = 20000;
+        $nodes = $meshes = [];
+        for ($i = 0; $i < $most; $i++) {
+            $meshes[] = ['primitives' => [['attributes' => ['POSITION' => $i]]]];
+            $nodes[] = ['mesh' => $i, 'skin' => 0];
+            $nodes[] = ['name' => 'far', 'mesh' => $most - 1 - $i, 'skin' => 0];
+        }
+        $path = self::nodes($nodes, ['meshes' => $meshes]);
+        $start = microtime(true);
+        $this->assertFalse(glb_inspector::inspect($path)['farapart']);
+        $this->assertLessThan(2.5, microtime(true) - $start);
+        $nodes[1]['skin'] = 1;
+        $this->assertTrue(glb_inspector::inspect(self::nodes($nodes, ['meshes' => $meshes]))['farapart']);
+    }
+
+    /**
      * Nodes that are not a tree.
      *
      * @return array[]

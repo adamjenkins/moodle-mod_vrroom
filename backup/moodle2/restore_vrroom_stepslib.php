@@ -668,8 +668,8 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
     }
 
     /**
-     * Check each restored room package's room again, against the files that came with it (a backup could carry a
-     * manifest no upload ever checked); a package that fails is removed, with a warning. One whose files did not come at all
+     * Check each restored package again, from its original file (a backup could carry a manifest and files no upload ever
+     * checked); a package that fails is removed, with a warning. One whose files did not come at all
      * (a backup without files) is taken from the same package on this site, or kept as lost (lost_files).
      *
      * @param int $vrroomid The restored activity.
@@ -680,21 +680,9 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         $context = \context_module::instance($this->task->get_moduleid());
         $fs = get_file_storage();
         foreach ($DB->get_records('vrroom_packages', ['vrroomid' => $vrroomid]) as $row) {
-            $sizes = [];
-            foreach ($fs->get_area_files($context->id, 'mod_vrroom', 'packages', $row->id, 'id', false) as $file) {
-                $sizes[ltrim($file->get_filepath() . $file->get_filename(), '/')] = (int)$file->get_filesize();
-            }
-            if ($row->kind === 'exhibit') {
-                $errors = $this->check_exhibit($row, $context);
-            } else {
-                $room = \mod_vrroom\local\packages\package_store::decode($row->manifest)['room'] ?? null;
-                $errors = is_array($room) ? \mod_vrroom\local\scene\environment_registry::check_package_room(
-                    $row->packageid,
-                    $room,
-                    new \mod_vrroom\local\packages\package_file_source($row->packageid, $sizes)
-                ) : ['no room'];
-            }
-            if ($errors && (!$sizes || empty($this->task->get_info()->include_files)) && $this->keep_lost($row, $context)) {
+            $came = !$fs->is_area_empty($context->id, 'mod_vrroom', 'packages', $row->id);
+            $errors = $this->check_package($row, $context);
+            if ($errors && (!$came || empty($this->task->get_info()->include_files)) && $this->keep_lost($row, $context)) {
                 continue;
             }
             if ($errors) {
@@ -732,39 +720,26 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
     }
 
     /**
-     * Check a restored exhibit package again, whole: its kept original file (/_package/) is read by the package reader,
-     * must pass, must be the same bytes (SHA-256) and an exhibit; the manifest read now replaces the backup's.
+     * Check a restored package again, whole: its kept original file (/_package/) must be the bytes recorded (SHA-256) and pass
+     * the package reader. What was read replaces the manifest and the files the backup had beside it; the site licence chosen
+     * when it was uploaded stays.
      *
      * @param stdClass $row The restored package.
      * @param \context_module $context The activity.
      * @return string[] Why it fails, or [].
      */
-    protected function check_exhibit(stdClass $row, \context_module $context): array {
-        global $DB;
-        $files = get_file_storage()->get_area_files($context->id, 'mod_vrroom', 'packages', $row->id, 'id', false);
-        $zip = null;
-        foreach ($files as $file) {
-            if ($file->get_filepath() === '/_package/') {
-                $zip = make_request_directory() . '/restored.vrpack';
-                $file->copy_content_to($zip);
-            }
+    protected function check_package(stdClass $row, \context_module $context): array {
+        $read = \mod_vrroom\local\packages\package_store::read_again($row, $context);
+        if (!$read['ok']) {
+            return array_map(fn($e) => ltrim($e['file'] . ': ' . $e['message'], ': '), $read['errors']) ?: ['not a package'];
         }
-        if ($zip === null || hash_file('sha256', $zip) !== $row->sha256) {
-            return ['its original file is missing or not the package recorded'];
-        }
-        $read = \mod_vrroom\local\packages\package_reader::read($zip, make_request_directory(), true);
-        if (!$read['ok'] || empty($read['exhibit'])) {
-            return array_map(fn($e) => $e['file'] . ': ' . $e['message'], $read['errors']) ?: ['not an exhibit'];
-        }
-        // The site licence chosen when it was uploaded stays (the package's own statement is read again with it).
-        $held = \mod_vrroom\local\packages\package_store::decode((string)$row->manifest)['moodlelicence'] ?? null;
-        $DB->set_field('vrroom_packages', 'manifest', json_encode(
-            ['package' => $read['package'], 'room' => [],
-            'exhibit' => $read['exhibit'], 'texts' => $read['texts'],
-            'stats' => \mod_vrroom\local\packages\package_store::stored_stats($read['stats'])]
-                + (is_string($held) && $held !== '' ? ['moodlelicence' => $held] : []),
-            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
-        ), ['id' => $row->id]);
+        \mod_vrroom\local\packages\package_store::replace(
+            (int)$row->id,
+            $read,
+            $read['zip'],
+            (int)$row->userid,
+            $context
+        );
         return [];
     }
 

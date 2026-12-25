@@ -536,22 +536,35 @@ final class glb_inspector {
      * @return bool false too when there is no such node
      */
     private static function far_apart(array $gltf): bool {
-        $skins = [];
-        foreach (is_array($gltf['nodes'] ?? null) ? $gltf['nodes'] : [] as $node) {
-            if (!is_array($node) || (!is_int($node['mesh'] ?? null) && ($node['name'] ?? '') !== 'far')) {
-                continue;
-            }
-            $primitives = $gltf['meshes'][$node['mesh'] ?? -1]['primitives'] ?? null;
-            $points = [];
-            foreach (is_array($primitives) ? $primitives : [] as $primitive) {
-                $attributes = is_array($primitive['attributes'] ?? null) ? $primitive['attributes'] : [];
-                ksort($attributes);
-                $points[] = $attributes;
-            }
-            $skins[($node['name'] ?? '') === 'far' ? 'far' : 'near'][] = [$node['skin'] ?? null, $points];
+        $nodes = array_filter(is_array($gltf['nodes'] ?? null) ? $gltf['nodes'] : [], 'is_array');
+        $isfar = fn(array $node) => ($node['name'] ?? null) === 'far';
+        $far = array_filter($nodes, $isfar);
+        if (!$far) {
+            return false;
         }
-        foreach ($skins['far'] ?? [] as $far) {
-            if ($far[0] === null || !$far[1] || !in_array($far, $skins['near'] ?? [], true)) {
+        // Skin and points of a node's mesh in one key: each mesh is looked at once, however many nodes have it.
+        $points = [];
+        $key = function (array $node) use ($gltf, &$points): ?string {
+            [$mesh, $skin] = [$node['mesh'] ?? null, $node['skin'] ?? null];
+            if (!is_int($mesh) || !is_int($skin)) {
+                return null;
+            }
+            if (!array_key_exists($mesh, $points)) {
+                $attributes = [];
+                $primitives = $gltf['meshes'][$mesh]['primitives'] ?? null;
+                foreach (is_array($primitives) ? $primitives : [] as $primitive) {
+                    $of = is_array($primitive) && is_array($primitive['attributes'] ?? null) ? $primitive['attributes'] : [];
+                    ksort($of);
+                    $attributes[] = $of;
+                }
+                $points[$mesh] = $attributes ? hash('sha256', serialize($attributes)) : null;
+            }
+            return $points[$mesh] === null ? null : $skin . ' ' . $points[$mesh];
+        };
+        $near = array_flip(array_filter(array_map($key, array_diff_key($nodes, $far)), 'is_string'));
+        foreach ($far as $node) {
+            $wanted = $key($node);
+            if ($wanted === null || !isset($near[$wanted])) {
                 return true;
             }
         }

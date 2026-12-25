@@ -27,7 +27,7 @@ use mod_vrroom\local\unused_files;
  *
  * A package that came without its files keeps its row (vrroom_packages.missing = 1), so the rooms go on naming it. Nothing
  * reads such a row as a package (package_store) until the same package (the same id, kind and SHA-256) is on this site: then
- * its files and its checked manifest are copied into the row, and the rooms that name it are whole.
+ * the package file is read again and the row filled from it, and the rooms that name it are whole.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -48,7 +48,9 @@ final class lost_files {
     }
 
     /**
-     * Fill a lost package from the same package elsewhere on this site, if there is one.
+     * Fill a lost package from the same package elsewhere on this site, if there is one. Only the package file itself counts, and
+     * only when it is the bytes the lost row names: what else the other row and its files say (a restored backup can hold
+     * anything) is not looked at.
      *
      * @param int $id The lost package's row.
      * @param \context $context The activity's context.
@@ -63,7 +65,14 @@ final class lost_files {
             'vrroomid ASC, id ASC'
         );
         foreach ($same as $source) {
-            if (self::fill($lost, $source, $context)) {
+            try {
+                $read = package_store::read_again($source);
+            } catch (\dml_missing_record_exception $e) {
+                // The other activity is being deleted.
+                continue;
+            }
+            if ($read['ok']) {
+                package_store::replace($id, $read, $read['zip'], (int)$lost->userid, $context);
                 return true;
             }
         }
@@ -74,8 +83,9 @@ final class lost_files {
      * A package has come to this site: every activity that lost the same one gets it back.
      *
      * @param int $id The new package's row.
+     * @param \context|null $context The context of its activity when known (while that is being made).
      */
-    public static function found(int $id): void {
+    public static function found(int $id, ?\context $context = null): void {
         global $DB;
         $source = $DB->get_record('vrroom_packages', ['id' => $id, 'missing' => 0], '*', MUST_EXIST);
         $lost = $DB->get_records(
@@ -83,60 +93,17 @@ final class lost_files {
             ['sha256' => $source->sha256, 'packageid' => $source->packageid, 'kind' => $source->kind, 'missing' => 1],
             'id ASC'
         );
+        $read = $lost ? package_store::read_again($source, $context) : ['ok' => false];
+        if (!$read['ok']) {
+            return;
+        }
         foreach ($lost as $row) {
             $cm = get_coursemodule_from_instance('vrroom', (int)$row->vrroomid);
             if ($cm) {
-                self::fill($row, $source, \context_module::instance($cm->id));
+                $module = \context_module::instance($cm->id);
+                package_store::replace((int)$row->id, $read, $read['zip'], (int)$row->userid, $module);
             }
         }
-    }
-
-    /**
-     * Copy a package's files and its checked manifest into a lost row of the same package.
-     *
-     * @param \stdClass $lost The lost row.
-     * @param \stdClass $source The row that has the files.
-     * @param \context $context The context of the lost row's activity.
-     * @return bool False when the source does not have its files either.
-     */
-    private static function fill(\stdClass $lost, \stdClass $source, \context $context): bool {
-        global $DB;
-        $data = package_store::decode($source->manifest, $source->kind);
-        if ($data === null) {
-            return false;
-        }
-        $fs = get_file_storage();
-        try {
-            [$from, $area] = package_store::place((int)$source->vrroomid);
-        } catch (\dml_missing_record_exception $e) {
-            // The other activity is being deleted.
-            return false;
-        }
-        $files = $fs->get_area_files($from->id, 'mod_vrroom', $area, $source->id, 'id', false);
-        if (!array_filter($files, fn($file) => $file->get_filepath() === '/_package/')) {
-            return false;
-        }
-        if (!empty(package_store::decode($lost->manifest, $lost->kind)['composer'])) {
-            $data['composer'] = true;
-        }
-        $transaction = $DB->start_delegated_transaction();
-        $fs->delete_area_files($context->id, 'mod_vrroom', package_store::ACTIVITY_AREA, $lost->id);
-        foreach ($files as $file) {
-            $fs->create_file_from_storedfile(
-                ['contextid' => $context->id, 'filearea' => package_store::ACTIVITY_AREA, 'itemid' => $lost->id],
-                $file
-            );
-        }
-        $DB->update_record('vrroom_packages', (object)[
-            'id' => $lost->id,
-            'version' => $source->version,
-            'title' => $source->title,
-            'manifest' => json_encode($data, package_store::JSON_FLAGS),
-            'missing' => 0,
-        ]);
-        $transaction->allow_commit();
-        environment_registry::reset_caches();
-        return true;
     }
 
     /**

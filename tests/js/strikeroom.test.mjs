@@ -188,3 +188,20 @@ test('the editor: a thing is marked, renamed, unmarked and deleted', () => {
     // What the room brought keeps its times.
     assert.deepEqual(scene.strikes.every, [5, 9]);
 });
+
+test('many strikes of one place told at once are one to see, and one\'s own story goes on', () => {
+    const w = world();
+    w.shared = true;
+    w.enter();
+    const now = () => Math.floor(w.time) - DAY_EPOCH;
+    for (let i = 0; i < 600; i++) {
+        w.room.onShared('bolt:old', now() + i % 2);
+    }
+    w.room.run({'do': 'strike', target: 'old'});
+    w.run(4);
+    assert.deepEqual(w.events.map((one) => one.id), ['old-Struck']);
+    const shown = w.room.state().length;
+    w.run(6);
+    assert.equal(w.bolts(), 0, 'nothing is left over of what was told');
+    assert.ok(shown <= 3);
+});

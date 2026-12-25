@@ -244,6 +244,107 @@ final class restore_without_files_test extends \advanced_testcase {
     }
 
     /**
+     * A lost package is filled only with the bytes it names: what stands beside the package in another activity's files and row
+     * (a restored backup can hold anything there) is not taken over, and a package that is not those bytes is none.
+     */
+    public function test_only_the_same_bytes(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, , $zip] = $this->cafe_course();
+        [$folder] = $this->back_up($course, false);
+        // As on a site that never had one of its files: the backup names none that could be found here by its content.
+        $list = make_backup_temp_directory($folder) . '/files.xml';
+        $this->assertFileExists($list);
+        file_put_contents($list, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<files>\n</files>");
+        $this->copy_folder(make_backup_temp_directory($folder), make_backup_temp_directory($folder . 'again'));
+        $this->forget($course);
+        $other = $this->getDataGenerator()->create_course(['summary' => '']);
+        $source = $this->getDataGenerator()->create_module('vrroom', ['course' => $other->id])->id;
+        $this->assertTrue(package_store::upload($zip, (int)$source, 2)['ok']);
+        $row = $DB->get_record('vrroom_packages', ['vrroomid' => $source], '*', MUST_EXIST);
+        $genuine = package_store::file(package_store::get((int)$row->id), 'room.glb')->get_contenthash();
+        $fs = get_file_storage();
+        $change = function (string $name, string $path) use ($fs, $row): void {
+            $context = \context_module::instance(get_coursemodule_from_instance('vrroom', $row->vrroomid)->id);
+            $place = [$context->id, 'mod_vrroom', package_store::ACTIVITY_AREA, $row->id, $path, $name];
+            $fs->get_file(...$place)->delete();
+            $fs->create_file_from_string(array_combine(
+                ['contextid', 'component', 'filearea', 'itemid', 'filepath', 'filename'],
+                $place
+            ), 'something else');
+        };
+        $change('room.glb', '/');
+        $manifest = json_decode($row->manifest, true);
+        $manifest['package']['title'] = 'Doctored';
+        $DB->update_record('vrroom_packages', (object)['id' => $row->id, 'title' => 'Doctored',
+            'manifest' => json_encode($manifest)]);
+
+        $first = $this->restore($folder);
+        $this->assertNotNull($this->room_of($first));
+        $filled = package_store::get((int)$DB->get_field('vrroom_packages', 'id', ['vrroomid' => $first], MUST_EXIST));
+        $this->assertSame($genuine, package_store::file($filled, 'room.glb')->get_contenthash(), 'the package\'s own model');
+        $this->assertSame($row->title, $filled->title);
+        $this->assertStringNotContainsString('Doctored', json_encode($filled->data));
+
+        $DB->delete_records('vrroom_packages', ['vrroomid' => $first]);
+        $change("{$row->packageid}-{$row->version}.vrpack", '/_package/');
+        $second = $this->restore($folder . 'again');
+        $this->assertNull($this->room_of($second), 'not the same bytes');
+        $this->assertNotSame('', lost_files::notice($second, true));
+    }
+
+    /**
+     * A package restored with its files is what its own file holds: other files and texts beside it in the backup do not come in,
+     * and one whose own file is not the bytes it names is not kept.
+     */
+    public function test_restored_from_its_own_file(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $source] = $this->cafe_course();
+        $row = $DB->get_record('vrroom_packages', ['vrroomid' => $source], '*', MUST_EXIST);
+        $genuine = package_store::file(package_store::get((int)$row->id), 'room.glb')->get_contenthash();
+        $context = \context_module::instance(get_coursemodule_from_instance('vrroom', $source)->id);
+        $fs = get_file_storage();
+        $place = ['contextid' => $context->id, 'component' => 'mod_vrroom', 'filearea' => package_store::ACTIVITY_AREA,
+            'itemid' => $row->id, 'filepath' => '/', 'filename' => 'room.glb'];
+        $fs->get_file(...array_values($place))->delete();
+        $fs->create_file_from_string($place, 'something else');
+        $DB->set_field('vrroom_packages', 'manifest', str_replace('"en":{', '"en":{"doctored":"Doctored",', $row->manifest), []);
+        [$folder] = $this->back_up($course, true);
+        $restored = $this->restore($folder);
+        $id = (int)$DB->get_field('vrroom_packages', 'id', ['vrroomid' => $restored], MUST_EXIST);
+        $this->assertSame($genuine, package_store::file(package_store::get($id), 'room.glb')->get_contenthash());
+        $this->assertStringNotContainsString('Doctored', $DB->get_field('vrroom_packages', 'manifest', ['id' => $id]));
+        $this->assertNotNull($this->room_of($restored));
+
+        $DB->set_field('vrroom_packages', 'sha256', str_repeat('b', 64), ['id' => $row->id]);
+        [$folder] = $this->back_up($course, true);
+        $this->assertFalse($DB->record_exists('vrroom_packages', ['vrroomid' => $this->restore($folder)]));
+    }
+
+    /**
+     * An activity that is being made with a package (its course module does not name it yet) makes the others whole as well.
+     */
+    public function test_found_while_an_activity_is_made(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, , $zip] = $this->cafe_course();
+        [$folder] = $this->back_up($course, false);
+        $this->forget($course);
+        $lost = $this->restore($folder);
+        $other = $this->getDataGenerator()->create_course(['summary' => '']);
+        $new = $this->getDataGenerator()->create_module('vrroom', ['course' => $other->id]);
+        $DB->set_field('course_modules', 'instance', 0, ['id' => $new->cmid]);
+        $this->assertTrue(package_store::upload($zip, (int)$new->id, 2, \context_module::instance($new->cmid))['ok']);
+        $DB->set_field('course_modules', 'instance', $new->id, ['id' => $new->cmid]);
+        $this->assertNotNull($this->room_of($lost));
+        $this->assertSame('', lost_files::notice($lost, true));
+    }
+
+    /**
      * What was lost is still known after a backup and restore of the activity without it.
      */
     public function test_still_lost_in_the_next_backup(): void {

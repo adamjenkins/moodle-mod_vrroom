@@ -129,6 +129,47 @@ final class exhibit_test extends \advanced_testcase {
     }
 
     /**
+     * A value of another kind than its key wants (a list where a word belongs) is refused like any other, wherever it stands:
+     * the check never breaks off.
+     */
+    public function test_values_of_another_kind_refused(): void {
+        $package = null;
+        $this->pump(function ($zip, &$own) use (&$package) {
+            $package = $own;
+        });
+        $ways = [];
+        $walk = function (array $value, array $way) use (&$walk, &$ways): void {
+            foreach ($value as $key => $one) {
+                $ways[] = [...$way, $key];
+                if (is_array($one) && count($way) < 4) {
+                    $walk($one, [...$way, $key]);
+                }
+            }
+        };
+        $walk($package, []);
+        $this->assertGreaterThan(40, count($ways));
+        $ways[] = ['parts', 0, 'layer'];
+        $ways[] = ['requires'];
+        foreach ($ways as $way) {
+            foreach ([[], ['x' => [1]], [['a']], true, 7] as $wrong) {
+                $zip = $this->pump(function ($zip, &$package) use ($way, $wrong) {
+                    $at = &$package;
+                    foreach ($way as $key) {
+                        $at = &$at[$key];
+                    }
+                    $at = $wrong;
+                });
+                $read = package_reader::read($zip, make_request_directory());
+                $this->assertSame($read['ok'], $read['errors'] === [], json_encode([$way, $wrong]));
+            }
+        }
+        $refused = $this->refusal($this->pump(function ($zip, &$package) {
+            $package['parts'][1]['layer'] = ['x'];
+        }));
+        $this->assertStringContainsString('must be the id of one of the layers', $refused);
+    }
+
+    /**
      * The refusal messages of a package, one string.
      *
      * @param string $zip The package.

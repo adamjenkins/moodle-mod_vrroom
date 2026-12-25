@@ -334,8 +334,33 @@ final class package_store {
             'itemid' => $row->id, 'filepath' => '/_package/', 'filename' => "{$package['id']}-{$package['version']}.vrpack",
             'userid' => $userid, 'license' => $held], $zip);
         environment_registry::reset_caches();
-        lost_files::found((int)$row->id);
+        lost_files::found((int)$row->id, $context);
         return (int)$row->id;
+    }
+
+    /**
+     * Read a kept package again from its own file, which must be the bytes its row names. A restored backup can hold any row
+     * and any files: what is read here is what a package with this SHA-256 holds.
+     *
+     * @param \stdClass $row The package's row (id, vrroomid, packageid, kind, sha256).
+     * @param \context|null $context The activity's context, or null to look it up.
+     * @return array package_reader::read()'s result, and zip: the file's path; not ok when it is not that package
+     */
+    public static function read_again(\stdClass $row, ?\context $context = null): array {
+        [$place, $area] = self::place((int)$row->vrroomid, $context);
+        $zip = make_request_directory() . '/kept.vrpack';
+        $no = fn(string $why) => ['ok' => false, 'errors' => [['file' => '', 'key' => '', 'message' => $why]], 'zip' => $zip];
+        $files = get_file_storage()->get_area_files($place->id, 'mod_vrroom', $area, $row->id, 'id', false);
+        $kept = array_filter($files, fn($file) => $file->get_filepath() === '/_package/');
+        if (count($kept) !== 1 || !reset($kept)->copy_content_to($zip) || hash_file('sha256', $zip) !== $row->sha256) {
+            return $no('its original file is missing or not the package recorded');
+        }
+        $read = package_reader::read($zip, make_request_directory(), true);
+        $kind = ($read['package']['kind'] ?? 'room') === 'exhibit' ? 'exhibit' : 'room';
+        if ($read['ok'] && ($read['package']['id'] !== $row->packageid || $kind !== $row->kind)) {
+            return $no('its original file is another package');
+        }
+        return $read + ['zip' => $zip];
     }
 
     /**

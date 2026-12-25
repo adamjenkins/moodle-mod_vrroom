@@ -98,9 +98,7 @@ final class files {
             send_file_not_found();
         }
 
-        // Show what the panel shows: feedback once the question is answered, or to a reviewer.
-        $feedback = $reviewing || $quba->get_question_state($slot)->is_finished();
-        $displayoptions = usage::display_options($feedback);
+        $displayoptions = self::display_options($attempt, $quba, $slot, $reviewing);
         $displayoptions->context = $modulecontext;
         if (!$quba->check_file_access($slot, $displayoptions, $component, $filearea, $args, $forcedownload)) {
             send_file_not_found();
@@ -115,6 +113,28 @@ final class files {
         }
 
         send_stored_file($file, 0, 0, $forcedownload, $options);
+    }
+
+    /**
+     * What the panel shows of a question, and so which of its files may be fetched: feedback once it is answered, or to a
+     * reviewer. An earlier try of a question that may be tried again (usage::restart() moved it to a slot the attempt does not
+     * name) keeps the general feedback and the right answer to itself, as the panel did.
+     *
+     * @param \stdClass $attempt The vrroom_attempts row.
+     * @param \question_usage_by_activity $quba Its question usage.
+     * @param int $slot The usage slot.
+     * @param bool $reviewing Whether a reviewer asks.
+     * @return \question_display_options
+     */
+    public static function display_options(
+        \stdClass $attempt,
+        \question_usage_by_activity $quba,
+        int $slot,
+        bool $reviewing
+    ): \question_display_options {
+        $slots = json_decode((string)($attempt->slotmap ?? ''), true);
+        $current = is_array($slots) && in_array($slot, array_map('intval', $slots), true);
+        return usage::display_options($reviewing || $quba->get_question_state($slot)->is_finished(), $reviewing || $current);
     }
 
     /**

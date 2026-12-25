@@ -27,7 +27,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {holds, clockTimes, fillTimes, usableZone, firstHolding, clockOf} from '../../runtime/builtin/amd/src/conditions.js';
+import {holds, clockTimes, fillTimes, isCondition, usableZone, firstHolding, clockOf} from '../../runtime/builtin/amd/src/conditions.js';
 import {scriptedSource, startLineOf} from '../../runtime/builtin/amd/src/characters.js';
 
 const FIXTURE = new URL('../fixtures/conditions/cases.json', import.meta.url);
@@ -141,4 +141,11 @@ test('a conversation opens at the first start entry whose condition holds; a str
     const old = scriptedSource({start: 'hello', lines: dialogue.lines});
     assert.deepEqual(old.start(), {text: 'Hello.', gesture: '', replies: [], ending: ''});
     assert.equal(startLineOf({start: 'hello'}, {objectives: ['o1']}), 'hello');
+});
+
+test('isCondition() says of a condition what conditions::check() says: size, depth, names and shape', () => {
+    const cases = JSON.parse(readFileSync(FIXTURE, 'utf8')).check.filter((c) => !c.context);
+    assert.ok(cases.length > 15);
+    cases.forEach((c) => assert.equal(isCondition(c.condition), c.valid, c.name));
+    [null, undefined, 'x', {}, {not: null}, {all: 'x'}].forEach((c) => assert.equal(isCondition(c), false));
 });

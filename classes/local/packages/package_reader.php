@@ -132,11 +132,17 @@ final class package_reader {
         if ($this->errors) {
             return ['errors' => $this->errors] + $result;
         }
-        $stats = $this->contents($files);
-        if ($this->errors) {
+        try {
+            $stats = $this->contents($files);
+            if ($this->errors) {
+                return ['errors' => $this->errors] + $result;
+            }
+            [$package, $content, $texts] = $this->package($files, $stats);
+        } catch (\TypeError $e) {
+            // A value of a kind that nobody writes by mistake (a list where a word belongs): refused like any other.
+            $this->fail('', '', get_string('pkgread_wrongkind', 'mod_vrroom'));
             return ['errors' => $this->errors] + $result;
         }
-        [$package, $content, $texts] = $this->package($files, $stats);
         $exhibit = ($package['kind'] ?? null) === 'exhibit';
         // What is stored of it, with room for the keys the store adds (package_store::manifest()).
         $description = json_encode([$package, $content, $texts, package_store::stored_stats($stats)], package_store::JSON_FLAGS);
@@ -726,7 +732,7 @@ final class package_reader {
             }
             $seen[$node] = true;
             $layer = $part['layer'] ?? null;
-            if ($layer !== null && !isset($layerids[$layer])) {
+            if ($layer !== null && (!is_string($layer) || !isset($layerids[$layer]))) {
                 $this->fail('package.json', "parts[{$i}].layer", get_string('pkgread_partlayer', 'mod_vrroom'));
                 $layer = null;
             }
@@ -920,7 +926,8 @@ final class package_reader {
         }
         if ($requires !== null) {
             $needs = is_array($requires) ? ($requires['sim'] ?? null) : null;
-            if (is_array($needs) && array_key_exists($name, $needs) && (string)$needs[$name] !== (string)$version) {
+            $needed = is_array($needs) && array_key_exists($name, $needs) ? $needs[$name] : $version;
+            if (!is_scalar($needed) || (string)$needed !== (string)$version) {
                 $this->fail('package.json', 'requires.sim', get_string('pkgread_simrequires', 'mod_vrroom', $name));
             }
         }
@@ -1010,7 +1017,7 @@ final class package_reader {
             }
             $table = $this->readout_table($readout['table'] ?? null, (float)$time['loop'], $where);
             $show = $readout['show'] ?? ['gauge', 'card'];
-            if (!is_array($show) || !array_is_list($show) || !$show || array_diff($show, ['gauge', 'graph', 'card'])) {
+            if (!is_array($show) || !array_is_list($show) || !$show || self::has_others($show, ['gauge', 'graph', 'card'])) {
                 $this->fail('package.json', "{$where}.show", get_string('pkgread_readoutshow', 'mod_vrroom'));
                 continue;
             }
@@ -1060,7 +1067,7 @@ final class package_reader {
             return null;
         }
         $show = $readout['show'] ?? ['gauge', 'card'];
-        if (!is_array($show) || !array_is_list($show) || !$show || array_diff($show, ['gauge', 'card'])) {
+        if (!is_array($show) || !array_is_list($show) || !$show || self::has_others($show, ['gauge', 'card'])) {
             $this->fail('package.json', "{$where}.show", get_string('pkgread_simreadoutshow', 'mod_vrroom'));
             return null;
         }
@@ -1141,7 +1148,7 @@ final class package_reader {
             $kept[] = ['axis' => $axis, 'min' => (float)$min, 'max' => (float)$max];
         }
         $keep = $cut['keep'] ?? [];
-        if (!is_array($keep) || !array_is_list($keep) || array_diff($keep, $parts)) {
+        if (!is_array($keep) || !array_is_list($keep) || self::has_others($keep, $parts)) {
             $this->fail('package.json', 'cut.keep', get_string('pkgread_cutkeep', 'mod_vrroom'));
             $keep = [];
         }
@@ -1195,6 +1202,17 @@ final class package_reader {
     }
 
     /**
+     * Whether a list has anything but the names it may have.
+     *
+     * @param array $list The list, of anything.
+     * @param string[] $names The names.
+     * @return bool
+     */
+    private static function has_others(array $list, array $names): bool {
+        return (bool)array_filter($list, fn($one) => !in_array($one, $names, true));
+    }
+
+    /**
      * An exhibit's time: its clips, loop length, unit, speeds and markers.
      *
      * @param mixed $time package.json's time.
@@ -1208,7 +1226,7 @@ final class package_reader {
             return null;
         }
         $names = $time['clips'] ?? null;
-        if (!is_array($names) || !array_is_list($names) || !$names || array_diff($names, $clips)) {
+        if (!is_array($names) || !array_is_list($names) || !$names || self::has_others($names, $clips)) {
             $a = implode(', ', $clips);
             $this->fail('package.json', 'time.clips', $a
                 ? get_string('pkgread_timeclips', 'mod_vrroom', s($a))

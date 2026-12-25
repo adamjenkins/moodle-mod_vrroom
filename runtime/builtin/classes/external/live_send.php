@@ -92,7 +92,10 @@ class live_send extends external_api {
      */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
-            'status' => new external_value(PARAM_ALPHA, 'ok, gone (no such presence) or closed (removed from the room)'),
+            'status' => new external_value(
+                PARAM_ALPHA,
+                'ok, gone (no such presence), closed (removed from the room) or full (no place left after a silence)'
+            ),
             'results' => new external_multiple_structure(new external_single_structure([
                 'to' => new external_value(PARAM_ALPHANUM, 'Recipient peer id'),
                 'accepted' => new external_value(PARAM_BOOL, 'Whether the message was stored'),

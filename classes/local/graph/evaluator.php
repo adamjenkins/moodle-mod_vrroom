@@ -463,11 +463,12 @@ final class evaluator {
             if (($on['on'] ?? null) === 'carried_into') {
                 $this->goals[self::str($on['zone'] ?? '')][self::str($on['object'] ?? '')] = true;
             }
-            $this->haswhen = $this->haswhen || is_array($raw['when'] ?? null);
+            $when = isset($raw['when']) ? conditions::of_rule($raw['when']) : null;
+            $this->haswhen = $this->haswhen || $when !== null;
             $this->rules[] = [
                 'id' => self::str($raw['id'] ?? ''),
                 'on' => $on,
-                'when' => is_array($raw['when'] ?? null) ? $raw['when'] : null,
+                'when' => $when,
                 'once' => !array_key_exists('once', $raw) || $raw['once'] !== false,
                 'actions' => array_values(array_filter(self::as_list($raw['actions'] ?? []), 'is_array')),
             ];

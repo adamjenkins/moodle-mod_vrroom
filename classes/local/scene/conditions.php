@@ -218,6 +218,18 @@ final class conditions {
     }
 
     /**
+     * The condition of a rule as it is held against the facts: itself, or one that never holds when it is no condition (unknown,
+     * broken, or larger than a condition may be: a file made elsewhere can hold anything, and nothing refuses it before).
+     *
+     * @param mixed $condition What the rule has as its when.
+     * @return array
+     */
+    public static function of_rule($condition): array {
+        $errors = [];
+        return self::check($condition, 'when', $errors) ? $condition : ['any' => []];
+    }
+
+    /**
      * Whether a condition holds for some facts. A malformed condition never holds.
      *
      * @param mixed $condition The condition (checked by check()).
@@ -231,7 +243,7 @@ final class conditions {
         }
         if (array_key_exists('time', $condition)) {
             $times = is_array($facts['times'] ?? null) ? $facts['times'] : [];
-            $at = $times[(string)$condition['time']] ?? null;
+            $at = is_string($condition['time']) ? $times[$condition['time']] ?? null : null;
             $now = (float)($facts['now'] ?? 0);
             // A time that never comes (null) or that the clock lacks has not come.
             $come = (is_int($at) || is_float($at)) && $now >= (float)$at;

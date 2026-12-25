@@ -160,6 +160,55 @@ final class room_manager_test extends \advanced_testcase {
     }
 
     /**
+     * Who was silent and only sends does not get back into a room that has filled up meanwhile.
+     */
+    public function test_a_message_takes_no_place_back(): void {
+        $this->resetAfterTest();
+        $activity = $this->create_activity(NOGROUPS, 2);
+        [$a, $attempta] = $this->learner($activity);
+        [$b, $attemptb] = $this->learner($activity);
+        [$c, $attemptc] = $this->learner($activity);
+        $peera = $this->join($activity, $a, $attempta)['peer'];
+        $peerb = $this->join($activity, $b, $attemptb, 0, $this->now + 20)['peer'];
+        $later = $this->now + room_manager::STALE_AFTER + 5;
+        $this->join($activity, $c, $attemptc, 0, $later);
+        $own = room_manager::get_own_peer($peera->peerid, (int)$a->id, $later + 1);
+        $signal = ['to' => $peerb->peerid, 'type' => 'candidates', 'payload' => self::CANDIDATES];
+        $this->assertSame(['status' => 'full', 'results' => []], $this->send($activity, $own, [$signal], $later + 1));
+        $own = room_manager::get_own_peer($peera->peerid, (int)$a->id, $later + 2);
+        $this->assertSame('full', $this->poll($activity, $own, $later + 2)['status']);
+        // While there is a place left, a message brings one back as a poll does.
+        room_manager::leave($peerb->peerid, (int)$b->id);
+        $peera = $this->join($activity, $a, $attempta, 0, $later + 3)['peer'];
+        $own = room_manager::get_own_peer($peera->peerid, (int)$a->id, $later + 33);
+        $this->assertSame('ok', $this->send($activity, $own, [], $later + 33)['status']);
+    }
+
+    /**
+     * A room whose people are only silent counts among the rooms students may open, since they can come back to it; it stays in
+     * the list, so that the others can join it.
+     */
+    public function test_a_silent_room_counts(): void {
+        $this->resetAfterTest();
+        $activity = $this->create_activity(NOGROUPS, 6, null, 2, 1);
+        [$a, $attempta] = $this->learner($activity);
+        [$b, $attemptb] = $this->learner($activity);
+        $this->join($activity, $a, $attempta, 0, null, 0);
+        $later = $this->now + room_manager::STALE_AFTER + 5;
+        $list = room_manager::list_rooms($activity['vrroom'], 0, (int)$b->id, $later);
+        $this->assertFalse($list['canstart']);
+        $this->assertSame([[1, 0, true]], array_map(fn($r) => [$r['number'], $r['count'], $r['joinable']], $list['rooms']));
+        try {
+            $this->join($activity, $b, $attemptb, 0, $later, 0);
+            $this->fail('a second room was opened where one is allowed');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('errorliveroomlimit', $e->errorcode);
+        }
+        $gone = $this->now + room_manager::KEPT_FOR + 1;
+        $this->assertTrue(room_manager::list_rooms($activity['vrroom'], 0, (int)$b->id, $gone)['canstart']);
+    }
+
+    /**
      * Rooms of different groups and different activities never see or reach each other.
      */
     public function test_isolation(): void {
@@ -738,7 +787,7 @@ final class room_manager_test extends \advanced_testcase {
 
         $this->join($activity, $y, $attempty, 0, null, 0);
         $this->assertCount(1, room_manager::list_rooms($activity['vrroom'], 0, (int)$x->id, $this->now)['rooms']);
-        $later = $this->now + room_manager::STALE_AFTER + 1;
+        $later = $this->now + room_manager::KEPT_FOR + 1;
         $this->assertSame([], room_manager::list_rooms($activity['vrroom'], 0, (int)$x->id, $later)['rooms']);
     }
 

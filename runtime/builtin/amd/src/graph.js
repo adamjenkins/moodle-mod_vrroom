@@ -33,7 +33,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {holds} from 'vrroomruntime_builtin/conditions';
+import {holds, ofRule} from 'vrroomruntime_builtin/conditions';
 
 /** Event statuses. */
 export const STATUS = Object.freeze({
@@ -607,7 +607,7 @@ const compile = (graph) => {
         rules.push({
             id: str(raw.id),
             on,
-            when: raw.when !== null && typeof raw.when === 'object' ? raw.when : null,
+            when: raw.when === null || raw.when === undefined ? null : ofRule(raw.when),
             once: raw.once !== false,
             actions: asList(raw.actions).filter(isObject),
         });
