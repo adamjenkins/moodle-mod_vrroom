@@ -230,6 +230,34 @@ export const stairAt = (stairs, p, names = []) => stairs.find((s) => (names.some
     })) || null;
 
 /**
+ * The flight a click belongs to: the one it is nearest to, beside, past its ends and in height.
+ *
+ * @param {Object[]} flights
+ * @param {number[]} p The hit point.
+ * @returns {Object}
+ */
+const flightAt = (flights, p) => {
+    const off = (f) => {
+        const at = placeOn(f, p);
+        return Math.max(0, at.across - f.width / 2) + Math.max(0, -at.along, at.along - f.length) + Math.abs(p[1] - at.surface);
+    };
+    return flights.reduce((best, f) => (off(f) < off(best) ? f : best));
+};
+
+/**
+ * Whether somebody stands on a flight, neither at its foot nor at its head.
+ *
+ * @param {Object} f A flight.
+ * @param {number[]} walker The walker's feet.
+ * @returns {boolean}
+ */
+const isPartWay = (f, walker) => {
+    const at = placeOn(f, walker);
+    return at.along > NEAR && at.along < f.length - NEAR && at.across <= f.width / 2 + NEAR
+        && Math.abs(walker[1] - at.surface) <= LEVEL;
+};
+
+/**
  * Where a click on a staircase takes the walker: up when the walker is at its foot's level, down at its head's,
  * and from part way up towards the end nearer the click (a click above goes up).
  *
@@ -242,15 +270,16 @@ export const stairTarget = (s, walker, click) => {
     const atfoot = Math.abs(walker[1] - s.foot[1]);
     const athead = Math.abs(walker[1] - s.head[1]);
     // The click's height on the flight against the walker's.
-    const f = s.flights.find((x) => placeOn(x, click).along <= x.length + NEAR) || s.flights[0];
-    const rise = placeOn(f, click).surface - walker[1];
+    const rise = placeOn(flightAt(s.flights, click), click).surface - walker[1];
+    // On a short slope both ends are near in height, so where one stands on it counts first.
+    const partway = s.flights.some((f) => isPartWay(f, walker));
     let dir;
     // Within a millimetre of LEVEL counts as LEVEL: half way up a flight that rises exactly 2 x LEVEL rounding made one
     // end look nearer, and the click was never asked.
     const near = LEVEL + 0.001;
-    if (atfoot <= near && athead > near) {
+    if (!partway && atfoot <= near && athead > near) {
         dir = 'up';
-    } else if (athead <= near && atfoot > near) {
+    } else if (!partway && athead <= near && atfoot > near) {
         dir = 'down';
     } else if (Math.abs(rise) > 0.05) {
         // Part way up, or a short flight whose two ends are both near: towards the end the click is nearer to.

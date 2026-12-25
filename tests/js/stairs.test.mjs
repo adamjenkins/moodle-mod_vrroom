@@ -101,3 +101,27 @@ test('half way up a flight that rises exactly 2 x LEVEL, the click decides, not 
         assert.equal(stairTarget(s, walker, [0, base + 0.2, -0.4]).dir, 'down', `from y ${base}: a click below goes down`);
     }
 });
+
+test('bug: part way up a short slope the click decides, however near one end is in height', () => {
+    const [s] = roomStairs([{foot: [0, 0, 0], head: [0, 1.4, 3.5], width: 2}], null);
+    const dir = (walker, click, on = s) => stairTarget(on, walker, click).dir;
+    assert.equal(dir([0, 0.9, 2.25], [0, 1.3, 3.25]), 'up');
+    assert.equal(dir([0, 0.5, 1.25], [0, 0.1, 0.25]), 'down');
+    // A path up a bank in Antler Road.
+    const [bank] = roomStairs([{foot: [31.617, 4.356, 59.035], head: [36.178, 5.908, 58.027], width: 2}], null);
+    assert.equal(dir([33.898, 4.797, 58.531], [32.301, 4.639, 58.884], bank), 'down');
+    // Who stands at an end, before it, past it or beside the slope, still goes to the other one from any click on it.
+    [[0, 0, -0.5], [0, 0.1, 0.25], [3, 0, 2]].forEach((walker) => [0.1, 1.7, 3.4].forEach((z) =>
+        assert.equal(dir(walker, [0, z * 0.4, z]), 'up', `${walker} to ${z}`)));
+    [[0, 1.4, 4], [0, 1.3, 3.25], [3, 1.4, 2]].forEach((walker) => [0.1, 1.7, 3.4].forEach((z) =>
+        assert.equal(dir(walker, [0, z * 0.4, z]), 'down', `${walker} to ${z}`)));
+});
+
+test('bug: on stairs that turn back, a click on the upper flight is measured on that flight', () => {
+    const [s] = roomStairs([{foot: [0, 0, 0], head: [0, 1.4, -3], width: 1.2},
+        {foot: [1.6, 1.4, -3], head: [1.6, 2.8, 0], width: 1.2}], null);
+    assert.equal(s.flights.length, 2);
+    assert.equal(stairTarget(s, [1.6, 2.1, -1.5], [1.6, 2.52, -0.6]).dir, 'up');
+    assert.equal(stairTarget(s, [1.6, 2.1, -1.5], [1.6, 1.68, -2.4]).dir, 'down');
+    assert.equal(stairTarget(s, [0, 0.7, -1.5], [0, 0.28, -0.6]).dir, 'down');
+});
