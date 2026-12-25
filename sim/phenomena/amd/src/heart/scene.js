@@ -302,6 +302,18 @@ export const create = async(THREE, {parent, kit}) => {
         streams[side] = swarm;
     });
 
+    // The names' lines. Valves and chords move by centimetres here, so their line holds on to one point of the part itself:
+    // the one that is nearest to the line's end at the start.
+    const tags = Object.fromEntries(Object.entries(PLACES.names).map(([id, [at, to]]) => [id, {at: room(at), to: room(to)}]));
+    const held = {};
+    const hold = (id, places) => {
+        if (held[id] === undefined) {
+            const far = places.map((p) => Math.hypot(...sub(p, PLACES.names[id][1])));
+            held[id] = far.indexOf(Math.min(...far));
+        }
+        tags[id].to = room(places[held[id]]);
+    };
+
     const draw = (s) => {
         const w = weights(s);
         moving.forEach((mesh) => w.forEach((x, i) => {
@@ -315,12 +327,17 @@ export const create = async(THREE, {parent, kit}) => {
                 at += bodySize(leaf.points.length);
             });
             redone(geometry);
+            hold(`${id}valve`, valves[id].leaves.flatMap((leaf) => leaf.points.flat()));
         });
+        const middles = [];
         strings(valves, w).forEach((c, i) => {
             const aside = sub(c.from, valves[c.valve].ring.m);
-            rod(chordLine(c.from, c.to, long[i], aside), c.r, cords.attributes.position.array, i * each);
+            const line = chordLine(c.from, c.to, long[i], aside);
+            middles.push(line[Math.floor(line.length / 2)]);
+            rod(line, c.r, cords.attributes.position.array, i * each);
         });
         redone(cords);
+        hold('chords', middles);
         Object.entries(lights).forEach(([name, mesh]) => {
             const on = LIGHTS[name].some((id) => s.signal[id] > 0 && s.signal[id] < 1);
             mesh.material.color.set(on ? COLOURS.lit : COLOURS.still);
@@ -340,8 +357,7 @@ export const create = async(THREE, {parent, kit}) => {
     };
 
     return {
-        nodes, draw, model,
-        tags: Object.fromEntries(Object.entries(PLACES.names).map(([id, [at, to]]) => [id, {at: room(at), to: room(to)}])),
+        nodes, draw, model, tags,
         dispose() {
             moving.forEach((mesh) => {
                 mesh.geometry.dispose();
