@@ -107,7 +107,7 @@ Rules for every file:
   "version": "0.3.0",
   "title": "title",
   "summary": "summary",
-  "licence": "CC0-1.0",
+  "licence": "CC-BY-4.0",
   "credits": [{"name": "VR room makers", "role": "model"}],
   "source": "https://github.com/example/vrroom-library",
   "ages": [11, 16],

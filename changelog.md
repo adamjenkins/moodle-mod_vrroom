@@ -22,6 +22,7 @@ All notable changes to this plugin are documented here. The format follows
 - While it listens, the Speak button says "Stop listening" and does so; what was heard until then waits in the box.
 - What is heard is added to a line already begun in the text box; it replaced it.
 - After a character's answer the keyboard stays on the microphone button, in the room or in the talk's earlier lines if it was there.
+- The licence of the 14 rooms in `environments/builtin/` is now CC BY-SA 4.0.
 
 ## [0.2.10] - 2026-12-25
 
