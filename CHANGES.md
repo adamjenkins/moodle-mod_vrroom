@@ -1,5 +1,11 @@
 # Changes
 
+## [Unreleased]
+
+### Changed
+
+- The rooms that come with VR room are now under the licence CC BY-SA 4.0.
+
 ## 0.2.10 (2026-12-25) — BETA
 
 Needs Moodle 5.3 (5.3.0 or later). Thirty-two exhibits that move, from the beating heart to the jet engine; rides, storms and

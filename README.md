@@ -232,7 +232,8 @@ then records the plate's task. Do not use a plate task as the only evidence for 
 ## Licence
 
 GNU GPL v3 or later; see `LICENSE`. Bundled third-party code is listed in
-`thirdpartylibs.xml`. Some code (grading and reporting, and parts of the viewer, headset support, live rooms and avatars) was adapted from
+`thirdpartylibs.xml`. The rooms in `environments/builtin/` are © Adam Jenkins and under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Some code (grading and reporting, and parts of the viewer, headset support, live rooms and avatars) was adapted from
 [mod_gear](https://moodle.org/plugins/mod_gear) by Boban Blagojevic (GPL v3); the files concerned
 carry his copyright line. The viewer's `MOZ_lightmap` loader plugin
 (`runtime/builtin/amd/src/mozlightmap.js`, baked lighting of Hubs rooms) is adapted from

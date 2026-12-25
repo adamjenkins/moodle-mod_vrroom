@@ -5,6 +5,10 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The licence of the 14 rooms in `environments/builtin/` is now CC BY-SA 4.0.
+
 ## [0.2.10] - 2026-12-25
 
 Version 2026122500, with a database change: `vrroom_packages` gains `missing`. New bundled simulation `vrroomsim_phenomena` 0.1.0
