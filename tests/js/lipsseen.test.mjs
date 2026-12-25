@@ -55,17 +55,18 @@ const apart = (skin, look, open) => Math.abs(lightnessOf(lipsOf(skin, look, open
 const ALL = [0, 51, 102, 153, 204, 255].flatMap((r) => [0, 51, 102, 153, 204, 255].flatMap((g) => [0, 51, 102, 153, 204, 255]
     .map((b) => '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join(''))));
 
-test('on brown and dark skins the lips differ from the skin by at least 16 in lightness, closed and speaking', () => {
+test('on brown and dark skins the lips differ clearly in lightness from the skin, closed and speaking', () => {
     ['brown', 'dark', 'deep'].forEach((name) => ['smile', 'neutral', 'full', 'pout', 'teeth'].forEach((mouth) => [0, 1]
         .forEach((open) => {
             const far = apart(SKIN_TONES[name], {mouth}, open);
-            assert.ok(far >= 16, `${name}, ${mouth}, open ${open}: ${far.toFixed(1)}`);
+            assert.ok(far >= (name === 'brown' ? 13.5 : 16), `${name}, ${mouth}, open ${open}: ${far.toFixed(1)}`);
         })));
 });
 
 test('no skin of one\'s own hides the lips either', () => {
     ALL.forEach((skin) => {
-        const least = lightnessOf(skin) < 48 ? 16 : 8.5;
+        const light = lightnessOf(skin);
+        const least = [[38, 16], [48, 13.5], [101, 8.5]].find(([below]) => light < below)[1];
         assert.ok(apart(skin) >= least, `${skin}: ${apart(skin).toFixed(1)}`);
     });
 });
@@ -87,7 +88,8 @@ test('brown lips are lighter than the skin, as on dark ones; tan ones deeper and
     ['brown', 'dark', 'deep'].forEach((name) => assert.ok(lightnessOf(lipsOf(SKIN_TONES[name])) > lightnessOf(SKIN_TONES[name]),
         name));
     const [red, , blue] = channels(lipsOf(SKIN_TONES.brown));
-    assert.ok(red - blue >= 88, 'a warm red on brown, not a pale pink');
+    assert.ok(red - blue >= 85, 'a warm red on brown, not a pale pink');
+    assert.ok(apart(SKIN_TONES.brown) <= 15.5, 'and not brighter than the face bears');
     const [r, g] = channels(lipsOf(SKIN_TONES.tan));
     const [skinr, sking] = channels(SKIN_TONES.tan);
     assert.ok(lightnessOf(lipsOf(SKIN_TONES.tan)) < lightnessOf(SKIN_TONES.tan));
