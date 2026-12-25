@@ -168,7 +168,8 @@ export const createKeyTarget = (THREE, env) => {
         const from = [0, 1, 2].map((far) => eye.clone().addScaledVector(ahead, far));
         let least = FAR;
         object.traverse((mesh) => {
-            const place = mesh.isMesh && env.isShown(mesh) && bounds.setFromObject(mesh).distanceToPoint(eye) < least ? mesh.geometry.getAttribute('position') : null;
+            const place = mesh.isMesh && env.isShown(mesh)
+                && bounds.setFromObject(mesh).distanceToPoint(eye) < least ? mesh.geometry.getAttribute('position') : null;
             const index = place ? mesh.geometry.index : null;
             for (let i = 0; place && i + 2 < (index ? index.count : place.count); i += 3) {
                 corners.forEach((corner, j) => mesh.getVertexPosition(index ? index.getX(i + j) : i + j, corner)
