@@ -71,6 +71,7 @@ import {findSpot, insideBounds} from 'vrroomruntime_builtin/spawn';
 import {WALK_STEP} from 'vrroomruntime_builtin/environment';
 import {isOnStand} from 'vrroomruntime_builtin/exhibitstand';
 import {createNav} from 'vrroomruntime_builtin/nav';
+import {oneTap} from 'vrroomruntime_builtin/onetap';
 import {playThud} from 'vrroomruntime_builtin/sound';
 import {isSlope, roomStairs, stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
 import {isDecal} from 'vrroomruntime_builtin/util';
@@ -3421,6 +3422,9 @@ export const attach = (camera, canvas, options = {}) => {
         drag = null;
         return true;
     };
+
+    // What a tap opens under the finger is not pressed by the same tap.
+    oneTap(canvas, listen);
 
     // Pointer on the canvas: drag to look, click or tap to act or walk.
     listen(canvas, 'pointerdown', (e) => {

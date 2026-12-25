@@ -162,3 +162,23 @@ test('bug: the roles panel ends above "Leave keyboard control" at the foot of th
     const css = readFileSync(new URL('../../runtime/builtin/styles.css', import.meta.url), 'utf8');
     assert.match(css, /\n\.vrroom-stage \.vrroom-roles \{[^}]*max-height: var\(--vrroom-roles-height[^}]*overflow-y: auto;/);
 });
+
+test('bug: on a phone "Your role" under the roles panel keeps clear of the joystick', () => {
+    // 390 x 844: the panel from 122 px, the joystick from 513 px, the sign 38 px high, a gap under what holds the panel.
+    const set = {};
+    const el = (box) => ({style: {setProperty: (name, value) => {
+        set[name] = value;
+    }}, dataset: {}, getBoundingClientRect: box, addEventListener: () => undefined, classList: {contains: () => false}});
+    const bottom = () => 122 + Math.min(654, parseFloat(set['--vrroom-roles-height'] || 654));
+    const badge = el(() => rect(74, bottom() + 6, 240, 38));
+    const parts = {'.vrroom-hud-buttons': el(() => rect(40, 12, 338, 54)),
+        '.vrroom-hud-topleft': el(() => rect(12, 72, 352, bottom() - 72)),
+        '[data-region="vrroom-roles"]': el(() => rect(12, 122, 352, bottom() - 122)), '[data-region="vrroom-rolebadge"]': badge,
+        '.vrroom-stick': el(() => rect(16, 513, 120, 120))};
+    const stage = Object.assign(el(() => rect(0, 0, 390, 844)), {querySelector: (selector) => parts[selector] || null,
+        querySelectorAll: () => []});
+    window.matchMedia = () => ({matches: true, addEventListener: () => undefined, removeEventListener: () => undefined});
+    keepClear(stage)();
+    assert.ok(badge.getBoundingClientRect().bottom <= 513, 'it ends at ' + badge.getBoundingClientRect().bottom);
+    assert.ok(badge.getBoundingClientRect().bottom > 495, 'and the panel takes the room there is');
+});

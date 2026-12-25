@@ -54,7 +54,10 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 - **A long "About this exhibit" can be read to its end** on a low screen: it scrolls inside the exhibit's panel, with the wheel, a
   finger or the keyboard. So does a long text about a part.
 - When opening an exhibit completes the last required task, the progress panel no longer opens as well, half under the exhibit's.
-- The roles panel over the room ends above "Leave keyboard control" and scrolls; with many roles it ran out of the room.
+- The roles panel over the room ends above "Leave keyboard control" and scrolls; with many roles it ran out of the room. On a phone
+  "Your role" under it keeps clear of the joystick.
+- **One tap does one thing.** On a touch screen the tap that opened something in the room also pressed the button that came up under
+  the finger.
 - **A zone drawn a little above the floor counts.** A visitor whose floor lies up to 10 cm below a zone is in it; more than one
   centimetre was outside, and a required visit could never be made.
 - **A closed mouth can be seen on brown and dark skin.** The natural lip colour had the skin's own lightness there; now it always

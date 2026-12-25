@@ -116,12 +116,13 @@ const ROLES_MIN = 96;
  * How high the roles panel may be: down to the foot of the room, or to the highest thing there that it would meet.
  *
  * @param {Object} o {panel: DOMRect of the panel, foot: DOMRect[] (the keyboard chip, the joystick; an empty rectangle for
- *     one not shown), stageBottom}
+ *     one not shown), stageBottom, badge: DOMRect of the role's sign where it stands under the panel (a phone), or null}
  * @returns {number} pixels
  */
 export const rolesHeight = (o) => {
     const tops = o.foot.filter((r) => r.height > 0 && across(o.panel, r) && r.top > o.panel.top).map((r) => r.top);
-    return Math.max(ROLES_MIN, Math.floor(Math.min(o.stageBottom, ...tops) - GAP - o.panel.top));
+    const badge = o.badge && o.badge.height > 0 ? o.badge.height + GAP : 0;
+    return Math.max(ROLES_MIN, Math.floor(Math.min(o.stageBottom, ...tops) - GAP - badge - o.panel.top));
 };
 
 /** @var {string} The stylesheet's phone layout (styles.css), where the notices go under the buttons at the top. */
@@ -193,6 +194,7 @@ export const keepClear = (stage) => {
     const feet = ['.vrroom-standup', '.vrroom-lecternbar', '.vrroom-tourbar', '.vrroom-coach',
         '[data-region="vrroom-carrybar"][data-atfoot]'];
     const notices = stage.querySelector('[data-region="vrroom-notices"]');
+    const badge = stage.querySelector('[data-region="vrroom-rolebadge"]');
     if (!bar || !corner || typeof window.ResizeObserver !== 'function') {
         return () => null;
     }
@@ -271,7 +273,10 @@ export const keepClear = (stage) => {
         const roles = stage.querySelector('[data-region="vrroom-roles"]');
         if (roles) {
             const foot = [chip && !chip.hidden ? chip : null, stage.querySelector('.vrroom-stick'), flypad].filter((el) => el);
+            // On a phone "Your role" stands under the panel (styles.css): it keeps its place above the foot too.
+            const phone = typeof window.matchMedia === 'function' && window.matchMedia(PHONE).matches;
             stage.style.setProperty('--vrroom-roles-height', rolesHeight({panel: roles.getBoundingClientRect(),
+                badge: phone && badge ? badge.getBoundingClientRect() : null,
                 foot: foot.map((el) => el.getBoundingClientRect()), stageBottom: stage.getBoundingClientRect().bottom}) + 'px');
         }
         // The notices (a house rule's warning nobody near says, a say effect, a locked station): last, clear of both.
@@ -296,7 +301,7 @@ export const keepClear = (stage) => {
     const resize = new window.ResizeObserver(() => window.requestAnimationFrame(layout));
     // The notices grow as one comes (layout() moves them, which no observer sees).
     // The carried thing's buttons and the fly buttons have a size only while they show.
-    [stage, bar, corner, notices, carry, flypad].filter((el) => el).forEach((el) => resize.observe(el));
+    [stage, bar, corner, notices, carry, flypad, badge].filter((el) => el).forEach((el) => resize.observe(el));
     // The bars at the foot change size as their buttons come and go (sitting down, a lectern).
     feet.map((selector) => stage.querySelector(selector)).filter((el) => el).forEach((el) => resize.observe(el));
     // The pill's text changes with the next task.
