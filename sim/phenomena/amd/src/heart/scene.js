@@ -111,6 +111,19 @@ export const placed = (places, w) => places.rest.map((p, i) => p.map((x, k) => x
     + SHAPES.reduce((sum, shape, n) => sum + (w[n] ? w[n] * places[shape][i][k] : 0), 0)));
 
 /**
+ * The inner wall of an artery above its ring as it stands: the cusps hang on it, so it moves with the artery.
+ *
+ * @param {Object} [wall] {step, rest, filled, emptied, opening}, each {line, wide}
+ * @param {number[]} w
+ * @returns {Object|undefined} {step, line, wide}
+ */
+const wallAt = (wall, w) => {
+    const now = (what) => wall.rest[what].map((row, i) => row.map((x, k) => x
+        + SHAPES.reduce((sum, shape, n) => sum + w[n] * (wall[shape][what][i][k] - x), 0)));
+    return wall && {step: wall.step, line: now('line'), wide: now('wide')};
+};
+
+/**
  * A valve's ring as it stands.
  *
  * @param {string} id
@@ -127,7 +140,7 @@ export const ringAt = (id, w) => {
     const e = sub(points[0], m);
     const e0 = unit(sub(e, n.map((x) => x * dot(e, n))));
     return {points, m, n, e0, e1: cross(n, e0), cusps: PLACES.rings[id].cusps,
-        wall: PLACES.rings[id].wall};
+        wall: wallAt(PLACES.rings[id].wall, w)};
 };
 
 /**

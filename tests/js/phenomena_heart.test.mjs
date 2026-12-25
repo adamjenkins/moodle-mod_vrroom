@@ -1103,3 +1103,88 @@ check('K25', 'the oval fossa is 12 by 14 mm', () => {
 check('K26', 'the posterior interventricular artery comes from the right coronary artery', () => {
     assert.equal(PLACES.posterior, 'right');
 });
+
+test('through the whole beat nothing goes through anything: no cusp outside its artery, no aorta in the right ventricle, no ring laid bare', () => {
+    const wrong = [];
+    for (let ms = 0; ms < BEAT; ms += 20) {
+        show(ms);
+        // The hollow of the right ventricle: a hidden mesh, so set to this moment first.
+        space('rv', ms);
+        const m0 = one.scene.model.getObjectByName('spacerv');
+        const v = new one.THREE.Vector3();
+        m0.updateMatrixWorld(true);
+        const all = Array.from({length: m0.geometry.attributes.position.count}, (_, i) => {
+            m0.getVertexPosition(i, v).applyMatrix4(m0.matrixWorld);
+            return [v.x, v.y - PLACES.low, v.z].map((x, k) => x * MM + PLACES.middle[k]);
+        });
+        const {index} = m0.geometry;
+        const hollow = Array.from({length: index.count / 3}, (_, i) => [0, 1, 2].map((k) => all[index.getX(3 * i + k)]));
+        // From the middle line of the artery to a cusp one may meet the wall's inner face, but not its outer face too.
+        [['aortic', 'ao'], ['pulmonary', 'pt']].forEach(([id, artery]) => {
+            const {m, n} = ring(id, ms);
+            const tube = triangles([artery]).filter((t) => size(minus(t[0], m)) < 40);
+            // The wall's triangles sorted by their side of the middle line, in twelfths of the round.
+            const e = unit(cross(n, [1, 0, 0]));
+            const turn = (q) => Math.atan2(dot(q, cross(n, e)), dot(q, e)) / Math.PI * 6 + 6;
+            const sides = Array.from({length: 13}, () => []);
+            tube.forEach((t) => {
+                const [least, most] = [Math.min, Math.max].map((f) => f(...t.map((p) => Math.floor(turn(minus(p, m))))));
+                for (let i = 0; i < 13; i++) {
+                    if (most - least > 5 || (i >= least - 1 && i <= most + 1)) {
+                        sides[i].push(t);
+                    }
+                }
+            });
+            const far = allLeaves(ms)[id].leaves.flatMap((leaf) => leaf.points.flat()).map((p) => {
+                const h = dot(minus(p, m), n);
+                const from = plus(m, n, h);
+                const way = minus(p, from);
+                const inner = sides[Math.floor(turn(way))].filter((t) => meets(from, unit(way), t, size(way)));
+                return h > 1 && size(way) > 1 && inner.length > 1 ? Math.min(...tube.map((t) => apart(p, t))) : 0;
+            });
+            if (Math.max(...far) > 0.3) {
+                wrong.push(`${ms} ms: ${far.filter((x) => x > 0.3).length} points of the ${id} cusps up to ${Math.max(...far).toFixed(1)} mm outside`);
+            }
+        });
+        const {m} = ring('aortic', ms);
+        const root = used('ao').filter((p) => size(minus(p, m)) < 45);
+        const deep = depths(hollow, root).filter((x) => x > 0.3);
+        if (deep.length) {
+            wrong.push(`${ms} ms: ${deep.length} points of the aorta up to ${Math.max(...deep).toFixed(1)} mm in the right ventricle`);
+        }
+        // The fibrous ring of the tricuspid valve lies in the groove between atrium and ventricle, which must not be pulled open:
+        // the points of the ring that can be seen from outside, along three ways, are to stay about as few as in the resting heart.
+        const three = ring('tricuspid', ms);
+        // What may cover it, sorted into cubes of 9 mm; a point asks its neighbourhood only.
+        const cubes = new Map();
+        const cube = (p) => p.map((x) => Math.floor(x / 9));
+        triangles(['wall', 'ra', 'sept', 'art', 'vein', 'ao', 'la']).filter((t) => size(minus(t[0], three.m)) < 60).forEach((t) => {
+            const key = cube(t[0]).join();
+            cubes.set(key, [...(cubes.get(key) || []), t]);
+        });
+        const covered = (p, way) => {
+            // Along the way outward, step by step, with the cubes round each step.
+            const asked = new Set();
+            return [0, 9, 18].some((far) => {
+                const [x, y, z] = cube(plus(p, way, far));
+                return [-1, 0, 1].some((a) => [-1, 0, 1].some((b) => [-1, 0, 1].some((c) => {
+                    const key = [x + a, y + b, z + c].join();
+                    if (asked.has(key)) {
+                        return false;
+                    }
+                    asked.add(key);
+                    return (cubes.get(key) || []).some((t) => meets(p, way, t));
+                })));
+            });
+        };
+        const bare = used('fib').filter((p) => three.points.some((q) => size(minus(p, q)) < 13)).filter((p) => {
+            const out = minus(p, three.m);
+            const way = unit(plus(out, three.n, -dot(out, three.n)));
+            return [0, 0.5, -0.5].every((k) => !covered(p, unit(plus(way, three.n, k))));
+        }).length;
+        if (bare > 45) {
+            wrong.push(`${ms} ms: the tricuspid ring is laid bare: ${bare} of its points can be seen from outside`);
+        }
+    }
+    assert.deepEqual(wrong, []);
+});

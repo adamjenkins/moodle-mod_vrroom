@@ -194,16 +194,16 @@ export const outflow = (spec, ring) => {
     // The artery above its ring, where it is known: its middle line bends, and the cusps hang on its own inner wall.
     const tall = (h) => {
         const y = Math.max(0, Math.min(ring.wall.line.length - 1.001, h / ring.wall.step));
-        return [Math.floor(y), y - Math.floor(y)];
+        return [Math.floor(y), y - Math.floor(y), y * ring.wall.step];
     };
     const level = (h) => {
+        const {m, n, e0, e1} = ring;
         if (!ring.wall) {
-            return {c: add(ring.m, ring.n, h), e0: ring.e0, e1: ring.e1, n: ring.n};
+            return {c: add(m, n, h), e0, e1, n};
         }
-        const [j, k] = tall(h);
-        const [c, e0, e1] = ring.wall.line[j].map((p, i) => mix(p, ring.wall.line[j + 1][i], k))
-            .map((p) => add(add(add([0, 0, 0], ring.e0, p[0]), ring.e1, p[1]), ring.n, p[2]));
-        return {c: add(ring.m, c), e0: unit(e0), e1: unit(e1), n: unit(cross(e0, e1))};
+        const [j, k, up] = tall(h);
+        const [x, y] = mix(ring.wall.line[j], ring.wall.line[j + 1], k);
+        return {c: add(add(add(m, e0, x), e1, y), n, up), e0, e1, n};
     };
     const place = (r, angle, h) => {
         const {c, e0, e1} = level(h);
