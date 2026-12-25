@@ -270,9 +270,10 @@ export const stairTarget = (s, walker, click) => {
     const atfoot = Math.abs(walker[1] - s.foot[1]);
     const athead = Math.abs(walker[1] - s.head[1]);
     // The click's height on the flight against the walker's.
-    const rise = placeOn(flightAt(s.flights, click), click).surface - walker[1];
-    // On a short slope both ends are near in height, so where one stands on it counts first.
-    const partway = s.flights.some((f) => isPartWay(f, walker));
+    // On a short slope both ends are near in height, so where one stands on it counts first. Both are then taken on the
+    // flight's line: the ground may sag under it.
+    const partway = s.flights.find((f) => isPartWay(f, walker));
+    const rise = placeOn(flightAt(s.flights, click), click).surface - (partway ? placeOn(partway, walker).surface : walker[1]);
     let dir;
     // Within a millimetre of LEVEL counts as LEVEL: half way up a flight that rises exactly 2 x LEVEL rounding made one
     // end look nearer, and the click was never asked.

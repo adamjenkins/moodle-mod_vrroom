@@ -110,6 +110,8 @@ test('bug: part way up a short slope the click decides, however near one end is 
     // A path up a bank in Antler Road.
     const [bank] = roomStairs([{foot: [31.617, 4.356, 59.035], head: [36.178, 5.908, 58.027], width: 2}], null);
     assert.equal(dir([33.898, 4.797, 58.531], [32.301, 4.639, 58.884], bank), 'down');
+    // Its ground sags under the straight line from foot to head.
+    assert.equal(dir([33.37, 4.62, 58.65], [32.59, 4.46, 58.82], bank), 'down');
     // Who stands at an end, before it, past it or beside the slope, still goes to the other one from any click on it.
     [[0, 0, -0.5], [0, 0.1, 0.25], [3, 0, 2]].forEach((walker) => [0.1, 1.7, 3.4].forEach((z) =>
         assert.equal(dir(walker, [0, z * 0.4, z]), 'up', `${walker} to ${z}`)));
