@@ -548,7 +548,7 @@ export const create = (THREE, {parent, kit, words = {}}) => {
             return s.breaks !== null && under < s.breaks ? blend(COLOURS.broken, COLOURS.puff[0], 0.3)
                 : blend(COLOURS.magma, COLOURS.bubble, bubbles(under, v, s.quiet) * 0.55);
         };
-        const fill = (s, v) => {
+        const fill = (s, v) => { // eslint-disable-line complexity
             const {breaks} = s;
             const open = s.helens ? 1 : -1;
             const first = -s.levels[1].from;
@@ -628,7 +628,7 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         const drift = (s, far) => (s.helens ? [-s.drift.north * far, -s.drift.east * far]
             : [s.drift.east * far, -s.drift.north * far]);
         const seen = (place) => place[1] <= V.roof && Math.abs(place[0]) <= Math.max(wide * m, 0.95);
-        const clouds = (s) => {
+        const clouds = (s) => { // eslint-disable-line complexity
             const tops = COLOURS.puff;
             const full = s.levels.length > 2 ? s.levels[s.levels.length - 1].to : 0;
             const high = s.column;
@@ -682,13 +682,14 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 specks.put(i, ...place, over && seen(place) ? 1 : 0);
             }
             g.ash.visible = s.ash > 0;
+            // eslint-disable-next-line no-nested-ternary
             const text = s.helens ? {cloud: 'up24', again: 'up19'}[s.step] || 'up17' : s.step === 'umbrella' ? 'cloud' : 'up';
             const more = high > 0 && FOOT + (s.vent + high) * m > V.roof;
             sign('column', more, says(text, Math.round(text === 'cloud' ? high * 0.7 : high)),
                 [0.06, V.roof - 0.02, 0.1], [0.06, V.roof + 0.09, 0.1]);
         };
 
-        const slopes = (s) => {
+        const slopes = (s) => { // eslint-disable-line complexity
             const {helens} = s;
             lanes.forEach((list, k) => list.forEach((bed) => {
                 bed.visible = s.flow > 0 && Boolean(k) === helens;

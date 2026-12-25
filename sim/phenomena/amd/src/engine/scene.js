@@ -64,7 +64,7 @@ const VALVE = {lean: 22 * Math.PI / 180, beside: 17, intake: 14.5, exhaust: 12.5
  * A valve's spring (mm): how far above the seat it stands on the head, how long it is while the valve is shut (up to the plate
  * at the valve's top), the coil's radius and the wire's.
  */
-export const SPRING = {foot: 52, long: CAM.far - CAM.base - 7 - 52, wide: 8.5, wire: 1.3};
+export const SPRING = {foot: 52, 'long': CAM.far - CAM.base - 7 - 52, wide: 8.5, wire: 1.3};
 
 /** @var {number} Half the engine's length, without belt and flywheel (mm). */
 const HALF = 183;

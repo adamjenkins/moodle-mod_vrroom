@@ -2849,7 +2849,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
             return exhibits.clickOutline(ndc);
         },
-        onActivate: () => {
+        onActivate: () => { // eslint-disable-line complexity
             const middle = middleOf(camera);
             if (slides.click(middle) || screens.click(middle)) {
                 return;
@@ -6177,7 +6177,7 @@ const run = (p) => { // eslint-disable-line complexity
         // A touch on an item as a click on it does (a group talk orb: its prompt).
         touchItem: (id) => activate(findItem(id)),
         strikes: () => strikeroom.state(),
-        strike: (id) => strikeroom.run({do: 'strike', target: id}),
+        strike: (id) => strikeroom.run({'do': 'strike', target: id}),
         creatures: () => creatures.list(),
         creatureGo: (name, where) => creatures.goTo(name, where),
         creaturePath: (from, to) => creatures.path(from, to),

@@ -25,7 +25,7 @@ import {createWriter} from 'vrroomsim_phenomena/protein/letters';
 import {DRAWN, HELIX, LAST, PAIRS, TAIL} from 'vrroomsim_phenomena/protein/model';
 
 /** The whole gene and the whole RNA: metres for a base, where base 1 is, heights of the gene and of the RNA. */
-const GENE = {scale: 0.0005, x: -1.17, y: 1.4, rna: 1.315, before: 90, after: 110, long: 1608};
+const GENE = {scale: 0.0005, x: -1.17, y: 1.4, rna: 1.315, before: 90, after: 110, 'long': 1608};
 
 /** The helix: metres for a nanometre, its first pair, its axis; rows of letters of both strands and of the RNA. */
 const DNA = {scale: 0.1, x: -1.24, y: 0.86, coding: 1.02, template: 0.7, rna: 0.6};
@@ -225,7 +225,7 @@ export const create = (THREE, {parent, kit, words}) => {
     const large = round([0.32, 0.215, 0.17], [0, 0.26, 0], kit.paint(PAINT.large, {clear: 0.3}));
     nodes.large.add(large);
 
-    // tRNAs: an L, one arm up from the three bases that read, the other one from the bend to the place of the amino acid.
+    // The tRNAs: an L, one arm up from the three bases that read, the other from the bend to the place of the amino acid.
     const bend = [[0, 0.08, 0], [0, 0.15, 0], [0.001, 0.222, 0], [-0.006, 0.252, 0.004], [-0.034, 0.266, 0.016],
         [-0.09, 0.28, 0.046], [-0.15, 0.298, 0.075]];
     const trnas = {body: many(nodes.trna, 4, shape.tube(bend, 0.0135, {sides: 12, steps: 40})),
@@ -530,7 +530,7 @@ export const create = (THREE, {parent, kit, words}) => {
         }
     };
 
-    const drawRibosome = (s) => {
+    const drawRibosome = (s) => { // eslint-disable-line complexity
         const now = s.ribosome;
         [small, large, reader, factor].forEach((one) => {
             // What isn't shown waits at one place: the same moment is always the same picture.

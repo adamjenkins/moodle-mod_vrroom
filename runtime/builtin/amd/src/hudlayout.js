@@ -202,7 +202,7 @@ export const keepClear = (stage) => {
     // mark (it used to clear the chip's place whenever the notices moved, undoing the raise below).
     stage.dataset.vrroomHudlayout = '1';
     let busy = false;
-    const layout = () => {
+    const layout = () => { // eslint-disable-line complexity
         if (busy) {
             return;
         }

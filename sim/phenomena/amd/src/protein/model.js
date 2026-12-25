@@ -142,6 +142,7 @@ const when = (count) => {
  * @param {number} all How many there are, with the stop.
  * @returns {number}
  */
+// eslint-disable-next-line no-nested-ternary
 const cell = (codon, all) => (codon <= DRAWN ? codon - 1 : codon >= all - 1 ? DRAWN + 2 - (all - codon)
     : DRAWN - 1 + 2 * (codon - DRAWN) / (all - 1 - DRAWN));
 
@@ -202,11 +203,11 @@ const transcript = (time, count) => {
     const spans = [['exon', 1, 142, one + two], ['intron', 143 + one, 272, two], ['exon', 273, 495, two],
         ['intron', 496 + two, 1345, 0], ['exon', 1346, LONG, 0], ...(time < LEAVES[1] ? [['beyond', LONG + 1, 1700, 0]] : [])];
     const bands = spans.map(([kind, from, to, shift]) =>
-        ({kind, from: from + shift, long: Math.min(to, kind === 'beyond' ? count : end) - from + 1}))
+        ({kind, from: from + shift, 'long': Math.min(to, kind === 'beyond' ? count : end) - from + 1}))
         .filter(({long}) => long > 1e-6);
     const tail = Math.floor(TAIL * between(time, TAILED) + 1e-6);
     if (tail) {
-        bands.push({kind: 'tail', from: LONG + 1, long: tail});
+        bands.push({kind: 'tail', from: LONG + 1, 'long': tail});
     }
     const out = introns.reduce((n, intron) => n + (intron.done === 1 ? intron.to - intron.from + 1 : 0), 0);
     return {bands, introns, cut, tail, length: Math.floor(end + 1e-6) - out + tail, begins: 1 + one + two};
@@ -219,7 +220,7 @@ const transcript = (time, count) => {
  * @param {Object} one Of RUN.
  * @returns {Object}
  */
-const ribosome = (time, one) => {
+const ribosome = (time, one) => { // eslint-disable-line complexity
     const {codons, chain, rounds} = one;
     const all = RUN[0].codons.length;
     const place = (codon) => cell(codon, all);
@@ -247,7 +248,7 @@ const ribosome = (time, one) => {
             base.trnas.push(carrier(n, {away: smooth(leaves), loaded: 0}));
         }
         return Object.assign(base, {at: n + step, reads: n + 1, bond, holds: n + 1, count: n + 1 + (bond === 1 ? 1 : 0),
-            doing: u < ROUND.bond[0] ? 9 : u < ROUND.step[0] ? 10 : 11});
+            doing: u < ROUND.bond[0] ? 9 : u < ROUND.step[0] ? 10 : 11}); // eslint-disable-line no-nested-ternary
     }
     // The last tRNA with the chain; the codons that are left out go by.
     const passed = chain > DRAWN ? between(time, [one.run, one.run + RUNS]) : 0;
@@ -263,7 +264,7 @@ const ribosome = (time, one) => {
     }
     const factor = smooth(between(time, [one.stops, one.stops + COMES]));
     return Object.assign(base, {at, passed, runs, reads: codon, holds: codon, count: codon, factor, freed,
-        doing: runs ? 14 : time < one.free ? 12 : 13});
+        doing: runs ? 14 : time < one.free ? 12 : 13}); // eslint-disable-line no-nested-ternary
 };
 
 export const rate = (v) => 1 / RUN[v.change].ends;
@@ -338,7 +339,8 @@ export const state = (turn, v) => {
         // The mRNA on its way out: folded together, how far it has gone (the pore is halfway), and how much of its letters shows.
         carry: {on: time >= TAILED[1], fold: smooth(between(time, FOLDS)) * (1 - smooth(between(time, UNFOLDS))), go},
         letters: smooth(between(time, UNFOLDS)), row: 1 - between(time, LEAVES),
-        where: count < 1 ? 0 : go < ENTERS ? 1 : go < OUT ? 2 : 3,
+        where: count < 1 ? 0 : go < ENTERS ? 1 : go < OUT ? 2 : 3, // eslint-disable-line no-nested-ternary
+        // eslint-disable-next-line no-nested-ternary
         doing: reading ? reading.doing : go >= OUT ? 15 : nuclear.find(([from]) => time >= from)[1],
         ribosome: reading, sites: reading && {E: reading.at - 1, P: reading.at, A: reading.at + 1},
         codons: {p: isReading || (reading && reading.reads === 1 && !reading.parts) ? codon(reading.reads) : null,
@@ -347,7 +349,7 @@ export const state = (turn, v) => {
 };
 
 export const measure = (s) => {
-    const name = (codon) => (codon === null ? 0 : codon ? NAMED.indexOf(codon) : 1);
+    const name = (codon) => (codon === null ? 0 : codon ? NAMED.indexOf(codon) : 1); // eslint-disable-line no-nested-ternary
     return {
         where: s.where, doing: s.doing, bases: s.rna.length, open: s.open > 0.5 ? OPEN : 0, hybrid: s.hybrid, cap: s.capped ? 1 : 0,
         introns: s.rna.introns.filter((one) => one.done === 1).length, tail: s.rna.tail,

@@ -95,7 +95,7 @@ export const onFootWords = (scenes, effects, words) => {
     const said = [];
     const told = new Set();
     const roomOf = (id) => scenes.find((scene) => (scene.characters || []).some((c) => String(c.id) === String(id)));
-    effects.forEach((effect) => {
+    effects.forEach((effect) => { // eslint-disable-line complexity
         const joins = effect.do === 'teleport' && effect.target === WITH && !!effect.character;
         const goes = joins || (effect.do === 'teleport' && effect.walk === true);
         const id = goes ? effect.character : effect.target;

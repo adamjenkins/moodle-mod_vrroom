@@ -135,6 +135,7 @@ export const create = (THREE, {parent, kit}) => {
             const long = Math.max(1e-4, to - from) * ALONG;
             [line, ...stops].forEach((one, k) => {
                 one.visible = to - from > 0.004 && k !== open;
+                // eslint-disable-next-line no-nested-ternary
                 one.position.set((k === 1 ? from : k === 2 ? to : (from + to) / 2) * ALONG, y, 0);
             });
             line.scale.x = long;
@@ -359,7 +360,7 @@ export const create = (THREE, {parent, kit}) => {
                 carried[i] = at;
             }
             for (let k = 0; k < 3; k++) {
-                const own = k < 2 ? bound : one.atp && gone > 0.99 ? one.atp : one.pi;
+                const own = k < 2 ? bound : one.atp && gone > 0.99 ? one.atp : one.pi; // eslint-disable-line no-nested-ternary
                 const away = k < 2 || (one.atp && gone > 0.99) ? far : (1 - one.pi) * 12;
                 // The third ball: on the ATP, or beside the ADP once it is split off.
                 const apart = k === 2 && !one.atp ? 1 : 0;

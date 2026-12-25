@@ -341,6 +341,7 @@ export const create = (THREE, {parent, kit, words = {}}) => {
                 const up = (chance(i, 2) + s.seconds * 0.12) % 1 * high;
                 // What doesn't reach the melt gets less on the second half of its way, and none is left in the end.
                 wetdrops.put(i, ...at(x, z - 1.5 - up, 0.003),
+                    // eslint-disable-next-line no-nested-ternary
                     s.water > 0 && z <= low && inside(x, z) ? (x > 184 ? 1 : Math.min(1, 2 - 2 * up / high)) : 0);
             }
             melted.forEach((q, i) => beads.put(i, ...at(q.x, q.z, 0.004),
@@ -386,7 +387,7 @@ export const create = (THREE, {parent, kit, words = {}}) => {
         };
 
         // Where the names hang and where their lines end (m).
-        const names = (s) => {
+        const names = (s) => { // eslint-disable-line complexity
             const by = (to2, x, y, z = 0.08) => ({to: to2, at: [to2[0] + x, to2[1] + y, to2[2] + z]});
             const near = m > 0.005;
             const {x, z} = inSlab(Math.min(way - 8, s.path), OCEANCRUST);

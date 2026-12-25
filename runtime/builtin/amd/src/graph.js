@@ -826,7 +826,7 @@ class Run {
      * @param {number} i event index
      * @param {Object} event normalised event
      */
-    process(i, event) {
+    process(i, event) { // eslint-disable-line complexity
         if (event.t !== null) {
             this.advance(event.t, i);
         }
@@ -2504,7 +2504,7 @@ class Run {
  * @param {Object} on rule trigger definition
  * @returns {boolean}
  */
-const triggerMatches = (trigger, on) => {
+const triggerMatches = (trigger, on) => { // eslint-disable-line complexity
     const kind = on.on;
     if (kind !== trigger.on) {
         return false;
@@ -2708,7 +2708,7 @@ const validateAnd = (on, where, types, errors) => {
  * @param {Map} meters meter id => Set of threshold ids
  * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
-const validateTrigger = (on, where, types, meters, errors) => {
+const validateTrigger = (on, where, types, meters, errors) => { // eslint-disable-line complexity
     if (!isObject(on)) {
         errors.push({key: 'graphcheck_notobject', a: where});
         return;
@@ -3156,7 +3156,7 @@ const validateMoveOrFade = (action, where, errors) => {
  * @param {Map} meters meter id => Set of threshold ids
  * @param {Array<{key: string, a: *}>} errors problems, appended to
  */
-const validateAction = (action, where, types, slots, meters, errors) => {
+const validateAction = (action, where, types, slots, meters, errors) => { // eslint-disable-line complexity
     if (!isObject(action)) {
         errors.push({key: 'graphcheck_notobject', a: where});
         return;

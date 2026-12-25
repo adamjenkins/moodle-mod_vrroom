@@ -317,6 +317,7 @@ export const create = (THREE, {parent, kit}) => {
                 const x = -Math.cos(Math.PI * i / across) * s.cell.half;
                 const r = s.cell.at(x);
                 const small = s.cell.half * 1e-3;
+                // eslint-disable-next-line no-nested-ternary
                 const slope = i % across ? (s.cell.at(x + small) - s.cell.at(x - small)) / (2 * small) : (i ? -1e3 : 1e3);
                 const long = Math.hypot(1, slope);
                 for (let k = 0; k <= round; k++, n += 3) {

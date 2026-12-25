@@ -77,7 +77,7 @@ export const INFLOW = {
  */
 export const OUTFLOW = {
     aortic: {thick: 0.8, post: 17.9, wide: 13.6, edge: 8.9, meet: 3.1, open: 9.2},
-    pulmonary: {thick: 0.7, post: 17.5, wide: 14.2, edge: 7, meet: 2.3, open: 12.4, low: {0: 12}},
+    pulmonary: {thick: 0.7, post: 17.5, wide: 14.2, edge: 7, meet: 2.3, open: 12.4, low: {'0': 12}},
 };
 
 /**

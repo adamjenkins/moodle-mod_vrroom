@@ -34,7 +34,7 @@ import {eventId} from 'vrroomruntime_builtin/exhibit';
 import {SEATED_EYE} from 'vrroomruntime_builtin/seats';
 
 /**
- * reach: from so near (m) one gets on; call: so near a stop one calls it there; worn: the fastest (m/s) with a headset on, and by
+ * Reach: from so near (m) one gets on; call: so near a stop one calls it there; worn: the fastest (m/s) with a headset on, and by
  * a timetable, which is the same for everybody; turn: how fast the thing turns to its way (radians a second); settle: how long
  * (ms) the eyes take to the seat, and the ride waits before it goes.
  */

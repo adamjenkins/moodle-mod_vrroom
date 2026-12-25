@@ -353,7 +353,7 @@ export const lasts = (v) => {
     return Object.fromEntries(Object.entries(moments(v)).map(([id, at]) => [id, begins.find((next) => next > at) - at - 0.0001]));
 };
 
-export const state = (turn, v) => {
+export const state = (turn, v) => { // eslint-disable-line complexity
     const share = turn % 1;
     const steps = stepsOf(v);
     const kind = outcome(v);

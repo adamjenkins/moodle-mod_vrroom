@@ -3781,7 +3781,7 @@ export const createCharacters = (THREE, env) => {
         }
     };
 
-    const closeBubble = (why) => {
+    const closeBubble = (why) => { // eslint-disable-line complexity
         leaveLine(why);
         quiet();
         hush();
@@ -4727,7 +4727,7 @@ export const createCharacters = (THREE, env) => {
      *
      * @param {number} dt Seconds.
      */
-    const watchWalkUp = (dt) => {
+    const watchWalkUp = (dt) => { // eslint-disable-line complexity
         if (!walkup) {
             return;
         }
@@ -5408,7 +5408,7 @@ export const createCharacters = (THREE, env) => {
      *     all that were to be seen), taken (whether they go on as another part)}
      * @returns {boolean} Whether anything has changed.
      */
-    const changeOne = (person, now) => {
+    const changeOne = (person, now) => { // eslint-disable-line complexity
         const turns = now.hide !== !!person.hidden;
         if (!turns && !now.moves) {
             return false;

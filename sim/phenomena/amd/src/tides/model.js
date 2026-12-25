@@ -243,7 +243,7 @@ export const springDelay = (port) => 0.984 * (PORTS[port].lag[1] - PORTS[port].l
  * @param {Object} v
  * @returns {number}
  */
-const roundOf = (v) => (v.ocean === 2 ? (v.span ? 2 * MONTH : 58 * 24) : CYCLE);
+const roundOf = (v) => (v.ocean === 2 ? (v.span ? 2 * MONTH : 58 * 24) : CYCLE); // eslint-disable-line no-nested-ternary
 
 export const rate = (v) => CYCLE / roundOf(v) / SECONDS;
 

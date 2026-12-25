@@ -232,7 +232,7 @@ export const createCompanion = (env) => {
          * @param {number} dt Seconds.
          * @returns {string} 'walk', 'stand' or 'lost' (they wait where they are)
          */
-        step(who, dt) {
+        step(who, dt) { // eslint-disable-line complexity
             const visitor = env.visitor();
             if (!visitor.onfoot) {
                 // They wait where one got on, and come after it.

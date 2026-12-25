@@ -34,7 +34,7 @@ export const PARAMS = [
  * (F23). The others are drawing choices between them, in the sheet's order.
  */
 export const TIMES = {
-    begin: -10, prophase: -8, down: 0, gone: 1, attach: 1.5, long: 6.5, facing: 7, plate: 10,
+    begin: -10, prophase: -8, down: 0, gone: 1, attach: 1.5, 'long': 6.5, facing: 7, plate: 10,
     anaphase: 20, apart: 20 + 40 / 60,
     furrow: 21.5, late: 20 + 200 / 60, nuclei: 24, closed: 28, loose: 34, twocells: 42, end: 46,
 };
@@ -59,7 +59,7 @@ const CLOSE = 0.3;
 const SETS = [[0, WIDE.kinetochores], [50, 3.4], [200, 11.1]];
 
 /** Drawn, without a source: the round cell's radius, the nucleus, the two new nuclei and where they are, the bridge at the end. */
-export const CELL = {round: 10.5, late: 14, long: 15.5, bridge: 0.5};
+export const CELL = {round: 10.5, late: 14, 'long': 15.5, bridge: 0.5};
 export const NUCLEUS = {before: 5, after: 3.9, at: 6.2};
 
 /** The human chromosomes: length, and from the end of the short arm to the centromere (millions of base pairs, hg38 ideogram). */
@@ -295,6 +295,7 @@ const chromatid = (one, sister, t, {apart, axes, centre, spreads}) => {
     const pole = one.side * out;
     const home = one.start.map((x, i) => x * 0.72 + (i ? 0 : pole * NUCLEUS.at));
     const kinetochore = centre.map((x, i) =>
+        // eslint-disable-next-line no-nested-ternary
         mix(t < TIMES.nuclei ? x + face[i] * apart / 2 : (i ? x : pole * apart / 2), home[i], spreads));
     // Beside its sister, so that both together are as wide as measured.
     const thick = mix(0.12, 1, ease(t, TIMES.prophase, TIMES.plate)) * mix(1, 0.16, ease(t, TIMES.nuclei + 1, TIMES.loose));
@@ -323,7 +324,6 @@ const chromatid = (one, sister, t, {apart, axes, centre, spreads}) => {
             const flat = mix(which ? spreading : PI - spreading, which ? s / round : PI + s / round, curl);
             const e = -trail * Math.min(0.97, share * bends[n - 1]);
             const [c, d] = [Math.cos(flat), Math.sin(flat)].map((x) => x * Math.sqrt(1 - e * e));
-            // eslint-disable-next-line no-loop-func
             at = at.map((x, i) => x + step * (c * v[i] + d * w[i] + e * face[i]));
             points.push(at);
         }
@@ -437,6 +437,7 @@ export const state = (turn, v) => {
     return {
         t, poles: at, apart, pair, cell, chromatids,
         // How whole the envelopes are, 0 to 1: one round the nucleus, later two.
+        // eslint-disable-next-line no-nested-ternary
         nuclei: down ? [{at: [0, 0, 0], axes: [1, 1, 1].map((x) => x * NUCLEUS.before), edge: 2,
             whole: t < TIMES.down ? 1 : 0.75 * (1 - t / TIMES.gone)}]
             : (t < TIMES.nuclei ? [] : [-1, 1].map((k) => envelope(t, k, chromatids))),

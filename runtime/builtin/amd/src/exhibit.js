@@ -2780,7 +2780,7 @@ export const createExhibits = (THREE, env) => {
      *
      * @param {Object} x The exhibit.
      */
-    const stepUp = (x) => {
+    const stepUp = (x) => { // eslint-disable-line complexity
         const feet = typeof env.position === 'function' ? env.position() : null;
         // (Its panel hides nothing in a headset: opening it there turns and moves nobody.)
         const isWorn = typeof env.isXr === 'function' && env.isXr();

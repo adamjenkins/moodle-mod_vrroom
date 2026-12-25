@@ -212,7 +212,7 @@ export const createStrikeRoom = (THREE, env) => {
         },
         /** A rule's effect, strike or draw. */
         run: run,
-        /** strikes.js state(), for tests. */
+        /** What state() of strikes.js says, for tests. */
         state: () => (strikes ? strikes.state() : []),
         /**
          * The strikes just told, as values of the room's shared state (its driver sends them).

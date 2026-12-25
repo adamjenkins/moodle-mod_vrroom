@@ -3323,7 +3323,7 @@ export const attach = (camera, canvas, options = {}) => {
         }
         return heldkeys.has(e.code);
     };
-    listen(canvas, 'keydown', (e) => {
+    listen(canvas, 'keydown', (e) => { // eslint-disable-line complexity
         if (!enabled || e.altKey || e.ctrlKey || e.metaKey) {
             return;
         }

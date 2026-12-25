@@ -186,7 +186,7 @@ export const createTurning = (THREE, options = {}) => {
          *     once: an animation plays to its end and stands, still: the second of it at which it stands with less motion}
          * @param {boolean} [glide] Whether it takes its time (not when a room is shown as it already stood).
          */
-        apply(effect, glide = false) {
+        apply(effect, glide = false) { // eslint-disable-line complexity
             if (!effect.target) {
                 return;
             }
@@ -224,7 +224,7 @@ export const createTurning = (THREE, options = {}) => {
             }
             const step = Math.min(LONGEST_STEP, Math.max(0, Number(dt) || 0));
             const still = reduced();
-            turns.forEach((turn) => {
+            turns.forEach((turn) => { // eslint-disable-line complexity
                 if (turn.speed !== turn.goal) {
                     turn.since += step;
                     const t = Math.min(1, turn.since / turn.over);
