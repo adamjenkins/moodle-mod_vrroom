@@ -32,11 +32,11 @@ import {CHORD, CHORDS, INFLOW, OUTFLOW, body, bodyCorners, bodySize, chordEnds, 
 /** @var {string[]} The key shapes, in the order of the file. */
 export const SHAPES = ['filled', 'emptied', 'opening'];
 
-/** @var {Object} The meshes of heart.glb: their part and colour. */
+/** @var {Object} The meshes of heart.glb: their part and colour; the right atrium's venae cavae have their own. */
 const MESHES = {
-    wall: ['ventricles', 0xa8483e], la: ['leftatrium', 0xd58478], ra: ['rightatrium', 0x9a7f9d], sept: ['septum', 0xc79a94],
-    fib: ['rings', 0xe9dcb4], ao: ['aorta', 0xc9382e], pt: ['pulmonaryartery', 0x4a62b8], pap: ['muscles', 0xc46f55],
-    art: ['coronaryarteries', 0xe02a1f], vein: ['cardiacveins', 0x3347a6],
+    wall: ['ventricles', 0xa8483e], la: ['leftatrium', 0xd58478], ra: ['rightatrium', 0x9a7f9d, 0x4a62b8],
+    sept: ['septum', 0xc79a94], fib: ['rings', 0xe9dcb4], ao: ['aorta', 0xc9382e], pt: ['pulmonaryartery', 0x4a62b8],
+    pap: ['muscles', 0xc46f55], art: ['coronaryarteries', 0xe02a1f], vein: ['cardiacveins', 0x3347a6],
     sinus: ['conduction', 0x6b5a1e], avnode: ['conduction', 0x6b5a1e], bundle: ['conduction', 0x6b5a1e],
     branches: ['conduction', 0x6b5a1e],
 };
@@ -234,10 +234,17 @@ export const create = async(THREE, {parent, kit}) => {
     const lights = {};
     // (The file also holds the four hollow spaces, named space...: what the tests measure. They are not drawn.)
     model.updateMatrixWorld(true);
-    Object.entries(MESHES).forEach(([name, [part, colour]]) => {
+    // Its own material: a cut or a see-through layer changes it.
+    const skin = (colour) => new THREE.MeshStandardMaterial({color: colour, roughness: 0.55, metalness: 0});
+    Object.entries(MESHES).forEach(([name, [part, colour, last]]) => {
         const mesh = model.getObjectByName(name);
-        // Its own material: a cut or a see-through layer changes it.
-        mesh.material = new THREE.MeshStandardMaterial({color: colour, roughness: 0.55, metalness: 0});
+        mesh.material = skin(colour);
+        if (last) {
+            // One closed shape in two colours (so that a cut through it shows no gap): the triangles of the veins come last.
+            mesh.geometry.addGroup(0, PLACES.cava, 0);
+            mesh.geometry.addGroup(PLACES.cava, mesh.geometry.index.count - PLACES.cava, 1);
+            mesh.material = [mesh.material, skin(last)];
+        }
         node(part).add(mesh);
         moving.push(mesh);
         if (part === 'conduction') {
@@ -323,7 +330,7 @@ export const create = async(THREE, {parent, kit}) => {
         dispose() {
             moving.forEach((mesh) => {
                 mesh.geometry.dispose();
-                mesh.material.dispose();
+                [mesh.material].flat().forEach((m) => m.dispose());
             });
         },
     };

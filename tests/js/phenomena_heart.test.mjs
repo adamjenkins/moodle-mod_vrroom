@@ -254,7 +254,7 @@ const points = (name) => {
         return [p.x, p.y - PLACES.low, p.z].map((x, k) => x * MM + PLACES.middle[k]);
     });
 };
-/** The middle of a hollow space before the atria contract, in mm. */
+/** The middle of a hollow space before the atria contract, in metres of the room. */
 const spaceMiddle = (id) => {
     const m = one.scene.model.getObjectByName(`space${id}`);
     const p = new one.THREE.Vector3();
@@ -848,6 +848,50 @@ test('no holes in the walls of the two great arteries: from their middle there i
     });
 });
 
+test('no slits in the walls of the two atria: from inside there is tissue in every direction, but for the mouths of their veins', () => {
+    show(700);
+    const tissue = triangles(['ao', 'pt', 'fib', 'wall', 'la', 'ra', 'sept']);
+    // Where the veins are cut off, in mm.
+    const ends = {la: [[11.8, 46, -45.2], [13, 19, -57.9], [-75.3, 11.6, -23.5], [-70.2, -7.6, -41.2]], ra: [[-64, 61.5, 11.6], [-36.6, -57.4, -7.7]]};
+    const open = [];
+    // From the middle, and from 8 mm to each side of it: a slit is seen only along its own direction.
+    const steps = [[0, 0, 0], [8, 0, 0], [-8, 0, 0], [0, 8, 0], [0, -8, 0], [0, 0, 8], [0, 0, -8]];
+    ['la', 'ra'].flatMap((id) => steps.map((step) => [id, step])).forEach(([id, step]) => {
+        const from = plus(spaceMiddle(id).map((x, k) => (x - (k === 1 ? PLACES.low : 0)) * MM + PLACES.middle[k]), step);
+        // The tissue sorted by direction, in cells of 3 degrees; then one line in each degree.
+        const turned = (p) => [Math.acos(Math.max(-1, Math.min(1, p[1] / size(p)))), Math.atan2(p[2], p[0])].map((x) => x * 180 / Math.PI);
+        const cells = new Map();
+        tissue.forEach((t) => {
+            const at = t.map((p) => minus(p, from));
+            const [down, round] = [at.map((p) => turned(p)[0]), at.map((p) => turned(p)[1])];
+            const pole = Math.max(...round) - Math.min(...round) > 180 || Math.min(...down) < 12 || Math.max(...down) > 168;
+            const [a, b] = pole ? [-180, 180] : [Math.min(...round) - 2, Math.max(...round) + 2];
+            for (let i = Math.floor((Math.min(...down) - 2) / 3); i <= Math.floor((Math.max(...down) + 2) / 3); i++) {
+                for (let j = Math.floor(a / 3); j <= Math.floor(b / 3); j++) {
+                    const key = `${i},${j}`;
+                    if (!cells.has(key)) {
+                        cells.set(key, []);
+                    }
+                    cells.get(key).push(t);
+                }
+            }
+        });
+        for (let down = 3; down < 177; down++) {
+            for (let round = -180; round < 180; round += 1 / Math.sin(down * Math.PI / 180)) {
+                const [d, r] = [down, round].map((x) => x * Math.PI / 180);
+                const way = [Math.sin(d) * Math.cos(r), Math.cos(d), Math.sin(d) * Math.sin(r)];
+                const leaves = ends[id].some((m) => dot(minus(m, from), way) > 0
+                    && size(minus(minus(m, from), way.map((x) => x * dot(minus(m, from), way)))) < (id === 'la' ? 9.5 : 14));
+                const cell = cells.get(`${Math.floor(down / 3)},${Math.floor(round / 3)}`) || [];
+                if (!leaves && !cell.some((t) => meets(from, way, t, Infinity))) {
+                    open.push(`${id} ${down}/${Math.round(round)}`);
+                }
+            }
+        }
+    });
+    assert.deepEqual(open, []);
+});
+
 test('the left ventricle is closed by its own muscle and fibrous tissue all round the mitral ring, not by the atrium\'s wall', () => {
     show(700);
     const tissue = triangles(['ao', 'fib', 'wall', 'sept', 'pap']);
@@ -945,6 +989,90 @@ check('C25', 'three arteries leave the arch: brachiocephalic, left common caroti
     tubes.sort((x, y) => x.m[0] - y.m[0]);
     assert.equal(tubes.length, 3, JSON.stringify(tubes));
     assert.ok(tubes[0].wide > tubes[1].wide && tubes[0].wide > tubes[2].wide, 'the first is the widest');
+});
+
+test('the arch of the aorta runs backward and to the left (F53): about 60 degrees to the body\'s frontal plane, and the descending part stands left of the left atrium\'s middle', () => {
+    show(700);
+    const all = points('ao');
+    const low = 50;
+    // A level plane cuts the aorta twice: the ascending part in front, the descending one behind.
+    const slice = all.filter((p) => Math.abs(p[1] - low) < 6);
+    const [front, back] = [slice.filter((p) => p[2] > -25), slice.filter((p) => p[2] < -45)].map((list) => [0, 2].map((k) =>
+        (Math.min(...list.map((p) => p[k])) + Math.max(...list.map((p) => p[k]))) / 2));
+    const angle = Math.atan2(front[1] - back[1], back[0] - front[0]) * 180 / Math.PI;
+    // One study with CT of 55 people: 58.1 +- 8.3, from 30 to 77.6.
+    assert.ok(angle > 50 && angle < 67, `${angle.toFixed(1)} degrees; ascending ${front}, descending ${back}`);
+    assert.ok(back[0] - (spaceMiddle('la')[0] * MM + PLACES.middle[0]) > 5, `descending ${back[0]}`);
+    // In front of it the left lung artery and the left lung veins: near, but nothing goes through anything.
+    const behind = all.filter((p) => p[2] < -40);
+    ['la', 'pt'].forEach((id) => {
+        const least = Math.min(...points(id).filter((p) => p[0] > -25 && p[2] < 0).map((p) => Math.min(...behind.map((q) => size(minus(p, q))))));
+        assert.ok(least > 1.5 && least < 25, `${id}: ${least.toFixed(1)} mm`);
+    });
+});
+
+test('a ridge on the front wall of the right outflow goes with that wall: none is left hanging before the tricuspid valve', () => {
+    show(700);
+    const all = points('pap');
+    const {index} = mesh('pap').geometry;
+    const home = all.map((_, i) => i);
+    const root = (x) => {
+        while (home[x] !== x) {
+            x = home[x] = home[home[x]];
+        }
+        return x;
+    };
+    for (let i = 0; i < index.count; i += 3) {
+        [1, 2].forEach((k) => (home[root(index.getX(i))] = root(index.getX(i + k))));
+    }
+    const pieces = {};
+    all.forEach((p, i) => (pieces[root(i)] = pieces[root(i)] || []).push(p));
+    const {m, n} = ring('pulmonary');
+    Object.values(pieces).forEach((list) => {
+        const under = dot(minus(m, mean(list)), n);
+        assert.ok(under < 0 || under > 34 || size(minus(mean(list), m)) > 40, `${list.length} points at ${mean(list).map(Math.round)}`);
+    });
+});
+
+test('the venae cavae are blue like the pulmonary artery, the right atrium itself is not', () => {
+    const {geometry, material} = mesh('ra');
+    assert.ok(Array.isArray(material) && geometry.groups.length === 2);
+    assert.equal(material[1].color.getHex(), mesh('pt').material.color.getHex());
+    assert.notEqual(material[0].color.getHex(), material[1].color.getHex());
+    show(700);
+    const all = points('ra');
+    const heights = geometry.groups.map(({start, count}) => Array.from({length: count}, (_, i) => all[geometry.index.getX(start + i)][1]));
+    const [atrium, veins] = heights;
+    assert.equal(geometry.groups[1].start + geometry.groups[1].count, geometry.index.count);
+    // Both ends are vein, and between the two seams there is none.
+    assert.ok(Math.max(...veins) > Math.max(...atrium) + 10 && Math.min(...veins) < Math.min(...atrium) + 1);
+    const [top, bottom] = [Math.max(...atrium), Math.min(...atrium)];
+    assert.ok(!veins.some((y) => y < top - 14 && y > bottom + 14), 'a patch of the vein\'s colour on the atrium');
+    // Each seam is one even line: its points lie in one plane.
+    const [atriumPoints, two] = geometry.groups.map(({start, count}) => new Set(Array.from({length: count}, (_, i) => geometry.index.getX(start + i))));
+    const seam = [...atriumPoints].filter((i) => two.has(i)).map((i) => all[i]);
+    [seam.filter((p) => p[1] > 0), seam.filter((p) => p[1] <= 0)].forEach((list) => {
+        assert.ok(list.length > 12);
+        const farthest = (far) => list.reduce((best, p) => (far(p) > far(best) ? p : best));
+        const p = list[0];
+        const q = farthest((x) => size(minus(x, p)));
+        const r = farthest((x) => size(cross(minus(x, p), minus(q, p))));
+        const n = unit(cross(minus(q, p), minus(r, p)));
+        const off = Math.max(...list.map((x) => Math.abs(dot(minus(x, p), n))));
+        assert.ok(off < 1, `a seam's points lie up to ${off.toFixed(1)} mm off its plane`);
+    });
+});
+
+test('the wall between the atria lies between them: outside it shows as a narrow groove, not as a collar round the right lung veins', () => {
+    show(700);
+    const rest = triangles(['la', 'ra', 'ao', 'pt', 'wall', 'fib', 'vein', 'sept']);
+    // What of it is seen from outside: from there nothing stands before it.
+    const seen = triangles(['sept']).reduce((sum, [a, b, c]) => {
+        const n = cross(minus(b, a), minus(c, a));
+        const from = plus(mean([a, b, c]), unit(n), 0.05);
+        return sum + (rest.some((t) => meets(from, unit(n), t, 200)) ? 0 : size(n) / 2);
+    }, 0) / 100;
+    assert.ok(seen < 4, `${seen.toFixed(1)} cm2 of it are seen from outside`);
 });
 
 check('C26', 'four pulmonary veins into the left atrium; two venae cavae and the coronary sinus into the right one', () => {

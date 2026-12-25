@@ -49,6 +49,6 @@
   ],
   "cut": {
     "axis": "z", "min": -0.5, "max": 0.5, "cap": "#8c2f28",
-    "keep": ["mitralvalve", "tricuspidvalve", "aorticvalve", "pulmonaryvalve", "chords", "blood", "conduction"]
+    "keep": ["mitralvalve", "tricuspidvalve", "aorticvalve", "pulmonaryvalve", "blood", "conduction"]
   }
 }

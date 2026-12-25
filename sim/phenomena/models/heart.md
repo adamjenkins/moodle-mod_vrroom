@@ -25,6 +25,9 @@ Made by script from the sources below, changed to fit measured sizes. All of the
   to 20 mm in the veins (right marginal vein). A branch is joined only to the vessel it is named after.
 - The course of the circumflex artery and the great cardiac vein under the left auricle: the shortest way over the ventricle that keeps
   clear of the auricle's hollow. The vein crosses over the artery there. Near the apex the rear artery ends just short of the front one.
+- The course of the aorta's arch and descending part and of the left pulmonary artery: turning the heart to its average axis had carried
+  them along, so they are led back to the left (arch about 60 degrees to the frontal plane, published 58 +- 8).
+- The strand of the right bundle branch along the moderator band.
 - How far the tricuspid valve's leaflets lie back: 15 degrees less while the ventricle is emptied, so that they stay clear of its wall.
 
 ## Left out
