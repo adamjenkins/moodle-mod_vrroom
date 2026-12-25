@@ -21,7 +21,8 @@
  *
  * In a room whose fog ends in its background (fogcull.js) a thing covers it only as much as the fog lets the thing be seen: a
  * mast the dust has swallowed cuts no piece out of the sun. For that the disc is drawn in layers, each at the depth where the
- * fog has taken a part more. The ground is there swallowed too, so the disc ends at the height of the eyes.
+ * fog has taken a part more. The ground is there swallowed too, so the disc ends a little below the height of the
+ * eyes, about where the ground begins to be seen.
  *
  * @module     vrroomruntime_builtin/skydisc
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -41,9 +42,10 @@ const DOME = 'sky';
 const BEFORE_DOME = 0.94;
 const BEFORE_END = 0.97;
 
-/** @var {number} The layers of the disc, and over how much (the sine of the height) it fades at the height of the eyes. */
+/** @var {number} The layers of the disc, and between which heights over the eyes (their sine) it fades out in such a fog. */
 const LAYERS = 8;
-const HORIZON = 0.03;
+const GONE = -0.05;
+const WHOLE = -0.02;
 
 const VERTEX = `
 attribute float layer;
@@ -76,7 +78,7 @@ varying float vLayer;
 void main() {
     float all = 1.0 - smoothstep(1.0 - max(soft, 0.02), 1.0, length(vAt));
     if (fogged > 0.5) {
-        all *= smoothstep(0.0, HORIZON, normalize(vRay).y);
+        all *= smoothstep(GONE, WHOLE, normalize(vRay).y);
     }
     // So much that the first n layers together are n parts of all.
     gl_FragColor = vec4(colour, all / (LAYERS - all * (vLayer - 1.0)));
@@ -152,7 +154,7 @@ export const createSkyDisc = (THREE, disc, model) => {
     const uniforms = {colour: {value: new THREE.Color(disc.color)}, soft: {value: disc.soft}, fogged: {value: 0},
         fognear: {value: 0}, fogfar: {value: 0}};
     const mesh = new THREE.Mesh(layersOf(THREE), new THREE.ShaderMaterial({
-        uniforms: uniforms, defines: {LAYERS: LAYERS.toFixed(1), HORIZON: HORIZON},
+        uniforms: uniforms, defines: {LAYERS: LAYERS.toFixed(1), GONE: GONE, WHOLE: WHOLE},
         vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, fog: false, toneMapped: false,
     }));
     mesh.name = 'vrroom-skydisc';
