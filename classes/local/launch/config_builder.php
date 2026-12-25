@@ -24,6 +24,7 @@ use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\graph\graph_validator;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\questions\mode;
+use mod_vrroom\local\scene\activity_gates;
 use mod_vrroom\local\xapi\iri;
 
 /**
@@ -45,6 +46,19 @@ final class config_builder {
 
     /** @var string xAPI state id of the resume position before it was kept per attempt; resume_stateid() gives the current one. */
     public const RESUME_STATEID = 'vrroom-resume';
+
+    /**
+     * How a person's own avatar looks, and its name as others see it.
+     *
+     * @param \stdClass $user The person.
+     * @param \context_module $context The activity.
+     * @return array ['appearance' => JSON, 'picture' => URL, 'assets' => JSON, 'name' => string]
+     */
+    private static function own_look(\stdClass $user, \context_module $context): array {
+        $looks = \mod_vrroom\hook\avatar_appearance::looks([['peerid' => 'self', 'userid' => (int)$user->id]], $context);
+        return ($looks['self'] ?? ['appearance' => '', 'picture' => '', 'assets' => ''])
+            + ['name' => fullname($user, has_capability('moodle/site:viewfullnames', $context))];
+    }
 
     /**
      * Build the launch config (§4.5).
@@ -75,7 +89,8 @@ final class config_builder {
         $evaluatoroptions = mode::evaluator_options($vrroom);
 
         $scenes = [];
-        foreach ($draft !== null ? $draft[0] : instance_manager::get_scenes((int)$vrroom->id) as $scene) {
+        $documents = $draft !== null ? $draft[0] : instance_manager::get_scenes((int)$vrroom->id);
+        foreach ($documents as $scene) {
             $prepared = scene_formatter::prepare_scene($scene, $context);
             // Characters a brain runs here carry its launch config, never its persona or goal (DESIGN vrroomcharacter_ai).
             if (!empty($prepared['characters']) && is_array($prepared['characters'])) {
@@ -182,6 +197,12 @@ final class config_builder {
             // The weather (a weather or a season; '' clear): drawn only in a room that declares it (room_looks weathers).
             'weather' => \mod_vrroom\local\weather::clean_weather($vrroom->weather ?? null),
             'look' => scene_formatter::look($user),
+            // The visitor's own avatar and the name on its plate, for "See yourself".
+            'selflook' => self::own_look($user, $context),
+            // The course activities this person has completed that the room's conditions wait on (this course only).
+            'activitiesdone' => activity_gates::completed($cm, $documents, (int)$user->id, $graph),
+            // A preview's panel names the activities its conditions wait on (keyed by id: a JSON object).
+            ...($preview ? ['activitynames' => (object)activity_gates::names($cm, $documents, $graph)] : []),
             // How the lines of the script are read aloud (a character brain's reader()), or null: silent.
             'reader' => \mod_vrroom\local\character\host::reader($cm),
             // Slide decks on the rooms' screens, by screen slot name (deck_manager::describe()), and who may page

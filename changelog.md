@@ -121,6 +121,8 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`. N
 - A rule whose condition cannot be read never runs. The room editor and the story check already warned of it.
 - One's own lightning, and the storm's, no longer wait behind strikes that others in a live room set off; of several strikes told for
   one place at once, one is shown.
+- With the separate Companion service, a condition on a course activity opens for a student who has completed it, and "See yourself"
+  shows one's own avatar and name. Only the built-in viewer was told both.
 - Names of places that draw lightning and of a ride's stops go through the site's filters, as other names do (several languages).
 - A package whose `package.json` has a list where a word belongs is refused with a message instead of an error page.
 - A model with points far above any figure, or with a great many meshes for afar, no longer takes long to check or to show.

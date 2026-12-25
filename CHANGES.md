@@ -51,6 +51,8 @@ people who walk along; rules that ask before they act. The upgrade changes the d
 - **A click on a slope, a ramp or a short staircase** goes where you clicked.
 - **A laptop opened again** goes back into its live room by itself.
 - **Less movement.** For somebody whose device asks for less movement, a room's looping animations stand still.
+- **With the separate Companion service**, what waits for a completed course activity now opens, and "See yourself" shows your own
+  avatar and name.
 - **Closed mouths** can be seen on brown and dark skin.
 - **Rain and snow** can be seen before fog or a sky of their own colour.
 - **Speech bubbles and the view in a talk** keep the face of very tall people, and of people who lean forward, in the picture.

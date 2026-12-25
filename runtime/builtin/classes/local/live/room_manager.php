@@ -655,21 +655,7 @@ final class room_manager {
         foreach ($rows as $row) {
             $peers[] = ['peerid' => (string)$row->peerid, 'userid' => (int)$row->userid];
         }
-        $hook = new \mod_vrroom\hook\avatar_appearance($peers, $context);
-        \core\di::get(\core\hook\manager::class)->dispatch($hook);
-
-        $looks = [];
-        foreach ($hook->get_appearances() as $peerid => $look) {
-            $json = $look['appearance'] ? json_encode($look['appearance'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : '';
-            $assets = !empty($look['assets'])
-                ? json_encode((object)$look['assets'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : '';
-            $looks[(string)$peerid] = [
-                'appearance' => is_string($json) ? $json : '',
-                'picture' => (string)$look['picture'],
-                'assets' => is_string($assets) ? $assets : '',
-            ];
-        }
-        return $looks;
+        return \mod_vrroom\hook\avatar_appearance::looks($peers, $context);
     }
 
     /**

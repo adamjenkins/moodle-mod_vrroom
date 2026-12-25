@@ -133,6 +133,57 @@ final class config_builder_test extends \advanced_testcase {
     }
 
     /**
+     * What every run mode's viewer needs is in the config itself, so that no runtime has to add it (the companion service's
+     * adds only its live block): the course activities this person has completed that the room asks for, the look and the
+     * name of their own avatar, and in a preview the names of those activities.
+     */
+    public function test_completed_activities_and_own_look(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/completionlib.php');
+        [, $vrroom, $cm, $context] = $this->preview_config();
+        $CFG->enablecompletion = 1;
+        $DB->set_field('course', 'enablecompletion', 1, ['id' => $cm->course]);
+        $pages = [];
+        foreach (['Safety', 'Theory'] as $name) {
+            $pages[] = (int)$this->getDataGenerator()->create_module('page', ['course' => $cm->course, 'name' => $name,
+                'completion' => COMPLETION_TRACKING_MANUAL])->cmid;
+        }
+        // One is asked for by a rule, both by a house rule.
+        $row = $DB->get_record('vrroom_graphs', ['vrroomid' => $vrroom->id], '*', MUST_EXIST);
+        $graph = json_decode($row->graphjson, true);
+        $graph['rules'] = [['id' => 'r1', 'on' => ['type' => 'started'], 'when' => ['activity' => $pages[0]],
+            'actions' => [['do' => 'say', 'text' => 'Welcome']]]];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['id' => $row->id]);
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $vrroom->id], '*', MUST_EXIST);
+        $scene = json_decode($row->scenejson, true);
+        $scene['houserules'] = [['id' => 'hr1', 'zone' => 'z1', 'until' => [['activity' => $pages[0]], ['activity' => $pages[1]]]]];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        rebuild_course_cache((int)$cm->course, true);
+        [$course, $cm] = get_course_and_cm_from_cmid($cm->id, 'vrroom');
+
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        (new \completion_info($course))->update_state($cm->get_modinfo()->get_cm($pages[0]), COMPLETION_COMPLETE, $student->id);
+        $this->setUser($student);
+        [$attempt] = \mod_vrroom\local\attempt\attempt_manager::start_or_resume($cm, $vrroom, (int)$student->id);
+        $this->redirectHook(\mod_vrroom\hook\avatar_appearance::class, function ($hook): void {
+            $hook->set_appearance('self', ['hat' => 'crown'], 'https://example.com/me.png');
+        });
+        $config = config_builder::build($cm, $context, $vrroom, $attempt, $student);
+        $this->assertSame([$pages[0]], $config['activitiesdone'] ?? null);
+        $this->assertSame(
+            ['appearance' => '{"hat":"crown"}', 'picture' => 'https://example.com/me.png', 'assets' => '',
+                'name' => fullname($student)],
+            $config['selflook'] ?? null
+        );
+        $this->assertArrayNotHasKey('activitynames', $config, 'names are for a preview only');
+
+        $this->setAdminUser();
+        $preview = config_builder::build($cm, $context, $vrroom, null, get_admin());
+        $this->assertEquals((object)[$pages[0] => 'Safety', $pages[1] => 'Theory'], $preview['activitynames'] ?? null);
+        $this->assertSame([], $preview['activitiesdone'] ?? null);
+    }
+
+    /**
      * A room's day counts from the attempt's start, not from the activity's last save: a fresh attempt begins at the
      * start time of day, and a resumed one carries on where it was (its start is kept). A preview has no attempt (0:
      * the viewer counts from the page's start).

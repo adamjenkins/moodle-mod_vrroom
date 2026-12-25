@@ -204,29 +204,6 @@ class runtime extends base {
         // A preview of unsaved edits says so (the Story tab's "Preview from here").
         $config['previewdraft'] = $attempt === null && $draft !== null;
         $config['live'] = access::launch_block($cm, $context, $vrroom, $attempt, $user);
-        // The visitor's own avatar look, for "See yourself" while seated (the avatar appearance listeners).
-        $self = \vrroomruntime_builtin\local\live\room_manager::appearances(
-            [(object)['peerid' => 'self', 'userid' => (int)$user->id]],
-            $context
-        );
-        $config['selflook'] = $self['self'] ?? ['appearance' => '', 'picture' => '', 'assets' => ''];
-        // The course activities this student has completed that the room's conditions wait on (this course only).
-        $config['activitiesdone'] = \mod_vrroom\local\scene\activity_gates::completed(
-            $cm,
-            \mod_vrroom\local\scene\activity_gates::scenes((int)$vrroom->id),
-            (int)$user->id,
-            is_array($config['graph'] ?? null) ? $config['graph'] : null
-        );
-        if ($attempt === null) {
-            // A preview's panel names the activities its house rules wait on (keyed by id: a JSON object).
-            $config['activitynames'] = (object)\mod_vrroom\local\scene\activity_gates::names(
-                $cm,
-                \mod_vrroom\local\scene\activity_gates::scenes((int)$vrroom->id),
-                is_array($config['graph'] ?? null) ? $config['graph'] : null
-            );
-        }
-        // The name on the own avatar's plate in that view, as others see it.
-        $config['selflook']['name'] = fullname($user, has_capability('moodle/site:viewfullnames', $context));
         return new launch_descriptor(launch_descriptor::TYPE_INLINE, $config);
     }
 }
