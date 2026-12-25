@@ -1188,3 +1188,20 @@ test('through the whole beat nothing goes through anything: no cusp outside its 
     }
     assert.deepEqual(wrong, []);
 });
+
+test('the three corners where two aortic cusps meet stay on the aorta\'s wall through the whole beat', () => {
+    const wrong = [];
+    for (let ms = 0; ms < BEAT; ms += 20) {
+        show(ms);
+        const {leaves} = allLeaves(ms).aortic;
+        const {m} = ring('aortic', ms);
+        const wall = triangles(['ao']).filter((t) => size(minus(t[0], m)) < 45 && size(cross(minus(t[1], t[0]), minus(t[2], t[0]))) > 1e-6);
+        const far = leaves.flatMap((leaf) => [leaf.points[0], leaf.points[leaf.points.length - 1]].map((strip) => [leaf.id,
+            Math.min(...wall.map((t) => apart(strip[strip.length - 1], t)))]));
+        if (process.env.CORNERS) {
+            console.log('C', ms, far.map(([id, x]) => `${id} ${x.toFixed(1)}`).join(', '));
+        }
+        far.filter(([, x]) => x > 0.6).forEach(([id, x]) => wrong.push(`${ms} ms: ${id} cusp's corner ${x.toFixed(1)} mm off the wall`));
+    }
+    assert.deepEqual(wrong, []);
+});
