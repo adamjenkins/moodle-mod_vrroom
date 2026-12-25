@@ -448,7 +448,7 @@ final class attempt_manager {
         global $DB;
         $vrroom = $DB->get_record('vrroom', ['id' => $attempt->vrroomid], 'id, timepressure') ?: (object)[];
         return mode::evaluator_options_for((int)$attempt->vrroomid) + mechanics::evaluator_options($vrroom, $attempt)
-            + self::room_option($attempt) + self::shared_option($attempt, $graph);
+            + self::room_option($attempt, $graph) + self::shared_option($attempt, $graph);
     }
 
     /**
@@ -478,24 +478,33 @@ final class attempt_manager {
     /**
      * The evaluator's room option for an attempt (DESIGN-airport-round §2-§5): ['room' => evaluator::room_options() of
      * the activity's rooms, with the course activities its conditions name that the student has completed], or [] when
-     * no room uses a clock, dialogue starts by condition or a house rule's from (an old room, evaluated as before).
+     * no room uses a clock, dialogue starts by condition or a house rule's from, and no rule a when (an old room, evaluated
+     * as before).
      *
-     * @param \stdClass $attempt vrroom_attempts row (vrroomid, userid)
+     * @param \stdClass $attempt vrroom_attempts row (vrroomid, userid, graphversion)
+     * @param array|null $graph the attempt's graph when the caller has it; null: read here
      * @return array
      */
-    public static function room_option(\stdClass $attempt): array {
+    public static function room_option(\stdClass $attempt, ?array $graph = null): array {
         $scenes = instance_manager::get_scenes((int)$attempt->vrroomid);
-        $room = evaluator::room_options($scenes);
+        if ($graph === null) {
+            try {
+                $graph = instance_manager::get_graph((int)$attempt->vrroomid, (int)$attempt->graphversion);
+            } catch (\moodle_exception $e) {
+                $graph = [];
+            }
+        }
+        $room = evaluator::room_options($scenes, $graph);
         if (!$room) {
             return [];
         }
         $room['activities'] = [];
-        if (activity_gates::named($scenes)) {
+        if (activity_gates::named($scenes, $graph)) {
             $cm = get_coursemodule_from_instance('vrroom', (int)$attempt->vrroomid, 0, false, IGNORE_MISSING);
             try {
                 if ($cm) {
                     $cminfo = get_fast_modinfo((int)$cm->course, (int)$attempt->userid)->get_cm((int)$cm->id);
-                    $room['activities'] = activity_gates::completed($cminfo, $scenes, (int)$attempt->userid);
+                    $room['activities'] = activity_gates::completed($cminfo, $scenes, (int)$attempt->userid, $graph);
                 }
             } catch (\moodle_exception $e) {
                 // An activity that cannot be read counts as not completed.

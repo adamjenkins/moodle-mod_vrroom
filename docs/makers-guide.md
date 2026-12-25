@@ -606,6 +606,13 @@ activity's world, much as a Moodle course backup holds a course:
   `"common": "sum"` is one with the meter of the same id of an activity the world is added to, when that says the same:
   `same` for a level with one range (both need the same `min` and `max`), `sum` for points that add up (the highest
   values are added; no thresholds, and no rule that sets it). Without `common` each world has its own meter.
+  A rule has `id`, `on` (its trigger), `actions`, `once` (left out: only the first time) and `when`, a condition as in the
+  conversations: `{"objective": "o1"}`, `{"object": "bell"}`, `{"ending": "guard-Yes"}`, `{"has": "key"}`,
+  `{"time": "noon", "is": "after"}`, joined with `not`, `all` and `any`. It is asked at the moment of the trigger: a rule whose
+  condition does not hold then does nothing, does not run later by itself, and has not used up its `once`. A task that the
+  same moment completes counts as done. All rules of one trigger see the same moment, before any of them has run. In a live
+  room, a rule that changes a meter of the whole room counts for the others only with a condition on the time alone. Any other
+  key does nothing, and the check says so.
 - `files/` and `exhibits/`: the models, pictures, sounds, 360° photos and exhibits the rooms use.
 
 **A ride along a line** (a boat, a cart, a whale, a lift) is a thing of the scene: `"kind": "model"` with a `line`. It carries

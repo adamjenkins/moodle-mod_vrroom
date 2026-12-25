@@ -207,6 +207,14 @@
         "type": "role",
         "id": "box"
       },
+      "when": {
+        "all": [
+          {"not": {"objective": "o-when"}},
+          {"any": [{"ending": "guard-Yes"}, {"object": "gate"}, {"has": "boarding_pass"}]},
+          {"activity": 45},
+          {"time": "noon", "is": "after"}
+        ]
+      },
       "actions": [
         {
           "do": "sound",

@@ -518,6 +518,58 @@ final class checker_test extends \basic_testcase {
     }
 
     /**
+     * The seven lands whose rules had a when that did nothing, and nobody was told: a key no rule knows is a warning, and so
+     * are a condition that cannot be used and one a live room cannot check. A good condition is none, and the graph
+     * validator, which decides whether a room is saved or opened, refuses none of them.
+     */
+    public function test_a_key_no_rule_knows(): void {
+        $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]],
+            'interactables' => [['id' => 'bell', 'kind' => 'exhibit', 'title' => 'Bell', 'position' => [1, 0, 1]]],
+            'clock' => ['times' => ['noon' => 5]]];
+        $found = function (array $more, array $actions = [['do' => 'say', 'text' => 'Ding']]) use ($scene): array {
+            $rule = ['id' => 'r-bell', 'actions' => $actions,
+                'on' => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object', 'id' => 'bell']] + $more;
+            $graph = ['schema' => 'vrroom-graph/1', 'objectives' => [], 'rules' => [$rule],
+                'meters' => [['id' => 'fire', 'name' => 'Fire', 'scope' => 'room', 'start' => 10,
+                    'min' => 0, 'max' => 100, 'thresholds' => []]]];
+            $this->assertSame([], \mod_vrroom\local\graph\graph_validator::validate($graph, [$scene]));
+            $this->assertSame([], \mod_vrroom\local\graph\graph_validator::validate($graph, [$scene], true));
+            return self::found(['scenes' => [$scene], 'graph' => $graph]);
+        };
+        $this->assertSame([], $found([]));
+        $this->assertSame([], $found(['when' => ['not' => ['object' => 'bell']], 'once' => false]));
+        $this->assertSame(['warning rule_key rule:r-bell'], $found(['wen' => ['object' => 'bell']]));
+        $this->assertSame(['warning rule_key rule:r-bell', 'warning rule_key rule:r-bell'], $found(['if' => 1, 'delay' => 3]));
+        $this->assertSame(['warning rule_when rule:r-bell'], $found(['when' => ['task' => 'bell']]));
+        $this->assertSame(['warning rule_when rule:r-bell'], $found(['when' => 'bell']));
+        $this->assertSame(['warning rule_when rule:r-bell'], $found(['when' => ['time' => 'night', 'is' => 'after']]));
+        $warm = [['do' => 'meter_add', 'meter' => 'fire', 'amount' => 5]];
+        $this->assertSame(['warning rule_when_room rule:r-bell'], $found(['when' => ['object' => 'bell']], $warm));
+        $this->assertSame([], $found(['when' => ['time' => 'noon', 'is' => 'after']], $warm));
+    }
+
+    /**
+     * The walk holds a rule's condition: a door that a rule takes away only once the key is held is no way out before, and
+     * one that needs what nobody can get stays shut for good.
+     */
+    public function test_the_walk_holds_a_rules_condition(): void {
+        $click = fn(string $id): array => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object', 'id' => $id];
+        $thing = fn(string $id, float $x): array => ['id' => $id, 'kind' => 'exhibit', 'title' => $id, 'position' => [$x, 0, 1]];
+        $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]],
+            'interactables' => [$thing('box', 1), $thing('door', 2), $thing('garden', 3)]];
+        $story = fn(string $item): array => ['scenes' => [$scene], 'graph' => ['schema' => 'vrroom-graph/1',
+            'hidden' => ['garden'],
+            'objectives' => [['id' => 'out', 'type' => 'interact', 'title' => 'Out', 'target' => 'garden', 'required' => true]],
+            'rules' => [
+                ['id' => 'r-box', 'on' => $click('box'), 'actions' => [['do' => 'give', 'item' => 'key']]],
+                ['id' => 'r-door', 'on' => $click('door'), 'when' => ['has' => $item],
+                    'actions' => [['do' => 'show', 'target' => 'garden']]],
+            ]]];
+        $this->assertSame([], self::found($story('key')));
+        $this->assertNotSame([], self::found($story('crown')));
+    }
+
+    /**
      * An AI character whose conversation opens by condition reaches its goal only from the start that leads to it, as
      * the evaluator counts it (evaluator::refused_ending()). The airport's security officer made an AI character, its
      * "let through" ending the AI's goal: the officer talks only after check-in. Before, the checker took the goal as

@@ -111,6 +111,30 @@ final class evaluator_shared_test extends \basic_testcase {
     }
 
     /**
+     * Another student's rule with a condition: the room clock's is checked for them too; what they did is not known here,
+     * so such a rule does not count for them, while this attempt's own does.
+     */
+    public function test_a_condition_on_anothers_rule(): void {
+        $value = function (?array $when, array $own, array $others): float {
+            $graph = self::graph();
+            $graph['rules'][0] += $when === null ? [] : ['when' => $when];
+            $this->assertSame([], graph_validator::validate($graph));
+            $shared = ['meters' => ['fire'], 'objectives' => ['build'], 'present' => [[0, 100]],
+                'sessions' => [[0, 100]], 'others' => $others, 'pressure' => []];
+            $options = ['timepressure' => 1.0, 'now' => 10.0, 'shared' => $shared,
+                'room' => ['clock' => ['times' => ['noon' => 0.1]], 'activities' => []]];
+            return (float)(new evaluator($graph, $options))->evaluate($own)->to_array()['meters']['fire'];
+        };
+        $theirs = [self::wood(8, 'a7')];
+        $base = $value(null, [], []);
+        $this->assertGreaterThan($base + 5, $value(null, [], $theirs));
+        $this->assertGreaterThan($base + 5, $value(['time' => 'noon', 'is' => 'after'], [], $theirs));
+        $this->assertEqualsWithDelta($base, $value(['time' => 'noon', 'is' => 'before'], [], $theirs), 0.001);
+        $this->assertEqualsWithDelta($base, $value(['not' => ['objective' => 'build']], [], $theirs), 0.001);
+        $this->assertGreaterThan($base + 5, $value(['not' => ['objective' => 'build']], [self::wood(8)], []));
+    }
+
+    /**
      * Inert unless used: without the option, with an empty one, or with one naming no meter of the graph, every golden
      * meter fixture and a real attempt give exactly today's result (the same JSON, no 'shared' key).
      */

@@ -320,18 +320,18 @@ const repliesOf = (character) => {
 const ITEM_ACTIONS = ['give', 'take', 'show_item'];
 
 /**
- * Whether a rule gives, takes, shows or waits for the showing of an item.
+ * Whether a rule gives, takes, shows or waits for the showing of an item, or asks in its condition whether it is held.
  *
  * @param {Object} rule
  * @param {string} id
  * @returns {boolean}
  */
 const ruleUses = (rule, id) => (isObject(rule.on) && rule.on.on === 'event' && rule.on.verb === 'showed'
-    && rule.on.type === 'item' && rule.on.id === id)
+    && rule.on.type === 'item' && rule.on.id === id) || mentions(rule.when, id)
     || list(rule.actions).some((a) => isObject(a) && ITEM_ACTIONS.includes(a.do) && a.item === id);
 
 /**
- * Where an item of a room is used: the task graph's rules (give, take, shown), the room's conversations (a start or a
+ * Where an item of a room is used: the task graph's rules (give, take, shown, a condition), the room's conversations (a start or a
  * reply by condition, a reply that shows it), its house rules and its screens.
  *
  * @param {Object} doc The editor document.
@@ -405,6 +405,7 @@ export const renameItem = (doc, scene, from, to) => {
                     && rule.on.id === from) {
                 rule.on.id = to;
             }
+            swap(rule.when);
             list(rule.actions).forEach((a) => {
                 if (isObject(a) && ITEM_ACTIONS.includes(a.do) && a.item === from) {
                     a.item = to;

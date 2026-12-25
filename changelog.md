@@ -30,6 +30,12 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 - **A figure can stand in a movement of its own**, such as both arms up at a beam: a package names them (`rests`), and the room
   editor offers them for each person under "Stands". They stay in it while they talk and greet.
 - **A rule can wait for several tasks**: it starts when the last of them is done, in whatever order.
+- **A rule can have a condition** ("If" in the room editor, `when` in a package): it runs only if a task is done, a thing was
+  used, a conversation ended so, something is held, a moment of the room clock has come or a course activity is completed, in
+  any mixture of not, all and any. It is asked at the moment the rule is triggered, and "Only the first time" is used up only
+  by a time the rule really ran. Packages that already carried a `when` had it ignored; it counts from this version on.
+- The story check warns of anything in a rule that no rule knows (a slip of the pen), of a condition that cannot be used as it is
+  written, and of one that a live room cannot check for the other students. None of them keeps a room from opening or saving.
 - **A model's animation can play once** and then stand still when a rule starts it, instead of going round and round; for one that
   goes round, the maker can choose the moment at which it stands for people who want less movement.
 - **A rule can wait up to 30 seconds** before it does something (it was 10).

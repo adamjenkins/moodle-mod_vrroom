@@ -27,6 +27,7 @@ namespace mod_vrroom\local\graph;
 use mod_vrroom\local\scene\conditions;
 use mod_vrroom\local\scene\room_characters;
 use mod_vrroom\local\scene\room_houserules;
+use mod_vrroom\local\scene\scene_conditions;
 
 /**
  * Server-side evaluator for vrroom-graph/1 task graphs (contract §4.4.1, normative).
@@ -112,6 +113,9 @@ final class evaluator {
 
     /** @var array[] Normalised rules, in graph order. */
     private array $rules = [];
+
+    /** @var bool Whether some rule has a when: a condition that must hold at its trigger. */
+    private bool $haswhen = false;
 
     /** @var string[] Initially hidden interactable ids. */
     private array $initialhidden = [];
@@ -459,9 +463,11 @@ final class evaluator {
             if (($on['on'] ?? null) === 'carried_into') {
                 $this->goals[self::str($on['zone'] ?? '')][self::str($on['object'] ?? '')] = true;
             }
+            $this->haswhen = $this->haswhen || is_array($raw['when'] ?? null);
             $this->rules[] = [
                 'id' => self::str($raw['id'] ?? ''),
                 'on' => $on,
+                'when' => is_array($raw['when'] ?? null) ? $raw['when'] : null,
                 'once' => !array_key_exists('once', $raw) || $raw['once'] !== false,
                 'actions' => array_values(array_filter(self::as_list($raw['actions'] ?? []), 'is_array')),
             ];
@@ -650,14 +656,15 @@ final class evaluator {
      * Pure: the caller adds 'activities' (activity_gates::completed()) when it knows the student.
      *
      * @param array $scenes the activity's scene documents
+     * @param array|null $graph the task graph, when the caller has it: a rule with a when needs the clock and the activities
      * @return array ['clock' => ?array, 'starts' => array, 'houserules' => array], or []
      */
-    public static function room_options(array $scenes): array {
+    public static function room_options(array $scenes, ?array $graph = null): array {
         $heavy = [];
         $clock = null;
         $starts = [];
         $rules = [];
-        $used = false;
+        $used = graph_validator::rule_conditions($graph ?? []) !== [];
         foreach ($scenes as $scene) {
             if (!is_array($scene)) {
                 continue;
@@ -1406,6 +1413,44 @@ final class evaluator {
     }
 
     /**
+     * The facts a rule's when is held against at a trigger: those of the browser's evaluator too, so that both run the
+     * same rules. House rules and what only the server knows (shown, answered) are no part of them.
+     *
+     * @return array
+     */
+    private function rule_facts(): array {
+        $completed = [];
+        foreach ($this->objectives as $pos => $objective) {
+            if ($this->status[$pos] === self::OBJECTIVE_COMPLETED) {
+                $completed[] = $objective['id'];
+            }
+        }
+        return [
+            'used' => array_map('strval', array_keys($this->used)),
+            'objectives' => $completed,
+            'activities' => $this->activities,
+            'items' => array_map('strval', array_keys($this->items)),
+            'times' => $this->times,
+            'now' => $this->clock,
+        ];
+    }
+
+    /**
+     * Whether a condition asks for nothing but the room clock.
+     *
+     * @param array $condition a condition
+     * @return bool
+     */
+    public static function only_times(array $condition): bool {
+        $only = true;
+        scene_conditions::map_tree($condition, function (array $atom) use (&$only): array {
+            $only = $only && array_key_exists('time', $atom);
+            return $atom;
+        });
+        return $only;
+    }
+
+    /**
      * A house rule's reset: the room starts again within the same attempt, as if just entered.
      *
      * Kept: questions already answered (an answer_question objective completed keeps its answer and mark, so a reset can
@@ -1994,11 +2039,17 @@ final class evaluator {
         while ($this->queue && $processed < self::TRIGGER_CAP && !$this->stopped()) {
             $trigger = array_shift($this->queue);
             $processed++;
+            // Every rule of one trigger sees the moment it came, not what a rule before it has done since.
+            $facts = $this->haswhen ? $this->rule_facts() : [];
             foreach ($this->rules as $rpos => $rule) {
                 if (!$this->trigger_matches($trigger, $rule['on'])) {
                     continue;
                 }
                 if ($rule['once'] && $this->fired[$rpos]) {
+                    continue;
+                }
+                if ($rule['when'] !== null && !conditions::holds($rule['when'], $facts)) {
+                    // Not now: neither its once nor a delivery's interval is used up.
                     continue;
                 }
                 if ($trigger['on'] === 'carried_into') {
@@ -3028,6 +3079,13 @@ final class evaluator {
                 }
                 $firedkey = $by . '|' . $rpos;
                 if ($rule['once'] && isset($this->otherfired[$firedkey])) {
+                    continue;
+                }
+                if (
+                    $rule['when'] !== null && (!self::only_times($rule['when'])
+                        || !conditions::holds($rule['when'], ['times' => $this->times, 'now' => $event['t']]))
+                ) {
+                    // What the other student has done or holds is not known here: only the room clock is.
                     continue;
                 }
                 if (in_array($trigger['on'], ['carried_into', 'laid_wrong'], true)) {

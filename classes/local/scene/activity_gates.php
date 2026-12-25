@@ -16,6 +16,8 @@
 
 namespace mod_vrroom\local\scene;
 
+use mod_vrroom\local\graph\graph_validator;
+
 /**
  * House rules that let a student through once they have completed a course activity ({activity: cmid} in a rule's until).
  *
@@ -56,9 +58,10 @@ final class activity_gates {
      * starts and their screens' entries (conditions, any depth).
      *
      * @param array $scenes Scene documents.
+     * @param array|null $graph The task graph, for its rules' conditions (when).
      * @return int[]
      */
-    public static function named(array $scenes): array {
+    public static function named(array $scenes, ?array $graph = null): array {
         $ids = [];
         $walk = function ($condition) use (&$walk, &$ids): void {
             if (!is_array($condition)) {
@@ -79,6 +82,9 @@ final class activity_gates {
                 $walk(is_array($entry) ? ($entry['when'] ?? null) : null);
             }
         };
+        foreach (graph_validator::rule_conditions($graph ?? []) as $condition) {
+            $walk($condition);
+        }
         foreach ($scenes as $scene) {
             foreach (is_array($scene['houserules'] ?? null) ? $scene['houserules'] : [] as $rule) {
                 foreach (['until', 'from'] as $key) {
@@ -108,10 +114,11 @@ final class activity_gates {
      *
      * @param \cm_info $cm The room.
      * @param array $scenes Its scene documents.
+     * @param array|null $graph Its task graph, for its rules' conditions.
      * @return array course module id => formatted name
      */
-    public static function names(\cm_info $cm, array $scenes): array {
-        $named = self::named($scenes);
+    public static function names(\cm_info $cm, array $scenes, ?array $graph = null): array {
+        $named = self::named($scenes, $graph);
         if (!$named) {
             return [];
         }
@@ -132,12 +139,13 @@ final class activity_gates {
      * @param \cm_info $cm The room.
      * @param array $scenes Its scene documents.
      * @param int $userid The student (their own completion only).
+     * @param array|null $graph Its task graph, for its rules' conditions.
      * @return int[] course module ids
      */
-    public static function completed(\cm_info $cm, array $scenes, int $userid): array {
+    public static function completed(\cm_info $cm, array $scenes, int $userid, ?array $graph = null): array {
         global $CFG;
         require_once($CFG->libdir . '/completionlib.php');
-        $named = self::named($scenes);
+        $named = self::named($scenes, $graph);
         if (!$named) {
             return [];
         }

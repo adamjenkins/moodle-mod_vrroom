@@ -107,6 +107,36 @@ final class restore_conditions_test extends \advanced_testcase {
     }
 
     /**
+     * A rule's condition on a course activity waits, in the restored course, on the restored page: in the activity's own
+     * tasks and in every version of them kept for its attempts.
+     */
+    public function test_a_rules_activity_condition_follows_the_course(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $cm, $pagecmid] = $this->setup_course();
+        $when = fn(int $cmid): array => ['all' => [['activity' => $cmid], ['not' => ['activity' => 999999]]]];
+        $graph = json_decode($DB->get_field('vrroom', 'graphjson', ['id' => $cm->instance], MUST_EXIST), true);
+        $graph['rules'] = [['id' => 'r-read', 'on' => ['on' => 'start'], 'when' => $when($pagecmid),
+            'actions' => [['do' => 'say', 'text' => 'You read it.']]]];
+        $this->assertSame([], \mod_vrroom\local\graph\graph_validator::validate($graph));
+        $DB->set_field('vrroom', 'graphjson', json_encode($graph), ['id' => $cm->instance]);
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $cm->instance]);
+
+        $newcourseid = $this->backup_and_restore($course);
+        [, $newpage] = self::restored($newcourseid);
+        $this->assertNotSame($pagecmid, $newpage);
+        $rooms = get_fast_modinfo($newcourseid)->get_instances_of('vrroom');
+        $vrroomid = (int)reset($rooms)->instance;
+        $stored = array_values($DB->get_fieldset_select('vrroom_graphs', 'graphjson', 'vrroomid = ?', [$vrroomid]));
+        $this->assertNotEmpty($stored);
+        $stored[] = $DB->get_field('vrroom', 'graphjson', ['id' => $vrroomid], MUST_EXIST);
+        foreach ($stored as $json) {
+            $this->assertEquals($when($newpage), json_decode($json, true)['rules'][0]['when']);
+        }
+    }
+
+    /**
      * Activity conditions nested in a house rule's from, a dialogue's starts and a screen's entries wait, in the
      * restored course, on the restored page; an id the backup does not hold stays as it was.
      */

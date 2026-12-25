@@ -21,6 +21,7 @@ use mod_vrroom\local\attempt\event_store;
 use mod_vrroom\local\attempt\hint_manager;
 use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\graph\evaluator;
+use mod_vrroom\local\graph\graph_validator;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\questions\mode;
 use mod_vrroom\local\xapi\iri;
@@ -93,13 +94,17 @@ final class config_builder {
 
         if ($preview) {
             $events = [];
+            $hintoptions = [];
             $result = (new evaluator($graph, $evaluatoroptions))->evaluate([]);
             $state = attempt_manager::build_state(0, 'preview', $graphversion, $result, 0, 0);
             $slotmap = [];
         } else {
             $events = event_store::get_events((int)$attempt->id);
             // Meters run down until now (time pressure applied), as the attempt's evaluation does.
-            $result = (new evaluator($graph, attempt_manager::evaluator_options($attempt, $graph)))->evaluate($events);
+            // A rule's condition may hang on the room clock or an activity: the hints are counted as the attempt is.
+            $attemptoptions = attempt_manager::evaluator_options($attempt, $graph);
+            $hintoptions = graph_validator::rule_conditions($graph) ? $attemptoptions : [];
+            $result = (new evaluator($graph, $attemptoptions))->evaluate($events);
             $state = attempt_manager::build_state(
                 (int)$attempt->id,
                 (string)$attempt->state,
@@ -145,7 +150,7 @@ final class config_builder {
             'startscene' => $scenes ? (string)$scenes[0]['id'] : '',
             'scenes' => $scenes,
             'graph' => hint_manager::strip_texts($graph),
-            'hints' => (object)hint_manager::launch_hints($graph, $events, $context),
+            'hints' => (object)hint_manager::launch_hints($graph, $events, $context, $hintoptions),
             'state' => $state,
             'events' => $events,
             'questions' => $questions,

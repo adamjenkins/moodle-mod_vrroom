@@ -23,12 +23,17 @@
  * The golden fixtures in mod/vrroom/tests/fixtures/graph are run against both; any change here
  * must be made there too.
  *
- * Dependency-free ES module (no imports) so that both grunt (AMD build) and node --test load it.
+ * It imports only conditions.js, which has no imports, so that both grunt (AMD build) and node --test load it.
+ *
+ * A rule's when (a condition, conditions.js) is looked at the moment its trigger comes, before its once: a rule whose
+ * when does not hold then has not run, and may run at a later trigger. All the rules of one trigger see the same moment.
  *
  * @module     vrroomruntime_builtin/graph
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
+import {holds} from 'vrroomruntime_builtin/conditions';
 
 /** Event statuses. */
 export const STATUS = Object.freeze({
@@ -602,6 +607,7 @@ const compile = (graph) => {
         rules.push({
             id: str(raw.id),
             on,
+            when: raw.when !== null && typeof raw.when === 'object' ? raw.when : null,
             once: raw.once !== false,
             actions: asList(raw.actions).filter(isObject),
         });
@@ -756,6 +762,11 @@ class Run {
         this.objectives = compiled.objectives;
         this.index = compiled.index;
         this.rules = compiled.rules;
+        // What a rule's when is held against besides this run's own state (ruleFacts()).
+        this.hasWhen = this.rules.some((rule) => rule.when !== null);
+        this.clockTimes = options && isObject(options.times) ? options.times : {};
+        this.activities = asList(options ? options.activities : null).filter(Number.isInteger);
+        this.used = new Set();
         /** @type {Set<string>} What some rule shows, hides, gives or takes after a delay (changedBy()). */
         this.delayed = new Set(this.rules.flatMap((rule) => rule.actions).filter((action) => Object.keys(waitOf(action)).length)
             .map(changedBy).filter((what) => what));
@@ -826,6 +837,9 @@ class Run {
         }
         if (this.handledApart(i, event)) {
             return;
+        }
+        if (event.verb === 'interacted' && event.type === 'object') {
+            this.used.add(event.id);
         }
         const matches = this.matching(event);
         const status = this.classifyMatches(matches);
@@ -1114,6 +1128,7 @@ class Run {
         this.countedOn = new Set();
         // The room starts again as just entered: no items, and a start rule gives its items again.
         this.items = new Set();
+        this.used = new Set();
         // The weather goes back to the activity's own, as just entered, and everybody to their places.
         this.weather = null;
         this.people = new Map();
@@ -1325,6 +1340,22 @@ class Run {
     }
 
     /**
+     * The facts a rule's when is held against at a trigger (as evaluator::rule_facts() on the server).
+     *
+     * @returns {Object}
+     */
+    ruleFacts() {
+        return {
+            used: new Set(this.used),
+            objectives: new Set(this.objectives.filter((o, pos) => this.status[pos] === OBJECTIVE.COMPLETED).map((o) => o.id)),
+            activities: this.activities,
+            items: new Set(this.items),
+            times: this.clockTimes,
+            now: this.clock,
+        };
+    }
+
+    /**
      * Process the trigger queue FIFO, at most TRIGGER_CAP triggers; the rest are dropped.
      *
      * @param {number} i index of the event being processed (-1 during initialisation)
@@ -1336,11 +1367,17 @@ class Run {
         while (this.queue.length > 0 && processed < TRIGGER_CAP && !this.stopped()) {
             const trigger = this.queue.shift();
             processed++;
+            // Every rule of one trigger sees the moment it came, not what a rule before it has done since.
+            const facts = this.hasWhen ? this.ruleFacts() : null;
             this.rules.forEach((rule, rpos) => {
                 if (!triggerMatches(trigger, rule.on) && !this.lastDone(trigger, rule.on)) {
                     return;
                 }
                 if (rule.once && this.fired[rpos]) {
+                    return;
+                }
+                if (rule.when !== null && !holds(rule.when, facts)) {
+                    // Not now: neither its once nor a delivery's interval is used up.
                     return;
                 }
                 if (trigger.on === 'carried_into') {

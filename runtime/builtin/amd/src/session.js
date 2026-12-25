@@ -681,6 +681,15 @@ class Session {
     }
 
     /**
+     * Whether the activity's graph has a rule with a when (a condition that must hold at its trigger).
+     *
+     * @returns {boolean}
+     */
+    hasRuleConditions() {
+        return Array.isArray(this.graph.rules) && this.graph.rules.some((r) => r && r.when !== null && typeof r.when === 'object');
+    }
+
+    /**
      * Whether the room runs down or along with no event: meters, or rules on the room clock's times.
      *
      * @returns {boolean}
@@ -860,8 +869,7 @@ class Session {
         });
         const objectives = new Set(((this.view && this.view.objectives) || []).filter((o) => o.status === 'completed')
             .map((o) => o.id));
-        const activities = new Set((Array.isArray(this.config.activitiesdone) ? this.config.activitiesdone : [])
-            .map(Number).filter(Number.isInteger));
+        const activities = new Set(this.activitiesDone());
         const times = this.clockTimes();
         const now = this.attemptSeconds();
         const items = new Set((this.view && Array.isArray(this.view.items)) ? this.view.items : []);
@@ -870,6 +878,15 @@ class Session {
             .map((r) => r.id));
         return {used: used, objectives: objectives, activities: activities, rules: rules, items: items, times: times,
             now: now};
+    }
+
+    /**
+     * The course activities completed when the room loaded.
+     *
+     * @returns {number[]} course module ids
+     */
+    activitiesDone() {
+        return (Array.isArray(this.config.activitiesdone) ? this.config.activitiesdone : []).map(Number).filter(Number.isInteger);
     }
 
     /**
@@ -988,12 +1005,17 @@ class Session {
     }
 
     /**
-     * The evaluator's options for classifying an event: the room clock's times too, in a graph with time_reached rules.
+     * The evaluator's options for classifying an event: the room clock's times too, in a graph with time_reached rules or
+     * with a rule that has a when, and for the latter the course activities completed.
      *
      * @returns {Object}
      */
     optionsClassify() {
-        return this.hasTimeRules() ? {...this.evaluatoroptions, times: this.clockTimes()} : this.evaluatoroptions;
+        const conditions = this.hasRuleConditions();
+        if (!conditions && !this.hasTimeRules()) {
+            return this.evaluatoroptions;
+        }
+        return {...this.evaluatoroptions, times: this.clockTimes(), ...(conditions ? {activities: this.activitiesDone()} : {})};
     }
 
     /**
