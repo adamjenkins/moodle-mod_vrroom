@@ -257,6 +257,22 @@ test('a figure without a lighter mesh is drawn as ever, however far', async() =>
     assert.equal(lods, 0);
 });
 
+test('the pictures on a figure stay sharp at a flat angle, on its lighter mesh too', async() => {
+    const gltf = lighter();
+    const [colours, relief] = [new THREE.Texture(), new THREE.Texture()];
+    gltf.scene.traverse((o) => {
+        if (o.isSkinnedMesh) {
+            Object.assign(o.material, {map: colours, normalMap: relief});
+        }
+    });
+    const versions = [colours.version, relief.version];
+    const figure = make(BARKER, {loader: {loadAsync: () => Promise.resolve(gltf)}});
+    await figure.ready;
+    assert.deepEqual([colours.anisotropy, relief.anisotropy], [4, 4]);
+    assert.deepEqual([colours.version, relief.version], versions, 'set before they go to the graphics card, not sent again');
+    figure.dispose();
+});
+
 test('a model that does not come, or is no figure, leaves an ordinary avatar, told what the figure was told', async() => {
     for (const url of ['/gone.glb', '/chair.glb']) {
         let avatar = null;

@@ -91,6 +91,9 @@ const files = new Map();
 /** How many models nobody looks like any more are kept, for a way back. */
 const SPARE = 8;
 
+/** How finely the pictures on a figure are read at a flat angle (anisotropy), as on the room's screens. */
+const SHARP = 4;
+
 /** Forget the models read (tests). */
 export const clearFigures = () => files.clear();
 
@@ -125,6 +128,14 @@ const isFigure = (gltf) => {
 };
 
 /**
+ * The pictures on a model.
+ *
+ * @param {Object} material One of its materials.
+ * @returns {Object[]} THREE.Texture
+ */
+const picturesOf = (material) => Object.values(material).filter((value) => value && value.isTexture);
+
+/**
  * Read a figure's model, once, for one person more; leave() when that person goes.
  *
  * @param {Object} THREE three.js namespace.
@@ -139,6 +150,9 @@ const read = (THREE, url, loader) => {
             if (!isFigure(gltf)) {
                 throw new Error('Not a figure: ' + url);
             }
+            gltf.scene.traverse((o) => [o.material].flat().filter(Boolean).flatMap(picturesOf).forEach((picture) => {
+                picture.anisotropy = SHARP;
+            }));
             return gltf;
         }).catch((error) => {
             // The next room tries again.
@@ -164,7 +178,7 @@ const free = (gltf) => gltf.scene.traverse((o) => {
         o.geometry.dispose();
     }
     [o.material].flat().filter(Boolean).forEach((material) => {
-        Object.values(material).filter((value) => value && value.isTexture).forEach((texture) => texture.dispose());
+        picturesOf(material).forEach((picture) => picture.dispose());
         material.dispose();
     });
 });

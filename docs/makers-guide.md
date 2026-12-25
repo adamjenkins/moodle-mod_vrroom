@@ -425,6 +425,9 @@ The model:
 
 - **One skinned mesh**, one material, no more than about 7,000 triangles. Colours on the corners (`COLOR_0`) need no
   picture. A room with ten of them still runs on a phone.
+- **Pictures**, if you like: 512 × 512 is enough for a person, one for the colours and at most one for the relief. The colours on
+  the corners tint the picture, so leave them white where the picture shows, and let every painted patch run on for about 8 pixels
+  past its edge. The room keeps the pictures of the last eight figures it has shown.
 - **A lighter mesh for afar**, if you like: a second node named `far` beside the first, with the same skin and the same material,
   whose primitive names the same accessors (positions, normals, colours, joints, weights) and has only `indices` of its own, about
   3,000 triangles. VR room draws it instead of the full one from about 7 times the figure's height away, and the full one again
