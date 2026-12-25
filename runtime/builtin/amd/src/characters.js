@@ -93,7 +93,7 @@ import {brainTalks, createFreeTalk, cleanLine, goalText, hintText, loadGoalWords
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
 import {createAside} from 'vrroomruntime_builtin/aside';
-import {createTalkLog, logHeight} from 'vrroomruntime_builtin/talklog';
+import {createTalkLog, isSmall, logHeight} from 'vrroomruntime_builtin/talklog';
 import {createTalkMic} from 'vrroomruntime_builtin/talkmic';
 import {createSpeaking} from 'vrroomruntime_builtin/speaking';
 import {HOME, WITH, createCompanion, guestsOf, isHere, isWith, stepsOf} from 'vrroomruntime_builtin/companion';
@@ -1312,6 +1312,26 @@ export const createCharacters = (THREE, env) => {
     // A free conversation as a chat: the line is part of it then.
     const chat = createTalkLog(text);
     bubble.append(close, waitsign, heading, note, chat.element, text, replies, replynews, free);
+    // On a small stage the text box is one line high, and grows with what stands in it.
+    let small = false;
+    const growBox = () => {
+        saybox.style.height = '';
+        if (small) {
+            saybox.style.height = (saybox.scrollHeight + saybox.offsetHeight - saybox.clientHeight) + 'px';
+        }
+    };
+    const write = (said) => {
+        saybox.value = said;
+        growBox();
+    };
+    const setSmall = (on) => {
+        if (small !== on) {
+            small = on;
+            bubble.classList.toggle('vrroom-npc-small', on);
+            saybox.rows = on ? 1 : 2;
+            growBox();
+        }
+    };
     const words = {thinking: '', listening: '', moment: '', speak: '', stop: ''};
     const glitchwords = glitchWords();
     const goalwords = {};
@@ -4471,7 +4491,7 @@ export const createCharacters = (THREE, env) => {
         }
         convo.free.repair(said).then((repair) => {
             if (open === convo && said && !repair && !spoken && !saybox.value) {
-                saybox.value = said;
+                write(said);
                 entry.remove();
             }
             return undefined;
@@ -4532,7 +4552,7 @@ export const createCharacters = (THREE, env) => {
         if (!held && (convo.held || !convo.free || !convo.free.say(said))) {
             return false;
         }
-        saybox.value = '';
+        write('');
         if (spoken && env.announce) {
             env.announce(chat.words.you + ': ' + said);
         }
@@ -4554,7 +4574,7 @@ export const createCharacters = (THREE, env) => {
         listen: (quietly) => convo.free.listen(quietly),
         stop: () => (convo.free ? convo.free.stopListening() : null),
         heard: (said) => {
-            saybox.value = cleanLine([saybox.value.trim(), said].filter((part) => part).join(' '));
+            write(cleanLine([saybox.value.trim(), said].filter((part) => part).join(' ')));
         },
         send: () => sendLine(convo, true),
         auto: () => autobox.checked,
@@ -4587,7 +4607,7 @@ export const createCharacters = (THREE, env) => {
         heading.textContent = person.name;
         text.textContent = '';
         showProgress(convo, null);
-        saybox.value = '';
+        write('');
         convo.mic = micOf(convo);
         replies.replaceChildren();
         replies.classList.add('d-none');
@@ -4678,6 +4698,7 @@ export const createCharacters = (THREE, env) => {
         }
     });
     saybox.addEventListener('input', () => {
+        growBox();
         if (open && open.free) {
             open.mic.stop();
             open.free.stir();
@@ -5726,6 +5747,9 @@ export const createCharacters = (THREE, env) => {
         const stage = (element.offsetParent || env.stage).getBoundingClientRect();
         const x = rect.left - stage.left + (head.x + 1) / 2 * rect.width;
         const y = rect.top - stage.top + (1 - head.y) / 2 * rect.height;
+        if (element === bubble) {
+            setSmall(!!open.free && isSmall(stage));
+        }
         // The toolbar, the task chip and the role card stay readable: the bubble steps out of their way.
         const holder = element.offsetParent || env.stage;
         const boxesOf = (elements) => elements.map((one) => {
@@ -5770,7 +5794,7 @@ export const createCharacters = (THREE, env) => {
         if (element === bubble && open.free) {
             // The talk scrolls, so that what the student needs under it stays in sight.
             const rest = (bubble.scrollHeight || 0) - chat.element.offsetHeight;
-            chat.fit(logHeight(room.height, rest, parseFloat(bubble.style.maxHeight) || null));
+            chat.fit(logHeight(room.height, rest, parseFloat(bubble.style.maxHeight) || null, small));
         }
         const size = env.work ? env.work.size(element) : {width: element.offsetWidth, height: element.offsetHeight};
         const place = () => placeBubble({x: x, y: y, behind: head.z > 1}, size, room,

@@ -9,7 +9,8 @@ All notable changes to this plugin are documented here. The format follows
 
 - The speech bubble of a talk with an AI character shows the talk as a chat: every line of the student's and the character's, with who
   said it, about three turns in sight and the rest to scroll to. The newest line stays in sight unless the student has scrolled up.
-  The region is `role="log"` and the keyboard scrolls it. A scripted talk's bubble is as it was.
+  On a small stage (narrower than 576 px or lower than 480 px) the bubble is kept to about half the height: the last lines are in sight,
+  and the text box is one line high and grows with what stands in it. The region is `role="log"` and the keyboard scrolls it. A scripted talk's bubble is as it was.
 - "Auto send speech", a checkbox beside Speak, on by default and kept for each user (new preference `mod_vrroom_autosend`, in the
   launch config as `look.autosend`). What was heard is sent a second after it stands in the text box, unless the student types or
   clicks there; when the character has answered and no voice sounds, the microphone opens again. It ends when nothing is heard, on

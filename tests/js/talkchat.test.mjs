@@ -364,3 +364,36 @@ test('the newest line stands in sight, but a student who has scrolled up is left
     assert.equal(logHeight(500, 200, 330), 130);
     assert.equal(logHeight(300, 250), LOG_LEAST);
 });
+
+test('on a phone the bubble is kept low: a short chat, and a box of one line that grows with its words', async(t) => {
+    const size = async(width, height) => {
+        const room = await talking(t);
+        const was = El.prototype.getBoundingClientRect;
+        El.prototype.getBoundingClientRect = () => ({left: 0, top: 0, width: width, height: height, right: width, bottom: height});
+        t.after(() => (El.prototype.getBoundingClientRect = was));
+        room.c.update(0.05, 1000);
+        Object.assign(room.box, {scrollHeight: 60, clientHeight: 36, offsetHeight: 38});
+        await room.press();
+        await room.hear('A long line of words');
+        const seen = [room.bubble.classList.contains('vrroom-npc-small'), room.box.rows, room.box.style.height || '',
+            parseFloat(room.part('log').style.maxHeight)];
+        room.box.scrollHeight = 36;
+        await room.pass(1000);
+        seen.push(room.box.style.height || '');
+        El.prototype.getBoundingClientRect = was;
+        t.mock.timers.reset();
+        return seen;
+    };
+    assert.deepEqual(await size(390, 844), [true, 1, '62px', 140, '38px']);
+    assert.deepEqual(await size(844, 390), [true, 1, '62px', 140, '38px']);
+    assert.deepEqual(await size(1280, 720), [false, 2, '', 340, ''], 'a desktop\'s is as it was');
+});
+
+test('a scripted talk\'s bubble on a phone is as it was', async(t) => {
+    const room = await talking(t, {dialogue: {start: 'a', lines: {a: {text: 'Yes?', replies: [{text: 'Bye', end: 'Bye'}]}}}});
+    const was = El.prototype.getBoundingClientRect;
+    El.prototype.getBoundingClientRect = () => ({left: 0, top: 0, width: 390, height: 844, right: 390, bottom: 844});
+    t.after(() => (El.prototype.getBoundingClientRect = was));
+    room.c.update(0.05, 1000);
+    assert.equal(room.bubble.classList.contains('vrroom-npc-small'), false);
+});

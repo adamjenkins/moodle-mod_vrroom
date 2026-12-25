@@ -29,8 +29,22 @@ export const LOG_MOST = 340;
 export const LOG_LEAST = 72;
 /** @var {number} How much of the room's height the whole bubble takes at most. */
 const BUBBLE_SHARE = 0.8;
+/** @var {Object} The same on a small stage (a phone), where the bubble would hide the face: the last two lines are in sight. */
+const SMALL = Object.freeze({most: 140, least: 92, share: 0.5});
+/** @var {number} A stage narrower than this (px) is small, */
+const NARROW = 576;
+/** @var {number} and one lower than this. */
+const LOW = 480;
 /** @var {number} This near to the end (px) the student follows the talk. */
 const AT_END = 24;
+
+/**
+ * Whether a stage is small: a phone's, upright or on its side.
+ *
+ * @param {Object} stage {width, height} px
+ * @returns {boolean}
+ */
+export const isSmall = (stage) => stage.width < NARROW || stage.height < LOW;
 
 /**
  * How tall the talk may be, so that the bubble around it stays in bounds and the talk scrolls, not the bubble.
@@ -38,11 +52,13 @@ const AT_END = 24;
  * @param {number} room The height (px) of the room the bubble stands in.
  * @param {number} rest The height (px) of everything else in the bubble.
  * @param {number|null} [most] The height (px) the bubble is held to, or null.
+ * @param {boolean} [small] Whether the stage is small (isSmall()).
  * @returns {number} px
  */
-export const logHeight = (room, rest, most = null) => {
-    const bubble = Math.min(room * BUBBLE_SHARE, most === null ? Infinity : most);
-    return Math.max(LOG_LEAST, Math.min(LOG_MOST, Math.floor(bubble - rest)));
+export const logHeight = (room, rest, most = null, small = false) => {
+    const bounds = small ? SMALL : {most: LOG_MOST, least: LOG_LEAST, share: BUBBLE_SHARE};
+    const bubble = Math.min(room * bounds.share, most === null ? Infinity : most);
+    return Math.max(bounds.least, Math.min(bounds.most, Math.floor(bubble - rest)));
 };
 
 /**
