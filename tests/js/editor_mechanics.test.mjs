@@ -109,6 +109,46 @@ test('a meter\'s fields keep it valid: start and thresholds stay within its rang
     assert.deepEqual(validate({schema: 'vrroom-graph/1', meters: [meter], objectives: [], rules: []}), []);
 });
 
+test('a removed task goes out of the rules\' conditions, and what else they ask stays', async() => {
+    const {removeObjectiveRefs} = await import('mod_vrroom/editor_logic-lazy');
+    const say = [{do: 'say', text: 'Hello'}];
+    const rule = (id, when) => ({id: id, on: {on: 'start'}, when: when, actions: say});
+    const graph = {schema: 'vrroom-graph/1', objectives: [{id: 'b', type: 'interact', title: 'B', target: 'x'}], rules: [
+        rule('r1', {not: {objective: 'a'}}),
+        rule('r2', {all: [{objective: 'a'}, {has: 'key'}]}),
+        rule('r3', {any: [{objective: 'b'}, {all: [{not: {objective: 'a'}}]}]}),
+        rule('r4', {time: 'noon', is: 'after'}),
+        {id: 'r5', on: {on: 'start'}, actions: say},
+    ]};
+    removeObjectiveRefs(graph, 'a');
+    assert.deepEqual(graph.rules.map((r) => r.when), [undefined, {all: [{has: 'key'}]}, {any: [{objective: 'b'}]},
+        {time: 'noon', is: 'after'}, undefined]);
+    assert.equal('when' in graph.rules[0], false);
+    assert.equal('when' in graph.rules[4], false);
+});
+
+test('an item a rule\'s condition asks for is in use, and is renamed there too', async() => {
+    const {usesOf, renameItem} = await import('mod_vrroom/editor_items-lazy');
+    const scene = {id: 's', items: [{id: 'key', name: 'Key'}]};
+    const doc = {scenes: [scene], graph: {rules: [{id: 'r', on: {on: 'start'}, when: {not: {has: 'key'}}, actions: []}]}};
+    assert.deepEqual(usesOf(doc, scene, 'key'), [{kind: 'rule', label: '1'}]);
+    assert.equal(renameItem(doc, scene, 'key', 'pass'), true);
+    assert.deepEqual(doc.graph.rules[0].when, {not: {has: 'pass'}});
+});
+
+test('a rule\'s condition can name what stands in any room', async() => {
+    const {ruleStory, RULE_ATOMS} = await import('mod_vrroom/editor_logic-lazy');
+    const {atoms} = await import('mod_vrroom/editor_conditions-lazy');
+    const story = ruleStory({graph: {objectives: [{id: 'o', title: 'Ring'}]}, scenes: [
+        {id: 'one', interactables: [{id: 'bell', title: 'Bell'}], items: [{id: 'key', name: 'Key'}], clock: {times: {noon: 5}}},
+        {id: 'two', interactables: [{id: 'gate', title: 'Gate'}], characters: [{id: 'bo', name: 'Bo',
+            dialogue: {start: 'a', lines: {a: {text: 'Hi', replies: [{text: 'Bye', end: 'Done'}]}}}}]},
+    ]}, [{cmid: 7, name: 'Quiz'}]);
+    const offered = Object.fromEntries(atoms(RULE_ATOMS).map((a) => [a.key, a.options(story).map((o) => o.value)]));
+    assert.deepEqual(offered, {ending: ['bo-Done'], objective: ['o'], time: ['noon'], activity: [7], object: ['bell', 'gate'],
+        has: ['key']});
+});
+
 test('a preset\'s zone starts as the one the room already carries the thing into', () => {
     const graph = {rules: [{id: 'r', on: {on: 'carried_into', object: 'logs#2', zone: 'pit'}, actions: []}],
         objectives: [{id: 'o', type: 'collect', targets: ['stone'], into: 'shelf'}]};

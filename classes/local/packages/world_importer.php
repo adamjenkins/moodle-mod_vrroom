@@ -1234,6 +1234,14 @@ final class world_importer {
             'objective' => fn($id) => is_string($id) ? ($this->objectiveids[$id] ?? $id) : $id,
             'rule' => fn($id) => is_string($id) ? ($this->ruleids[$id] ?? $id) : $id,
             'meter' => fn($id) => is_string($id) ? ($this->meterids[$id] ?? $id) : $id,
+            // In a rule's condition: a conversation's ending, and an activity of the other course (told once imported).
+            'ending' => $thing,
+            'activity' => function ($id) {
+                if (is_int($id)) {
+                    $this->activities[$id] = $id;
+                }
+                return $id;
+            },
         ]);
         $world['hidden'] = array_replace(is_array($world['hidden'] ?? null) ? $world['hidden'] : [], $hiddentasks);
         foreach ($shownrules as [$k, $a, $new]) {

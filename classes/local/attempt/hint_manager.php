@@ -73,11 +73,12 @@ final class hint_manager {
      * @param array $graph the full graph (with hint texts) of the attempt's version
      * @param array[] $events the attempt's §4.4.1 events (event_store::get_events()); [] for a preview
      * @param \context_module $context module context (for filters)
+     * @param array $options the evaluator's options for the attempt (attempt_manager::evaluator_options()); [] for a preview
      * @return array objectiveid => ['total' => int, 'used' => [['id' => string, 'text' => string]]],
      *     objectives with hints only, in graph order
      */
-    public static function launch_hints(array $graph, array $events, \context_module $context): array {
-        $result = (new evaluator($graph))->evaluate($events);
+    public static function launch_hints(array $graph, array $events, \context_module $context, array $options = []): array {
+        $result = (new evaluator($graph, $options))->evaluate($events);
         $hints = [];
         foreach (self::objectives_with_hints($graph) as $id => $list) {
             $used = (int)($result->objectives[$id]['hintsused'] ?? 0);

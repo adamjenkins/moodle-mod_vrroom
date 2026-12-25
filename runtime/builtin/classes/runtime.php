@@ -210,17 +210,19 @@ class runtime extends base {
             $context
         );
         $config['selflook'] = $self['self'] ?? ['appearance' => '', 'picture' => '', 'assets' => ''];
-        // The course activities this student has completed that the room's house rules wait on (this course only).
+        // The course activities this student has completed that the room's conditions wait on (this course only).
         $config['activitiesdone'] = \mod_vrroom\local\scene\activity_gates::completed(
             $cm,
             \mod_vrroom\local\scene\activity_gates::scenes((int)$vrroom->id),
-            (int)$user->id
+            (int)$user->id,
+            is_array($config['graph'] ?? null) ? $config['graph'] : null
         );
         if ($attempt === null) {
             // A preview's panel names the activities its house rules wait on (keyed by id: a JSON object).
             $config['activitynames'] = (object)\mod_vrroom\local\scene\activity_gates::names(
                 $cm,
-                \mod_vrroom\local\scene\activity_gates::scenes((int)$vrroom->id)
+                \mod_vrroom\local\scene\activity_gates::scenes((int)$vrroom->id),
+                is_array($config['graph'] ?? null) ? $config['graph'] : null
             );
         }
         // The name on the own avatar's plate in that view, as others see it.

@@ -55,7 +55,7 @@ final class checker {
     private const AI_EFFORT = 'effort';
 
     /** @var string The checker's version: a change of what it reports changes this (cached results are keyed by it). */
-    const VERSION = '2026122404';
+    const VERSION = '2026122501';
 
     /** @var int Most story states walked before the checker stops and says so. */
     const MAX_STATES = 20000;
@@ -168,6 +168,7 @@ final class checker {
         $checker->check_tours();
         $checker->check_hidden_tasks();
         $checker->check_silent();
+        $checker->check_rule_keys($graph);
         $checker->check_moves();
         $checker->walk();
         $order = ['error' => 0, 'warning' => 1, 'notice' => 2];
@@ -409,6 +410,8 @@ final class checker {
                     || (in_array($do, ['give', 'take'], true) && isset($items[(string)($action['item'] ?? '')]));
             }
             $fact = $this->trigger_fact($rule['on'] ?? null);
+            // What a rule waits for besides its trigger: the order matters when the rule closes something.
+            $this->atoms($rule['when'] ?? [], $closing);
             if ($fact !== null && $closing) {
                 $this->risky[$fact] = true;
                 // Any of the tasks a rule waits for may be the last.
@@ -927,6 +930,7 @@ final class checker {
             if ($fact !== null && str_starts_with($fact, 'u:')) {
                 $this->usedendings[substr($fact, 2)] = true;
             }
+            $this->atoms($rule['when'] ?? [], false);
         }
         foreach ($this->houserules as $rule) {
             $this->atoms($rule['until'] ?? [], false);
@@ -1116,6 +1120,7 @@ final class checker {
                     }
                 }
             }
+            $state = $this->fire_later($state, $made);
             if (!$made) {
                 break;
             }
@@ -1166,7 +1171,9 @@ final class checker {
      * @return array
      */
     private function fire(array $state, array $trigger): array {
-        foreach ($this->rules as $rule) {
+        // Every rule of one trigger sees the moment it came (evaluator::process_queue()).
+        $facts = null;
+        foreach ($this->rules as $index => $rule) {
             $on = is_array($rule['on'] ?? null) ? $rule['on'] : [];
             if (($on['on'] ?? '') !== $trigger['on']) {
                 continue;
@@ -1190,36 +1197,77 @@ final class checker {
             ) {
                 continue;
             }
-            foreach (self::listof($rule['actions'] ?? []) as $action) {
-                if (!is_array($action)) {
+            if (is_array($rule['when'] ?? null)) {
+                $facts = $facts ?? $this->facts($state);
+                if (!self::may_be($rule['when'], $facts)[0]) {
+                    // Somebody can be talked to and a thing used again, once the condition holds; a task is done once.
+                    if ($trigger['on'] === 'event') {
+                        $state['later'][$index] = true;
+                    }
                     continue;
                 }
-                $do = $action['do'] ?? '';
-                // Show and hide name their thing in "target", remove_object in "object" (evaluator::run_action()).
-                $target = is_string($action['target'] ?? null) ? $action['target'] : null;
-                $object = is_string($action['object'] ?? null) ? $action['object'] : null;
-                $item = is_string($action['item'] ?? null) ? $action['item'] : null;
-                if ($do === 'hide' && $target !== null) {
-                    if (!isset($this->maybeshown[$target])) {
-                        $state['hidden'][$target] = true;
-                    }
-                } else if ($do === 'show' && $target !== null) {
-                    unset($state['hidden'][$target]);
-                } else if ($do === 'teleport' && $target !== null && is_string($action['character'] ?? null)) {
-                    $state['people'][$action['character']] = $target;
-                } else if ($do === 'give' && $item !== null) {
-                    $state['items'][$item] = true;
-                } else if ($do === 'take' && $item !== null) {
-                    unset($state['items'][$item]);
-                } else if ($do === 'remove_object' && $object !== null && $object !== 'carried') {
-                    $state['hidden'][$object] = true;
-                } else if ($do === 'unlock' && is_string($action['objective'] ?? null)) {
-                    $state['facts']['k:' . $action['objective']] = true;
-                } else if ($do === 'fail_attempt') {
-                    $state['end'] = $state['end'] ?? 'failed';
-                } else if ($do === 'end_attempt' || ($do === 'finish' && $this->finishends)) {
-                    $state['end'] = $state['end'] ?? 'ended';
+                unset($state['later'][$index]);
+            }
+            $state = $this->run_rule($state, $rule);
+        }
+        return $state;
+    }
+
+    /**
+     * Fire the rules whose thing was used when their condition did not hold yet, and does now: it can be used again.
+     *
+     * @param array $state
+     * @param bool $made set to true when one ran
+     * @return array
+     */
+    private function fire_later(array $state, bool &$made): array {
+        foreach (array_keys($state['later'] ?? []) as $index) {
+            if ($state['end'] === null && self::may_be($this->rules[$index]['when'], $this->facts($state))[0]) {
+                unset($state['later'][$index]);
+                $state = $this->run_rule($state, $this->rules[$index]);
+                $made = true;
+            }
+        }
+        return $state;
+    }
+
+    /**
+     * What a rule's actions change in a state.
+     *
+     * @param array $state
+     * @param array $rule
+     * @return array
+     */
+    private function run_rule(array $state, array $rule): array {
+        foreach (self::listof($rule['actions'] ?? []) as $action) {
+            if (!is_array($action)) {
+                continue;
+            }
+            $do = $action['do'] ?? '';
+            // Show and hide name their thing in "target", remove_object in "object" (evaluator::run_action()).
+            $target = is_string($action['target'] ?? null) ? $action['target'] : null;
+            $object = is_string($action['object'] ?? null) ? $action['object'] : null;
+            $item = is_string($action['item'] ?? null) ? $action['item'] : null;
+            if ($do === 'hide' && $target !== null) {
+                if (!isset($this->maybeshown[$target])) {
+                    $state['hidden'][$target] = true;
                 }
+            } else if ($do === 'show' && $target !== null) {
+                unset($state['hidden'][$target]);
+            } else if ($do === 'teleport' && $target !== null && is_string($action['character'] ?? null)) {
+                $state['people'][$action['character']] = $target;
+            } else if ($do === 'give' && $item !== null) {
+                $state['items'][$item] = true;
+            } else if ($do === 'take' && $item !== null) {
+                unset($state['items'][$item]);
+            } else if ($do === 'remove_object' && $object !== null && $object !== 'carried') {
+                $state['hidden'][$object] = true;
+            } else if ($do === 'unlock' && is_string($action['objective'] ?? null)) {
+                $state['facts']['k:' . $action['objective']] = true;
+            } else if ($do === 'fail_attempt') {
+                $state['end'] = $state['end'] ?? 'failed';
+            } else if ($do === 'end_attempt' || ($do === 'finish' && $this->finishends)) {
+                $state['end'] = $state['end'] ?? 'ended';
             }
         }
         return $state;
@@ -1755,6 +1803,35 @@ final class checker {
     private function check_hidden_tasks(): void {
         foreach (array_intersect($this->required, $this->hidden) as $id) {
             $this->problem('task_hidden', 'warning', ['task' => $this->task_name($id)], [['objective', $id]]);
+        }
+    }
+
+    /**
+     * What a rule holds that no rule knows (a slip of the pen would do nothing, silently), a condition that cannot be used as
+     * written, and one that asks what only the student themselves did while the rule changes a meter of the whole room. Only
+     * told, never refused: a room stored before may hold any of them.
+     *
+     * @param array $graph
+     */
+    private function check_rule_keys(array $graph): void {
+        $meters = graph_validator::room_meters($graph);
+        foreach ($this->rules as $rule) {
+            $id = is_string($rule['id'] ?? null) ? $rule['id'] : '';
+            foreach (array_diff(array_map('strval', array_keys($rule)), graph_validator::RULE_KEYS) as $key) {
+                $this->problem('rule_key', 'warning', ['rule' => $id, 'key' => self::text($key)], [['rule', $id]]);
+            }
+            if (!array_key_exists('when', $rule)) {
+                continue;
+            }
+            $errors = [];
+            if (!conditions::check($rule['when'], 'when', $errors, ['times' => array_fill_keys(array_keys($this->times), true)])) {
+                $this->problem('rule_when', 'warning', ['rule' => $id, 'why' => implode(' ', $errors)], [['rule', $id]]);
+                continue;
+            }
+            $changed = array_column(array_filter(self::listof($rule['actions'] ?? []), 'is_array'), 'meter');
+            if (array_intersect($changed, $meters) && !evaluator::only_times($rule['when'])) {
+                $this->problem('rule_when_room', 'warning', ['rule' => $id], [['rule', $id]]);
+            }
         }
     }
 

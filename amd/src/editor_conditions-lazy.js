@@ -288,6 +288,8 @@ export const picker = (container, options) => {
     };
     const draw = () => {
         container.replaceChildren();
+        // The same row has the same id each time, so that whoever draws all of it anew can find the focus again.
+        counter = 0;
         if (!picked) {
             const p = make('p', 'mb-1', options.describe ? options.describe(raw) : JSON.stringify(raw));
             const replace = make('button', 'btn btn-sm btn-outline-secondary', w('storypickreplace'));

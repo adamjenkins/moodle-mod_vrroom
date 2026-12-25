@@ -37,6 +37,7 @@ import Templates from 'core/templates';
 import {getStrings} from 'core/str';
 import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/editor_mechanics-lazy';
 import {itemOptions} from 'mod_vrroom/editor_items-lazy';
+import {loadWords, picker} from 'mod_vrroom/editor_conditions-lazy';
 import {WALK_STRINGS, afterField, isSpecialPlace, personPlaces, personSpecials, saidToField, settleWalk,
     walkFields} from 'mod_vrroom/editor_walks-lazy';
 import {validate, PROBLEM_KEYS, MAX_CLIP_SPEED, MAX_DELAY, MAX_MIN_INTERVAL, MAX_SCALE, MAX_STILL,
@@ -311,9 +312,55 @@ export const removeSlot = (draft, slot) => {
     forgetQuestion(draft.scenes, slot);
 };
 
+/** @var {string[]} What a rule's "when" may ask: what a conversation may (conditions.js); the rest nobody knows there. */
+export const RULE_ATOMS = Object.freeze(['objective', 'object', 'ending', 'has', 'time', 'activity']);
+
+/**
+ * A condition without what asks for a task that is being removed: what is left of an "all" or "any" still counts.
+ *
+ * @param {*} condition A condition.
+ * @param {string} id The task's id.
+ * @returns {*} The condition, or null when nothing is left of it.
+ */
+export const withoutTask = (condition, id) => {
+    if (!isObject(condition)) {
+        return condition;
+    }
+    if (condition.objective === id && Object.keys(condition).length === 1) {
+        return null;
+    }
+    if (isObject(condition.not)) {
+        const inner = withoutTask(condition.not, id);
+        return inner === null ? null : {...condition, not: inner};
+    }
+    const key = ['all', 'any'].find((k) => Array.isArray(condition[k]));
+    if (!key) {
+        return condition;
+    }
+    const left = condition[key].map((c) => withoutTask(c, id)).filter((c) => c !== null);
+    return left.length || !condition[key].length ? {...condition, [key]: left} : null;
+};
+
+/**
+ * What a rule's condition can name, from all the rooms: the rules are the activity's, not one room's.
+ *
+ * @param {Object} doc The editor document.
+ * @param {Object[]} activities The course's activities [{cmid, name}].
+ * @returns {Object} the condition picker's story
+ */
+export const ruleStory = (doc, activities) => {
+    const scenes = list(doc.scenes).filter(isObject);
+    return {doc: doc, activities: list(activities), spots: [], scene: {
+        characters: scenes.flatMap((s) => list(s.characters)),
+        interactables: scenes.flatMap((s) => list(s.interactables)),
+        items: scenes.flatMap((s) => list(s.items)),
+        clock: {times: Object.assign({}, ...scenes.map((s) => (isObject(s.clock) && s.clock.times) || {}))},
+    }};
+};
+
 /**
  * Remove every reference to an objective: unlock.after entries, sequence steps, unlock, show and hide actions, its
- * place among what is hidden at the start, and rules triggered by it.
+ * place among what is hidden at the start, rules' conditions on it, and rules triggered by it.
  *
  * @param {Object} graph The draft graph.
  * @param {string} id Objective id.
@@ -355,6 +402,12 @@ export const removeObjectiveRefs = (graph, id, things = new Set()) => {
             }
         } else if ((on.on === 'objective_completed' || on.on === 'objective_unlocked') && on.objective === id) {
             return false;
+        }
+        const when = withoutTask(rule.when, id);
+        if (when === null) {
+            delete rule.when;
+        } else if (when !== undefined) {
+            rule.when = when;
         }
         const actions = list(rule.actions);
         const kept = actions.filter((a) => !(isObject(a) && ((a.do === 'unlock' && a.objective === id)
@@ -401,16 +454,17 @@ const dependentsOf = (objectives, id) => {
  * @param {HTMLElement} container The data-region="vrroom-editor-logic" element.
  * @param {Object} model The editor model (mod_vrroom/editor_model).
  * @param {Object} str Strings by key.
- * @param {Object} options {questions, maxhints, uid, pending, exhibits, presets}
+ * @param {Object} options {questions, maxhints, uid, pending, exhibits, activities, presets}
  * @param {Object[]} options.questions [{id, label, available}]
  * @param {number} options.maxhints Most hints per objective.
  * @param {string} options.uid Prefix for element ids.
  * @param {Object} options.pending The init Pending, resolved once the panel is drawn.
  * @param {Function} options.exhibits () → the exhibits the activity may place (their parts and moments are targets).
+ * @param {Function} options.activities () → the course's activities [{cmid, name}] a rule's condition can name.
  * @param {Function} options.presets () → the room presets by "pack/room" (their weathers).
  * @returns {Promise<Object>} {refresh(), destroy()}
  */
-const build = (container, model, str, {questions, maxhints, uid, pending, exhibits, presets}) => {
+const build = (container, model, str, {questions, maxhints, uid, pending, exhibits, activities, presets}) => {
     let destroyed = false;
     let sequence = 0;
 
@@ -1113,19 +1167,45 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         };
     };
 
+    // Under each rule's trigger: what must hold for it to run.
+    const drawWhens = (words) => {
+        const doc = model.getDocument();
+        const story = ruleStory(doc, activities());
+        const rules = list(doc.graph && doc.graph.rules).filter(isObject);
+        container.querySelectorAll('[data-rule-index]').forEach((card) => {
+            const index = Number(card.dataset.ruleIndex);
+            const box = card.querySelector('[data-region="vrroom-logic-when"]');
+            if (!box || !rules[index]) {
+                return;
+            }
+            picker(box, {story: story, allowed: RULE_ATOMS, value: rules[index].when, words: words,
+                idprefix: `vrroom-logic-${uid}-r${index}-when`, onChange: (when) => {
+                    edit('editorchange_edit', fill(str.logicrule, index + 1), (draft, graph) => {
+                        const rule = graph.rules.filter(isObject)[index];
+                        if (rule && when) {
+                            rule.when = when;
+                        } else if (rule) {
+                            delete rule.when;
+                        }
+                    });
+                }});
+        });
+    };
+
     const render = () => {
         sequence++;
         const mine = sequence;
         const renderpending = new Pending('mod_vrroom/editor_logic:render');
         const active = document.activeElement;
         const focusid = active && container.contains(active) ? active.id : '';
-        return Templates.renderForPromise('mod_vrroom/editor_logic', buildContext(model.getDocument()))
-            .then(({html, js}) => {
+        return Promise.all([Templates.renderForPromise('mod_vrroom/editor_logic', buildContext(model.getDocument())), loadWords()])
+            .then(([{html, js}, words]) => {
                 if (destroyed || mine !== sequence) {
                     return undefined;
                 }
                 Templates.replaceNodeContents(container, html, js);
                 drawHelp(container);
+                drawWhens(words);
                 if (focusid) {
                     const target = document.getElementById(focusid);
                     if (target && container.contains(target)) {
@@ -1945,7 +2025,7 @@ const setup = (container, model, context) => {
             str[key] = values[i];
         });
         return build(container, model, str, {questions: questions, maxhints: maxhints, uid: uid, pending: pending,
-            exhibits: () => info.exhibits, presets: () => (context && context.presets) || {}});
+            exhibits: () => info.exhibits, activities: () => info.activities, presets: () => (context && context.presets) || {}});
     }).catch((error) => {
         pending.resolve();
         Notification.exception(error);

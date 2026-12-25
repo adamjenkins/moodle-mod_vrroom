@@ -175,6 +175,10 @@ final class id_paths_test extends \basic_testcase {
         $this->assertSame(['box#2', 'gate', 'box', 'gate'], $found['piece']);
         $this->assertSame(['hall-scene', 'hall-scene'], $found['scene']);
         $this->assertSame(['r-zone'], $found['rule']);
+        // What a rule's condition names, at any depth.
+        $this->assertContains('o-when', $found['objective']);
+        $this->assertSame([45], $found['activity']);
+        $this->assertSame(['guard-Yes'], $found['ending']);
         // The other tasks a rule waits for.
         $this->assertContains('o-and', $found['objective']);
         // Whom a line is said to is a person; a weather's "to" is no id.
@@ -235,7 +239,8 @@ final class id_paths_test extends \basic_testcase {
         [, $graph] = self::documents()['every-id-graph'];
         $found = id_paths::collect($graph, id_paths::GRAPH);
         $this->assertNotContains('boarding_pass', $found['object'] ?? [], 'a showed item taken for an object');
-        $this->assertSame(['boarding_pass', 'boarding_pass', 'boarding_pass'], $found['item'] ?? null);
+        // Shown, given and taken by the rule on it, and held in another rule's condition.
+        $this->assertSame(array_fill(0, 4, 'boarding_pass'), $found['item'] ?? null);
         [, $scene] = self::documents()['every-id-scene'];
         $found = id_paths::collect($scene, id_paths::SCENE);
         $this->assertSame(['boarding_pass', 'boarding_pass', 'boarding_pass'], $found['item'] ?? null);

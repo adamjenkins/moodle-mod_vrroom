@@ -50,9 +50,9 @@ class restore_vrroom_activity_task extends restore_activity_task {
     /**
      * Once the whole course is restored: a condition that waits on a course activity ({activity: cmid}) waits on the
      * restored copy of it, wherever it stands (a house rule's until and from, a person's dialogue starts, a screen's
-     * entries, at any depth of not, all and any: id_paths). An activity the backup did not hold keeps its id (the same
-     * course when duplicating; elsewhere it is never met, and the editor shows it as no longer in the course). A scene
-     * with no such condition is not written again.
+     * entries, a rule's when in every version of the tasks, at any depth of not, all and any: id_paths). An activity
+     * the backup did not hold keeps its id (the same course when duplicating; elsewhere it is never met, and the editor
+     * shows it as no longer in the course). A scene or a version of the tasks with no such condition is not written again.
      *
      * @return void
      */
@@ -67,19 +67,24 @@ class restore_vrroom_activity_task extends restore_activity_task {
             $map = restore_dbops::get_backup_ids_record($restoreid, 'course_module', $old);
             return $map && (int)$map->newitemid > 0 ? (int)$map->newitemid : $old;
         };
-        foreach ($DB->get_records('vrroom_scenes', ['vrroomid' => $vrroomid], '', 'id, scenejson') as $row) {
-            $scene = json_decode((string)$row->scenejson, true);
-            if (!is_array($scene)) {
-                continue;
-            }
-            $mapped = \mod_vrroom\local\scene\id_paths::map($scene, \mod_vrroom\local\scene\id_paths::SCENE, ['activity' => $cmid]);
-            if ($mapped !== $scene) {
-                $DB->set_field(
-                    'vrroom_scenes',
-                    'scenejson',
-                    json_encode($mapped, \mod_vrroom\local\instance_manager::JSON_FLAGS),
-                    ['id' => $row->id]
-                );
+        $scene = \mod_vrroom\local\scene\id_paths::SCENE;
+        $graph = \mod_vrroom\local\scene\id_paths::GRAPH;
+        $places = [
+            ['vrroom_scenes', 'scenejson', $scene, ['vrroomid' => $vrroomid]],
+            ['vrroom_graphs', 'graphjson', $graph, ['vrroomid' => $vrroomid]],
+            ['vrroom', 'graphjson', $graph, ['id' => $vrroomid]],
+        ];
+        foreach ($places as [$table, $field, $type, $where]) {
+            foreach ($DB->get_records($table, $where, '', "id, {$field}") as $row) {
+                $doc = json_decode((string)$row->{$field}, true);
+                if (!is_array($doc)) {
+                    continue;
+                }
+                $mapped = \mod_vrroom\local\scene\id_paths::map($doc, $type, ['activity' => $cmid]);
+                if ($mapped !== $doc) {
+                    $json = json_encode($mapped, \mod_vrroom\local\instance_manager::JSON_FLAGS);
+                    $DB->set_field($table, $field, $json, ['id' => $row->id]);
+                }
             }
         }
     }

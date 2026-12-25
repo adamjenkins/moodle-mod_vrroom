@@ -257,6 +257,27 @@ final class world_story_test extends \advanced_testcase {
     }
 
     /**
+     * A rule's condition names the world's own tasks, things, people's endings and items: added a second time, it names the
+     * renamed ones, or the rule would wait for what the first copy of the world does. The moments of the clock stay.
+     */
+    public function test_a_rules_condition_follows_the_renamed_ids(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $graph = self::graph(false);
+        $graph['rules'][0]['when'] = ['all' => [['object' => 'crate'], ['not' => ['objective' => 'visit-counter']],
+            ['any' => [['ending' => 'guard-Done']]]]];
+        $change = fn(\ZipArchive $zip) => $zip->addFromString('graph.json', json_encode($graph));
+        $this->assertTrue(world_importer::import($this->world(null, $change), $vrroom, $context, 2, true)['ok']);
+        $result = world_importer::import($this->world(null, $change), $vrroom, $context, 2, false);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+        $rules = array_column(instance_manager::get_graph((int)$vrroom->id)['rules'], null, 'id');
+        $this->assertSame($graph['rules'][0]['when'], $rules['r-carry']['when']);
+        $this->assertSame(['all' => [['object' => 'crate-2'], ['not' => ['objective' => 'visit-counter-2']],
+            ['any' => [['ending' => 'guard-2-Done']]]]], $rules['r-carry-2']['when']);
+    }
+
+    /**
      * Defect 2, the reader: two rooms with the same person's id are refused naming both (before, the tasks and rules
      * naming the person went to one of them without a word).
      */

@@ -1,0 +1,346 @@
+{
+  "name": "rule_when",
+  "intent": "A rule's when is looked at the moment its trigger comes: the line for before the task is not said once the task is done, nor the other way round. A rule that runs once is used up only when it really ran. All the rules of one trigger see the same moment: the box gives its key and does not also say that the key is there. The room clock's times and the course's activities count.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "gate",
+        "type": "interact",
+        "title": "Open the gate",
+        "target": "lever",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-before",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "porter"
+        },
+        "when": {
+          "not": {
+            "objective": "gate"
+          }
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "Shut."
+          }
+        ]
+      },
+      {
+        "id": "r-after",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "porter"
+        },
+        "when": {
+          "objective": "gate"
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "Open."
+          }
+        ]
+      },
+      {
+        "id": "r-bank",
+        "on": {
+          "on": "event",
+          "verb": "entered",
+          "type": "zone",
+          "id": "bank"
+        },
+        "when": {
+          "objective": "gate"
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "You are over."
+          }
+        ]
+      },
+      {
+        "id": "r-key",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "box"
+        },
+        "when": {
+          "not": {
+            "has": "key"
+          }
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "give",
+            "item": "key"
+          }
+        ]
+      },
+      {
+        "id": "r-empty",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "box"
+        },
+        "when": {
+          "has": "key"
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "Empty."
+          }
+        ]
+      },
+      {
+        "id": "r-early",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "clock"
+        },
+        "when": {
+          "time": "noon",
+          "is": "before"
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "Morning."
+          }
+        ]
+      },
+      {
+        "id": "r-late",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "clock"
+        },
+        "when": {
+          "all": [
+            {
+              "time": "noon",
+              "is": "after"
+            },
+            {
+              "object": "lever"
+            },
+            {
+              "activity": 42
+            },
+            {
+              "not": {
+                "activity": 43
+              }
+            }
+          ]
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "say",
+            "text": "Afternoon."
+          }
+        ]
+      }
+    ]
+  },
+  "options": {
+    "now": 100,
+    "times": {
+      "noon": 60
+    },
+    "activities": [
+      42
+    ],
+    "room": {
+      "clock": {
+        "times": {
+          "noon": 1
+        }
+      },
+      "activities": [
+        42
+      ]
+    }
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "porter",
+      "scene": null,
+      "fraction": null,
+      "t": 1
+    },
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "bank",
+      "scene": null,
+      "fraction": null,
+      "t": 2
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "clock",
+      "scene": null,
+      "fraction": null,
+      "t": 3
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "box",
+      "scene": null,
+      "fraction": null,
+      "t": 4
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "box",
+      "scene": null,
+      "fraction": null,
+      "t": 5
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "lever",
+      "scene": null,
+      "fraction": null,
+      "t": 6
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "porter",
+      "scene": null,
+      "fraction": null,
+      "t": 7
+    },
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "bank",
+      "scene": null,
+      "fraction": null,
+      "t": 8
+    },
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "bank",
+      "scene": null,
+      "fraction": null,
+      "t": 9
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "clock",
+      "scene": null,
+      "fraction": null,
+      "t": 70
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "applied",
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored"
+    ],
+    "objectives": {
+      "gate": {
+        "status": "completed",
+        "earned": 1
+      }
+    },
+    "items": [
+      "key"
+    ],
+    "effects": [
+      {
+        "event": 0,
+        "rule": "r-before",
+        "do": "say",
+        "target": "",
+        "text": "Shut.",
+        "from": ""
+      },
+      {
+        "event": 2,
+        "rule": "r-early",
+        "do": "say",
+        "target": "",
+        "text": "Morning.",
+        "from": ""
+      },
+      {
+        "event": 4,
+        "rule": "r-empty",
+        "do": "say",
+        "target": "",
+        "text": "Empty.",
+        "from": ""
+      },
+      {
+        "event": 6,
+        "rule": "r-after",
+        "do": "say",
+        "target": "",
+        "text": "Open.",
+        "from": ""
+      },
+      {
+        "event": 7,
+        "rule": "r-bank",
+        "do": "say",
+        "target": "",
+        "text": "You are over.",
+        "from": ""
+      },
+      {
+        "event": 9,
+        "rule": "r-late",
+        "do": "say",
+        "target": "",
+        "text": "Afternoon.",
+        "from": ""
+      }
+    ]
+  }
+}

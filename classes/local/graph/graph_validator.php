@@ -184,6 +184,12 @@ final class graph_validator {
     /** @var string Pattern of a role's spot: a role-play place's name and its side, a or b. */
     public const ROLE_SPOT_PATTERN = '/^[^#]+#[ab]$/D';
 
+    /**
+     * @var string[] What a rule may hold. Anything else does nothing: the story check tells the maker, and the room is still
+     *     saved and opened. So is a when that is no condition (conditions::check()): it never holds.
+     */
+    public const RULE_KEYS = ['id', 'on', 'when', 'once', 'actions'];
+
     /** @var int Longest time limit in seconds (seven days). */
     public const MAX_TIMELIMIT = 604800;
 
@@ -532,6 +538,17 @@ final class graph_validator {
         }
 
         return $errors;
+    }
+
+    /**
+     * The conditions of a graph's rules (their when), in graph order.
+     *
+     * @param array $graph decoded graph
+     * @return array[] rule position => condition
+     */
+    public static function rule_conditions(array $graph): array {
+        $rules = is_array($graph['rules'] ?? null) ? $graph['rules'] : [];
+        return array_filter(array_map(fn($rule) => is_array($rule) ? ($rule['when'] ?? null) : null, $rules), 'is_array');
     }
 
     /**

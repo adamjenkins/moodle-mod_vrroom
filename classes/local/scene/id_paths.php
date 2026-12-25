@@ -181,6 +181,8 @@ final class id_paths {
             ['rules[].on.meter', 'meter'],
             ['rules[].on.object', 'piece'],
             ['rules[].on.zone', 'zone'],
+            // What must hold for the rule to run at its trigger.
+            ['rules[].when', self::CONDITION],
             ['rules[].actions[].target', 'object'],
             ['rules[].actions[].objective', 'objective'],
             ['rules[].actions[].object', 'piece', fn(array $action): bool => ($action['object'] ?? null) !== 'carried'],
