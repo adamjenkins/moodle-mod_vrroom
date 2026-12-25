@@ -5556,6 +5556,19 @@ export const createCharacters = (THREE, env) => {
         return look.setY(0).angleTo(to) * 180 / Math.PI;
     };
 
+    // The character looked at, near enough to talk to.
+    const faced = () => {
+        const ahead = characterAt(middleOf(env.camera));
+        return ahead && gapTo(ahead.person) <= EARSHOT ? ahead.person : null;
+    };
+
+    // The nearest character within TALK, one in view first; or the nearest of those who walk with the visitor.
+    const nearby = (companion) => {
+        const unseen = (p) => (sideways(p) <= IN_VIEW ? 0 : 1);
+        return people.filter((p) => p.avatar && !p.hidden && !isSilent(p.data) && gapTo(p) <= TALK && !!p.along === companion)
+            .sort((a, b) => unseen(a) - unseen(b) || distance(a) - distance(b))[0] || null;
+    };
+
     /**
      * Put a bubble by a character's head.
      *
@@ -6096,16 +6109,55 @@ export const createCharacters = (THREE, env) => {
          * @returns {boolean}
          */
         activate(companion = false) {
-            const ahead = characterAt(middleOf(env.camera));
-            const unseen = (p) => (sideways(p) <= IN_VIEW ? 0 : 1);
-            const near = ahead && gapTo(ahead.person) <= EARSHOT ? ahead.person : people
-                .filter((p) => p.avatar && !p.hidden && !isSilent(p.data) && gapTo(p) <= TALK && !!p.along === companion)
-                .sort((a, b) => unseen(a) - unseen(b) || distance(a) - distance(b))[0];
+            const near = faced() || nearby(companion);
             if (!near) {
                 return false;
             }
             talk(near);
             return true;
+        },
+
+        /** @returns {string|null} The id of the character looked at, near enough to talk to. */
+        ahead() {
+            const person = faced();
+            return person ? String(person.data.id) : null;
+        },
+
+        /**
+         * The character in view that Enter would talk to without one looking right at them.
+         *
+         * @returns {Object|null} {person: their id, distance (m), angle (degrees off the way one looks)}
+         */
+        near() {
+            const person = nearby(false);
+            return person && sideways(person) <= IN_VIEW
+                ? {person: String(person.data.id), distance: gapTo(person), angle: sideways(person)} : null;
+        },
+
+        /**
+         * Enter on somebody: talk to them.
+         *
+         * @param {string} id
+         * @returns {boolean} Whether there is such a character.
+         */
+        talkTo(id) {
+            const person = people.find((p) => p.avatar && !p.hidden && String(p.data.id) === String(id));
+            if (person) {
+                talk(person);
+            }
+            return !!person;
+        },
+
+        /**
+         * Show whom Enter would talk to: their name is bigger, as it is for whom a headset points at.
+         *
+         * @param {string|null} id
+         * @returns {string} Their name, '' for nobody.
+         */
+        mark(id) {
+            people.forEach((person) => enlargeTag(person, id !== null && !person.hidden && String(person.data.id) === id));
+            const marked = id === null ? null : people.find((person) => String(person.data.id) === id);
+            return marked ? marked.name : '';
         },
 
         /**

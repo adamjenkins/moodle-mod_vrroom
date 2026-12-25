@@ -2615,8 +2615,13 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     pointer-events: none;
 }
 
-/* Over a staircase: where a click goes (controls.js, stairs.js). */
-.vrroom-stairhint {
+/* Over a staircase: where a click goes (controls.js, stairs.js). By a thing: that Enter takes it (keytarget.js). */
+.vrroom-keyhint {
+    transform: translate(-50%, -50%);
+}
+
+.vrroom-stairhint,
+.vrroom-keyhint {
     position: absolute;
     z-index: 6;
     padding: 0.15rem 0.6rem;

@@ -631,6 +631,13 @@ export const createScreens = (THREE, env) => {
         return hit ? buttonOf(hit.object) : null;
     };
 
+    // The screen whose slides the keys turn from where the visitor stands, or null.
+    const screenHere = () => {
+        const p = screens.length ? env.position() : null;
+        const lectern = p ? lecterns.find((l) => atLectern(l, p)) : null;
+        return (lectern && screens.find((s) => s.slot.name === lectern.screen)) || null;
+    };
+
     const onKey = (e) => {
         if (!screens.length || e.altKey || e.ctrlKey || e.metaKey) {
             return;
@@ -639,9 +646,7 @@ export const createScreens = (THREE, env) => {
         if (!step) {
             return;
         }
-        const p = env.position();
-        const lectern = lecterns.find((l) => atLectern(l, p));
-        const screen = lectern ? screens.find((s) => s.slot.name === lectern.screen) : null;
+        const screen = screenHere();
         if (screen) {
             e.preventDefault();
             goTo(screen, screen.page + step, false);
@@ -652,6 +657,9 @@ export const createScreens = (THREE, env) => {
     }
 
     return {
+        /** @returns {boolean} Whether Page Up and Page Down turn slides here: one stands at a lectern. */
+        usesPageKeys: () => !!screenHere(),
+
         /**
          * Take this room's screens and lecterns (none in a photo room).
          *

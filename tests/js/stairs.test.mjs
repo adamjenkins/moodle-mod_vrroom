@@ -127,3 +127,13 @@ test('bug: on stairs that turn back, a click on the upper flight is measured on 
     assert.equal(stairTarget(s, [1.6, 2.1, -1.5], [1.6, 1.68, -2.4]).dir, 'down');
     assert.equal(stairTarget(s, [0, 0.7, -1.5], [0, 0.28, -0.6]).dir, 'down');
 });
+
+test('a long gentle street with low treads is a slope, a real staircase is not', async() => {
+    const {isSlope} = await import('../../runtime/builtin/amd/src/stairs.js');
+    const level = () => 0;
+    // Laddertop's street: 14 degrees, its treads level. Then the gentlest staircase of the rooms that come with the plugin: 26.
+    const [street] = roomStairs([{foot: [0, 0, 0], head: [0, 1.8, -7.2], width: 3}], null);
+    const [stair] = roomStairs([{foot: [0, 0, 0], head: [0, 0.6, -1.22], width: 2}], null);
+    assert.equal(isSlope(street, level), true);
+    assert.equal(isSlope(stair, level), false);
+});

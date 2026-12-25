@@ -51,6 +51,7 @@ const room = (how) => {
     let at = null;
     const stations = createStations(THREE, {canvas, scene3, camera: new THREE.PerspectiveCamera(),
         stage: {classList: {contains: () => !!how.touch}, appendChild: () => undefined}, getHandle: () => handle, pick: () => at,
+        keyed: () => at, unkeyed: () => undefined,
         reach: () => 6, isXr: () => !!how.xr, onComplete: () => undefined, announce: () => undefined, openZones: () => [],
         inHand: (item) => item.id === 'machine' && how.reachable()});
     const rims = () => {
@@ -133,7 +134,7 @@ test('by keyboard the exhibit in the middle has its rim, near too, until the mou
     assert.equal(press('w', null), 0, 'nothing in the middle');
 });
 
-test('by keyboard only exhibits get a rim, and a finger\'s screen keeps its own', () => {
-    assert.equal(room({reachable: () => true}).press('ArrowUp', 'vase', 'model'), 0);
+test('by keyboard whatever Enter would take has its rim, and a finger\'s screen keeps its own', () => {
+    assert.equal(room({reachable: () => true}).press('ArrowUp', 'vase', 'model'), 1);
     assert.equal(room({touch: true, reachable: () => true}).press('ArrowUp', 'machine'), 1);
 });

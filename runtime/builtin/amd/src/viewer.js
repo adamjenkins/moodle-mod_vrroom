@@ -57,6 +57,7 @@ import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
 import {createStagebar, isStageFullscreen} from 'vrroomruntime_builtin/stagebar';
 import {createKeyCapture} from 'vrroomruntime_builtin/keycapture';
+import {createKeyTarget, edgePoint, firstMet, nearestOf} from 'vrroomruntime_builtin/keytarget';
 import {goesBefore} from 'vrroomruntime_builtin/clickorder';
 import {createCoach} from 'vrroomruntime_builtin/coach';
 import {createRolePlay, spotsOf} from 'vrroomruntime_builtin/rolecard';
@@ -650,6 +651,54 @@ const stairHint = (stage, canvas) => {
     };
 };
 
+/** @var {number} How long Enter must mean the same thing before it is said aloud (ms): not each thing one walks past. */
+const KEY_SAID = 400;
+
+/** @var {number} How long what Enter would take is not asked again while nobody moves (ms). */
+const KEY_AGAIN = 500;
+
+/**
+ * The name of what Enter would take: written by it, or at the edge of the picture towards it, and said aloud.
+ *
+ * @param {HTMLElement} stage The stage.
+ * @param {HTMLElement} canvas The canvas.
+ * @param {Object} camera The camera.
+ * @param {Function} say (text) Says it to a screen reader.
+ * @returns {Object} {show(target, name), isOn() → whether one is marked}
+ */
+const createKeyHint = (stage, canvas, camera, say) => {
+    const hint = stage.querySelector('[data-region="vrroom-keyhint"]');
+    let marked = {id: null, since: 0, said: true};
+    return {
+        isOn: () => marked.id !== null,
+        show(target, name) {
+            const id = target ? String(target.person || target.item.id) : null;
+            if (id !== marked.id) {
+                marked = {id: id, since: performance.now(), said: false};
+            } else if (id !== null && !marked.said && performance.now() - marked.since > KEY_SAID) {
+                marked.said = true;
+                say(name);
+            }
+            // What the middle of the view holds one sees; a person has their name over their head.
+            const written = !!hint && !!target && !target.middle && !!target.box && name !== '';
+            if (hint) {
+                hint.classList.toggle('d-none', !written);
+            }
+            if (!written) {
+                return;
+            }
+            hint.textContent = name;
+            const {x, y} = edgePoint(target.box.getCenter(new THREE.Vector3()), camera);
+            const [box, view] = [stage.getBoundingClientRect(), canvas.getBoundingClientRect()];
+            const half = {x: hint.offsetWidth / 2 + 8, y: hint.offsetHeight / 2 + 8};
+            const inside = (at, from, length, margin) => Math.max(from + margin, Math.min(from + length - margin, at));
+            const from = {x: view.left - box.left, y: view.top - box.top};
+            hint.style.left = inside(from.x + (x + 1) / 2 * view.width, from.x, view.width, half.x) + 'px';
+            hint.style.top = inside(from.y + (1 - y) / 2 * view.height, from.y, view.height, half.y) + 'px';
+        },
+    };
+};
+
 /**
  * The shared creatures and characters in a live room: what the driver sends with its poses, from the driver only (any
  * other sender is ignored).
@@ -723,8 +772,6 @@ const run = (p) => { // eslint-disable-line complexity
     let lasthit = null;
     let xrinput = null;
     // The room whose scenery is known (xrinput.js sceneryOf()), and its ids.
-    let sceneryroom = null;
-    let sceneryids = [];
     let xrpanels = null;
     let xrpanelspromise = null;
     // What the room's people say, in a headset (xrtalk.js).
@@ -1258,29 +1305,31 @@ const run = (p) => { // eslint-disable-line complexity
         const found = !isPanorama() && meets(ndc, Infinity);
         return !!found && !!found.item && linerides.click(found.item.id);
     };
+    // The things of this room that are only there to be seen, worked out once for each room.
+    let scenery = {handle: null, ids: []};
+    const sceneryNow = () => {
+        if (scenery.handle !== current.handle) {
+            scenery = {handle: current.handle, ids: sceneryOf(current.doc, session.graph)};
+        }
+        return scenery.ids;
+    };
     // What a click meets that does something, {item, object (its group), distance (m)}, or null.
     const meets = (ndc, far) => {
         camera.updateMatrixWorld(true);
         raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
         raycaster.far = far;
-        const hits = raycaster.intersectObjects(current.handle.pickTargets(), true);
-        for (const hit of hits) {
-            if (!isShown(hit.object) || hit.object.isLine || hit.object.isLineSegments) {
-                continue;
-            }
-            const found = current.handle.findPickable(hit.object);
-            if (found && found.kind === 'interactable') {
-                const record = current.handle.items.get(found.id);
-                return {item: findItem(found.id), distance: hit.distance,
-                    object: record && record.group ? record.group : hit.object};
-            }
-            if (hit.object.isSprite) {
-                continue;
-            }
-            // The first solid thing that is not an interactable blocks the click.
+        const met = firstMet(raycaster.intersectObjects(current.handle.pickTargets(), true), {isShown: isShown,
+            isScenery: (id) => sceneryNow().includes(id),
+            find: (object) => {
+                const found = current.handle.findPickable(object);
+                return found && found.kind === 'interactable' ? found.id : null;
+            }});
+        if (!met) {
             return null;
         }
-        return null;
+        const record = current.handle.items.get(met.id);
+        return {item: findItem(met.id), distance: met.hit.distance,
+            object: record && record.group ? record.group : met.hit.object};
     };
     const pick = (ndc, far) => {
         const met = meets(ndc, far);
@@ -1312,6 +1361,42 @@ const run = (p) => { // eslint-disable-line complexity
         return near ? near.thing.item : null;
     };
 
+    // What Enter takes (keytarget.js), and how one sees it beforehand: its outline, and its name by it, which a low or a high
+    // thing needs: a level view doesn't show it.
+    const keyfinder = createKeyTarget(THREE, {
+        camera: camera,
+        isShown: isShown,
+        targets: () => current.handle.pickTargets(),
+        things: () => Array.from(current.handle.items.values()).filter((record) => record.group && record.group.visible
+            && !(record.item.physics && record.item.physics.plate) && !sceneryNow().includes(record.item.id))
+            .map((record) => ({object: record.group, item: record.item})),
+    });
+    /**
+     * What Enter would take now.
+     *
+     * @returns {Object|null} {item} or {person: a character's id}; middle: whether the middle of the view holds it; box
+     */
+    const keyTarget = () => {
+        const middle = middleOf(camera);
+        const held = pick(middle, isPanorama() ? PANORAMA_REACH : REACH);
+        if (held && (isPanorama() || !sceneryNow().includes(held.id))) {
+            return {item: held, middle: true};
+        }
+        const person = characters.ahead();
+        if (person !== null) {
+            return {person: person, middle: true};
+        }
+        const seat = carriedAlong() ? null : seats.meets(middle);
+        const pad = meetsPad(middle);
+        if (isPanorama() || (seat && seat.distance <= REACH) || (pad && pad.distance <= REACH)) {
+            return null;
+        }
+        return nearestOf(keyfinder.nearest().concat(characters.near() || [])) || (held ? {item: held, middle: true} : null);
+    };
+    // The last answer, and from where: it holds for a moment while the visitor stands still.
+    let keylast = {at: -Infinity, from: camera.matrixWorld.clone(), target: null};
+    const keyhint = createKeyHint(stage, canvas, camera, (text) => announce(root, text));
+
     // Stations: the deliberate visit (dwell), the done card, the outline on anything usable, the
     // coached start's glow on the next station (stations.highlightNext).
     const stations = createStations(THREE, {
@@ -1321,6 +1406,24 @@ const run = (p) => { // eslint-disable-line complexity
         camera: camera,
         getHandle: () => current.handle,
         pick: (ndc, far) => pick(ndc, far),
+        keyed: () => {
+            // (While the keyboard is in a panel or a field, Enter is not the room's.)
+            const now = performance.now();
+            const on = document.activeElement === canvas && !switching;
+            if (!on || now - keylast.at > KEY_AGAIN || !keylast.from.equals(camera.matrixWorld)) {
+                keylast = {at: now, from: camera.matrixWorld.clone(), target: on ? keyTarget() : null};
+            }
+            const {target} = keylast;
+            const name = characters.mark(target && target.person ? target.person : null);
+            keyhint.show(target, target && target.item ? plainText(target.item.name || '') : name);
+            return target && target.item ? target.item : null;
+        },
+        unkeyed: () => {
+            if (keyhint.isOn()) {
+                characters.mark(null);
+                keyhint.show(null, '');
+            }
+        },
         reach: () => (isPanorama() ? PANORAMA_REACH : REACH),
         isXr: () => !!xrmode,
         // A dwell from the viewing spot (outside the zone box) counts as a click on the station would.
@@ -2665,6 +2768,7 @@ const run = (p) => { // eslint-disable-line complexity
         obstacles: walkMeshes,
         wide: wideMeshes,
         // X, Backspace, P, V, the turn and hold keys carry things (carry.js); only on the canvas, never in a field.
+        pageKeys: () => screens.usesPageKeys(),
         onKey: (e) => letGoHelp(e) || ride.key(e) || (e.code === 'KeyX' && !e.repeat && linerides.getOff()) || carry.key(e)
             || (!!pointer && pointer.key(e))
             || (!!inventory && inventory.key(e)),
@@ -2745,14 +2849,19 @@ const run = (p) => { // eslint-disable-line complexity
                 return;
             }
             const reach = isPanorama() ? PANORAMA_REACH : REACH;
-            const item = pick(middle, reach);
-            if (exhibits.activate(middle, item, reach)) {
+            const target = keyTarget();
+            const item = target && target.item ? target.item : null;
+            // (One in the middle of the view is met by its own parts too, where no thing of the room is.)
+            if ((!target || target.middle) && exhibits.activate(middle, item, reach)) {
                 return;
             }
             if (item) {
-                if (!linerides.click(item.id)) {
+                if (!linerides.click(item.id) && !(item.kind === 'exhibit' && exhibits.activateItem(item.id))) {
                     activate(item);
                 }
+                return;
+            }
+            if (target && characters.talkTo(target.person)) {
                 return;
             }
             if (characters.activate() || (!carriedAlong() && seats.click(middle)) || linerides.enter()) {
@@ -4920,14 +5029,8 @@ const run = (p) => { // eslint-disable-line complexity
                     .concat(physics.carryables());
             },
             // The light in a doorway must not stop the jump into it: worked out once for each room.
-            scenery: () => {
-                if (sceneryroom !== current.handle) {
-                    sceneryroom = current.handle;
-                    sceneryids = sceneryOf(current.doc, session.graph);
-                }
-                return sceneryids.map((id) => current.handle.items.get(id)).filter((record) => record)
-                    .map((record) => record.group);
-            },
+            scenery: () => sceneryNow().map((id) => current.handle.items.get(id)).filter((record) => record)
+                .map((record) => record.group),
             getBlockers: () => {
                 const env = current.handle.environment;
                 return env && !env.panorama && env.group ? [env.group] : [];

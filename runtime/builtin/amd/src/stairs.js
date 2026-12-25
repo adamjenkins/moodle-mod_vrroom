@@ -235,13 +235,17 @@ const ASKED = 7;
 
 /**
  * Whether a staircase is a plain slope (a hillside, a ramp, a gangplank): what is drawn on it is tilted, where stairs have
- * level treads. A click there is a click on the ground.
+ * level treads; or it is gentler from foot to head than any stairs. A click there is a click on the ground.
  *
  * @param {Object} s The staircase.
  * @param {Function} tiltAt (x, y, z) => how far from level what is drawn there lies (degrees), or null: nothing there.
  * @returns {boolean}
  */
 export const isSlope = (s, tiltAt) => {
+    // Steep in places only: a street, whatever is drawn on it. Stairs are steep from foot to head.
+    if (s.flights.every((f) => Math.atan2(f.head[1] - f.foot[1], f.length) * 180 / Math.PI < SLOPE)) {
+        return true;
+    }
     let asked = 0;
     let tilted = 0;
     s.flights.forEach((f) => {

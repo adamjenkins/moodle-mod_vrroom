@@ -24,7 +24,7 @@
  * not the zone box: the dwell counts from the viewing spot a walk to the station ends at (1.7 m in front),
  * and stepping into the marker is not what does it. In a headset the dwell follows the head.
  *
- * Outline: what the pointer is over (desktop), or what the middle of the view rests on (touch, a
+ * Outline: what the pointer is over (desktop), what Enter would take (keyboard), or what the middle of the view rests on (touch, a
  * headset, pointer lock), gets an amber outline: a copy of each of its meshes drawn back faces only,
  * 3% bigger, just behind it (the "inverted hull"; three.js has no outline pass here). A station
  * marker grows and glows instead. The canvas shows a pointer cursor over anything usable.
@@ -117,7 +117,8 @@ const isShown = (object) => {
  * whether dwells count by range from the content (screen and VR), openZones() → ids of the station zones
  * whose visit is still open, inHand(item) → whether the item shows by itself where to take hold of it (a machine
  * whose grips are within reach of a mouse or finger): it has no outline then; opened(item) → whether one works it already, and
- * sees the part one points at by itself: none either, by keyboard too.
+ * sees the part one points at by itself: none either, by keyboard too. keyed() → the item Enter would take, or null, asked
+ * while the room is worked by the keyboard; unkeyed(): it is not, now.
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env Env.
@@ -351,8 +352,7 @@ export const createStations = (THREE, env) => {
         let item = null;
         try {
             if (bykey && !gaze) {
-                const middle = env.pick(middleOf(camera), env.reach());
-                item = middle && middle.kind === 'exhibit' ? middle : null;
+                item = env.keyed();
             } else if (gaze) {
                 item = env.pick(middleOf(camera), env.reach());
             } else if (ndc) {
@@ -360,6 +360,9 @@ export const createStations = (THREE, env) => {
             }
         } catch (error) {
             item = null;
+        }
+        if (!bykey || gaze) {
+            env.unkeyed();
         }
         setHover(handle, item, !!item && !gaze && !bykey);
     };

@@ -377,6 +377,15 @@ const TURNS = {
     KeyD: -1, ArrowRight: -1,
 };
 
+/** Page Up and Page Down: look up and down, walking too. */
+const LOOKS = {PageUp: 1, PageDown: -1};
+
+/** How near something straight ahead of the end of a staircase leaves nothing to look at (m). */
+const BLIND = 2;
+
+/** How much further a way to the side must lead before one turns away from an open view (m). */
+const CLEARLY = 2;
+
 /**
  * Whether the view can follow the device's orientation: the browser has orientation events and the
  * device is a touch device (desktop browsers have the event type but never fire it).
@@ -466,7 +475,8 @@ export const movementAllowed = (config) => {
  *
  * Options: bounds {min, max}; eyeHeight (default 1.6); stick (HTMLElement of the virtual stick);
  * rig (THREE.Object3D that holds the camera; optional); onClick(ndc {x, y}) → true when the click
- * hit something (no walking then); onActivate() (Enter); onKey(KeyboardEvent) → true when it used a key the
+ * hit something (no walking then); onActivate() (Enter); pageKeys() → whether something else uses Page Up and Page Down
+ * now (the slides at a lectern): they don't tilt the view then; onKey(KeyboardEvent) → true when it used a key the
  * walker does not (carrying); holding() → whether something is carried in front of the view (a right-button or
  * Shift drag then calls onDragTurn(dx, dy) instead of looking); onWheel(WheelEvent) → true when it used the wheel
  * (carrying); canSlide(ndc) → whether a drag from there slides a thing (carrying: a rod lying on a table), and then
@@ -509,6 +519,8 @@ export const attach = (camera, canvas, options = {}) => {
     const position = new THREE.Vector3(0, 0, 0);
     let yaw = 0;
     let pitch = 0;
+    // Which way (LOOKS) Page Up or Page Down brought the view level: held on, the key does no more.
+    let levelled = 0;
     let invertx = !!options.invertX;
     let inverty = !!options.invertY;
     let locky = !!options.lockY;
@@ -1887,6 +1899,25 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
+     * Page Up and Page Down tilt the view wherever one is. It stays as it was put, for a view that moves by itself is bad for
+     * the stomach; on its way back it stops level, until the key is pressed anew.
+     *
+     * @param {number} step Seconds of this frame.
+     */
+    const tiltByPage = (step) => {
+        const way = (keys.has('PageUp') ? 1 : 0) - (keys.has('PageDown') ? 1 : 0);
+        if (way === 0 || levelled === way) {
+            return;
+        }
+        const before = pitch;
+        tiltByKeys(way, step);
+        if (before * way < 0 && pitch * way >= 0) {
+            pitch = 0;
+            levelled = way;
+        }
+    };
+
+    /**
      * Settling after flight: no input until the walker stands.
      *
      * @param {number} step Seconds of this frame.
@@ -3106,7 +3137,9 @@ export const attach = (camera, canvas, options = {}) => {
 
     /**
      * The way a landing leads from a point: of 16 headings, the one with the longest run of walkable floor at its
-     * level (up to 4 m), straight on (the stairs' own direction) when it is as good as the best.
+     * level (up to 4 m), straight on (the stairs' own direction) when it is as good as the best. Further round than to the
+     * side, so back to the stairs, only where something stands close ahead: on a short deck there is the view to look at,
+     * and a step of floor beside one is no way.
      *
      * @param {Object} at THREE.Vector3 on the landing.
      * @param {number[]} onward [dx, dz] the stairs' direction there.
@@ -3127,10 +3160,16 @@ export const attach = (camera, canvas, options = {}) => {
         const length = Math.hypot(onward[0], onward[1]) || 1;
         let best = [onward[0] / length, onward[1] / length];
         let bestrun = run(best[0], best[1]);
+        const [aheadx, aheadz] = best;
+        const blind = !!nearestHit(seen().filter((one) => !isDecal(one)), new THREE.Vector3(at.x, at.y + eye, at.z),
+            new THREE.Vector3(aheadx, 0, aheadz), BLIND);
         for (let h = 0; h < 16; h++) {
             const a = h * Math.PI / 8;
+            if (!blind && Math.sin(a) * aheadx + Math.cos(a) * aheadz < -0.01) {
+                continue;
+            }
             const d = run(Math.sin(a), Math.cos(a));
-            if (d > bestrun + 0.5) {
+            if (d > bestrun + (blind ? 0.5 : CLEARLY)) {
                 best = [Math.sin(a), Math.cos(a)];
                 bestrun = d;
             }
@@ -3297,6 +3336,12 @@ export const attach = (camera, canvas, options = {}) => {
         if (stillHeld(e)) {
             e.preventDefault();
         } else if (MOVES[e.code] || TURNS[e.code] || (RISES[e.code] && movement !== 'walk')) {
+            keys.add(e.code);
+            e.preventDefault();
+        } else if (LOOKS[e.code] && !(typeof options.pageKeys === 'function' && options.pageKeys())) {
+            if (!e.repeat) {
+                levelled = 0;
+            }
             keys.add(e.code);
             e.preventDefault();
         } else if (paceKey(e) || (typeof options.onKey === 'function' && options.onKey(e)) || zoomKey(e)) {
@@ -3749,6 +3794,7 @@ export const attach = (camera, canvas, options = {}) => {
             }
             const step = Math.min(0.1, Math.max(0, dt));
             tick(step);
+            tiltByPage(step);
             if (carried) {
                 if (orbit) {
                     // Riding along: the turn keys turn the view round, the forward keys come nearer or go further.

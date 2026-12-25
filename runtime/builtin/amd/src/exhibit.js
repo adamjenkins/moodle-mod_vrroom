@@ -3240,10 +3240,21 @@ export const createExhibits = (THREE, env) => {
          */
         activate(ndc, met = null, reach = Infinity) {
             const hit = met && met.kind !== 'exhibit' ? null : pick(ndc);
-            if (!hit || hit.distance > reach) {
+            return !!hit && hit.distance <= reach && this.activateItem(hit.x.id);
+        },
+
+        /**
+         * Enter on an exhibit that is not in the middle of the view: the same.
+         *
+         * @param {string} id The item id.
+         * @returns {boolean} Whether there is such an exhibit.
+         */
+        activateItem(id) {
+            const x = exhibits.get(id);
+            if (!x) {
                 return false;
             }
-            openPanel(hit.x);
+            openPanel(x);
             const first = panel && panel.querySelector(
                 '[data-region="vrroom-exhibit-simparam"], [data-region="vrroom-exhibit-simchoice"]');
             if (first) {

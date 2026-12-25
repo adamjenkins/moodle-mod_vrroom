@@ -9,6 +9,10 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 
 ### Added
 
+- **By keyboard alone, Enter takes what is near**: with nothing to use in the middle of the view it takes the nearest thing in
+  front of one, up to 2.5 m away and in plain sight, a bowl on the ground or a bell overhead too. Its outline and its name show
+  beforehand which it is, and a screen reader says it. Page Up and Page Down look up and down while walking; at a lectern they
+  turn the slides, as before.
 - Rule action **Move a thing** (`move`): a thing goes from where it stands to a place, a turn and a size, over up to 60 seconds,
   gently at both ends, once, and stays there, after a reload too. With less movement it is there at once; the list view says so.
 - **Somebody who walks with the visitor.** A person's routine "Walk with the visitor" in the room editor, or a rule that sends
