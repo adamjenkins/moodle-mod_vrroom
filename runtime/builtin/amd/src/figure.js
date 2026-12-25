@@ -24,6 +24,7 @@
  * "talk", "hello" and "sit" when it has them; the bones "jaw" (opens with the voice), "eyel" and "eyer" (blink) when it has
  * them. The scene's extras {"vrroom": {pace, jaw, seat, follow}}: how fast "walk" goes (m/s), how far the jaw opens (radians),
  * how high the seat is above its origin in "sit" (m), and the chains of bones that come a little late (a tail, ears).
+ * A second skinned mesh in a node "far", on the same bones, is drawn instead of the first one from afar (FAR).
  *
  * @module     vrroomruntime_builtin/figure
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -53,6 +54,12 @@ const NECK = Object.freeze({aside: 0.96, up: 0.52});
 /** From this speed on it walks (m/s), and a step longer than this is no step but a new place (m). */
 const WALKS = 0.12;
 const JUMP = 1.2;
+
+/**
+ * The lighter mesh of a model that has one: its node's name, from how far on it is drawn and how near the full one is again
+ * (times the figure's height), for a view as wide as the room's (lens: 1 / tan(half of 70 degrees)).
+ */
+const FAR = Object.freeze({node: 'far', from: 7, back: 6, lens: 1.428});
 
 /** A blink: how often, and how long (s). */
 const BLINK = Object.freeze({every: 4.2, lasts: 0.16});
@@ -183,6 +190,73 @@ const leave = (url) => {
 };
 
 /**
+ * Whether an object is a model's lighter mesh, for afar.
+ *
+ * @param {Object} o An object of the model.
+ * @returns {boolean}
+ */
+const isFar = (o) => !!o.isSkinnedMesh && (o.name === FAR.node || (o.userData && o.userData.name === FAR.node));
+
+/**
+ * Draw one of a figure's two meshes, whichever its size in the picture asks for. three.js asks before each picture, with the
+ * camera that takes it: a cut scene's, or a headset's once for both eyes (as THREE.LOD, whose levels cannot share a parent's
+ * place with the bones).
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} root The copy of the model.
+ * @param {number} height How tall it is (m).
+ */
+const lighten = (THREE, root, height) => {
+    const meshes = [];
+    root.traverse((o) => o.isSkinnedMesh && meshes.push(o));
+    const light = meshes.filter(isFar);
+    const full = meshes.filter((o) => !isFar(o));
+    if (!light.length || !full.length) {
+        return;
+    }
+    const chooser = new THREE.Object3D();
+    const eye = new THREE.Vector3();
+    const middle = new THREE.Vector3();
+    let away = false;
+    const show = () => {
+        light.forEach((o) => {
+            o.visible = away;
+        });
+        full.forEach((o) => {
+            o.visible = !away;
+        });
+    };
+    chooser.isLOD = true;
+    chooser.autoUpdate = true;
+    chooser.update = (camera) => {
+        eye.setFromMatrixPosition(camera.matrixWorld);
+        middle.setFromMatrixPosition(root.matrixWorld);
+        middle.y += height / 2;
+        // A long lens brings it nearer; a wider view than the room's changes nothing.
+        const lens = Math.max(1, camera.projectionMatrix.elements[5] / FAR.lens);
+        const far = eye.distanceTo(middle) / lens > height * (away ? FAR.back : FAR.from);
+        if (far !== away) {
+            away = far;
+            show();
+        }
+    };
+    show();
+    root.add(chooser);
+    // Asked before the meshes are.
+    root.children.unshift(root.children.pop());
+};
+
+/**
+ * Whether two skeletons of a model as read are the same: two meshes on one skin.
+ *
+ * @param {Object} a THREE.Skeleton
+ * @param {Object} b THREE.Skeleton
+ * @returns {boolean}
+ */
+const isSameSkin = (a, b) => a === b || (a.bones.length === b.bones.length && a.bones.every((bone, i) => bone === b.bones[i])
+    && a.boneInverses.every((inverse, i) => inverse.equals(b.boneInverses[i])));
+
+/**
  * A copy of a model with bones of its own; shape, colours and movements are shared.
  *
  * @param {Object} THREE three.js namespace.
@@ -194,6 +268,7 @@ const copyOf = (THREE, gltf, height) => {
     const root = gltf.scene.clone(true);
     const bones = {};
     const skeletons = [];
+    const made = [];
     root.traverse((o) => {
         if (o.isBone) {
             bones[o.name] = o;
@@ -201,8 +276,14 @@ const copyOf = (THREE, gltf, height) => {
     });
     root.traverse((o) => {
         if (o.isSkinnedMesh) {
-            const skeleton = new THREE.Skeleton(o.skeleton.bones.map((b) => bones[b.name]), o.skeleton.boneInverses);
-            skeletons.push(skeleton);
+            const source = o.skeleton;
+            const same = made.find((one) => isSameSkin(one.source, source));
+            const skeleton = same ? same.skeleton
+                : new THREE.Skeleton(source.bones.map((b) => bones[b.name]), source.boneInverses);
+            if (!same) {
+                made.push({source: source, skeleton: skeleton});
+                skeletons.push(skeleton);
+            }
             o.bind(skeleton, o.bindMatrix);
             // Room for every movement: whether it is in the picture is asked of this, not of each corner of the skin.
             o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, height / 2, 0), height);
@@ -366,7 +447,7 @@ const shapeOf = (THREE, gltf, name) => {
         }
     };
     root.traverse((o) => {
-        if (!o.isMesh) {
+        if (!o.isMesh || isFar(o)) {
             return;
         }
         const {index, attributes} = o.geometry;
@@ -413,6 +494,7 @@ const shapeOf = (THREE, gltf, name) => {
  */
 const createBody = (THREE, gltf, def, seed) => {
     const {root, bones, skeletons} = copyOf(THREE, gltf, def.height);
+    lighten(THREE, root, def.height);
     const about = (gltf.scene.userData && gltf.scene.userData.vrroom) || {};
     const mixer = new THREE.AnimationMixer(root);
     const actions = new Map(gltf.animations.map((clip) => [clip.name, mixer.clipAction(clip)]));

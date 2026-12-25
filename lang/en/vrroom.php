@@ -2164,6 +2164,7 @@ $string['pkgread_explodefar'] = 'moves more than 5 m apart: the part may leave t
 $string['pkgread_explodeorder'] = 'must be "together" or "staged"';
 $string['pkgread_explodepart'] = 'must be a part node with {dir: [x, y, z], dist: metres, above 0}';
 $string['pkgread_figure'] = 'is a figure without what every figure needs: {$a}';
+$string['pkgread_figurefar'] = 'has a lighter mesh ("far") that does not share the skin and the points of the full one: give it the same skin and the same accessors, and only indices of its own.';
 $string['pkgread_folder'] = 'is in a folder a package may not have (only models/, media/ and lang/)';
 $string['pkgread_folderentry'] = 'is a folder a package may not have (only models/, media/ and lang/)';
 $string['pkgread_id'] = 'must be 1-40 lower-case letters, digits and dashes, starting with a letter or digit';

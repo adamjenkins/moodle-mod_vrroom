@@ -81,10 +81,12 @@ final class glb_inspector {
      * @param bool $stored True for a model a site took in before (a restored course): it is not refused for a fault that
      *     only later versions look for, its nodes not a tree or an accessor's data not all there.
      * @return array {errors: string[], nodes: string[] (names), clips: string[] (names), stats: {triangles,
-     *     drawcalls, nodes, clips, keyframes, images: [{width, height, mime}], texturebytes, bytes}}
+     *     drawcalls, nodes, clips, keyframes, images: [{width, height, mime}], texturebytes, bytes}, farapart: bool (its
+     *     lighter mesh for afar, a node "far", does not share the skin and the points of the full one)}
      */
     public static function inspect(string $path, bool $stored = false): array {
-        $result = ['errors' => [], 'nodes' => [], 'clips' => [], 'stats' => ['triangles' => 0, 'drawcalls' => 0,
+        $result = ['errors' => [], 'nodes' => [], 'clips' => [], 'farapart' => false,
+            'stats' => ['triangles' => 0, 'drawcalls' => 0,
             'nodes' => 0, 'clips' => 0, 'keyframes' => 0, 'images' => [], 'texturebytes' => 0, 'bytes' => 0]];
         $size = is_file($path) ? (int)filesize($path) : 0;
         $result['stats']['bytes'] = $size;
@@ -488,6 +490,7 @@ final class glb_inspector {
         $nodes = is_array($gltf['nodes'] ?? null) ? $gltf['nodes'] : [];
         $meshes = is_array($gltf['meshes'] ?? null) ? $gltf['meshes'] : [];
         $result['stats']['nodes'] = count($nodes);
+        $result['farapart'] = self::far_apart($gltf);
         // Each mesh is counted once, however many nodes use it: [draw calls, triangles].
         $counted = [];
         foreach ($nodes as $node) {
@@ -523,6 +526,36 @@ final class glb_inspector {
                 $result['stats']['keyframes'] += $countof($sampler['input'] ?? null);
             }
         }
+    }
+
+    /**
+     * Whether a model's lighter mesh for afar (a node "far", figure.js) is not made as it should be: a skinned mesh on the
+     * same skin and with the same points as another one, with triangles of its own only.
+     *
+     * @param array $gltf The JSON.
+     * @return bool false too when there is no such node
+     */
+    private static function far_apart(array $gltf): bool {
+        $skins = [];
+        foreach (is_array($gltf['nodes'] ?? null) ? $gltf['nodes'] : [] as $node) {
+            if (!is_array($node) || (!is_int($node['mesh'] ?? null) && ($node['name'] ?? '') !== 'far')) {
+                continue;
+            }
+            $primitives = $gltf['meshes'][$node['mesh'] ?? -1]['primitives'] ?? null;
+            $points = [];
+            foreach (is_array($primitives) ? $primitives : [] as $primitive) {
+                $attributes = is_array($primitive['attributes'] ?? null) ? $primitive['attributes'] : [];
+                ksort($attributes);
+                $points[] = $attributes;
+            }
+            $skins[($node['name'] ?? '') === 'far' ? 'far' : 'near'][] = [$node['skin'] ?? null, $points];
+        }
+        foreach ($skins['far'] ?? [] as $far) {
+            if ($far[0] === null || !$far[1] || !in_array($far, $skins['near'] ?? [], true)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

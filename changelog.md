@@ -30,6 +30,8 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 - **A figure can stand in a movement of its own**, such as both arms up at a beam: a package names them (`rests`), and the room
   editor offers them for each person under "Stands". They stay in it while they talk and greet.
 - **A rule can wait for several tasks**: it starts when the last of them is done, in whatever order.
+- **A figure can bring a lighter mesh for afar** (a node `far` in its model, on the same bones and the same points): it is drawn
+  instead of the full one where the figure is small in the picture. Figures without one are drawn as before.
 - **A model's animation can play once** and then stand still when a rule starts it, instead of going round and round; for one that
   goes round, the maker can choose the moment at which it stands for people who want less movement.
 - **A rule can wait up to 30 seconds** before it does something (it was 10).

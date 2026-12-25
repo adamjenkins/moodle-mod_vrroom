@@ -777,6 +777,38 @@ final class package_test extends \advanced_testcase {
     }
 
     /**
+     * A figure's lighter mesh for afar shares the skin and the points of the full one; one that does not is told of, and the
+     * room is taken all the same.
+     */
+    public function test_a_figures_lighter_mesh(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $far = function (?array $attributes, ?int $skin): array {
+            $points = ['POSITION' => 0, 'JOINTS_0' => 1, 'WEIGHTS_0' => 2];
+            $accessors = [];
+            foreach ([['VEC3', 5126], ['VEC4', 5121], ['VEC4', 5126], ['SCALAR', 5123], ['SCALAR', 5123]] as [$type, $kind]) {
+                $accessors[] = ['type' => $type, 'componentType' => $kind, 'count' => 3];
+            }
+            $nodes = [['name' => 'head'], ['name' => 'fox', 'mesh' => 0, 'skin' => 0]];
+            $meshes = [['primitives' => [['attributes' => $points, 'indices' => 3]]]];
+            if ($attributes !== null) {
+                $nodes[] = ['name' => 'far', 'mesh' => 1] + ($skin === null ? [] : ['skin' => $skin]);
+                $meshes[] = ['primitives' => [['attributes' => $attributes + $points, 'indices' => 4]]];
+            }
+            $zip = $this->with_figure([], ['rest', 'walk'], ['scenes' => [['nodes' => array_keys($nodes)]], 'nodes' => $nodes,
+                'meshes' => $meshes, 'skins' => [['joints' => [0]], ['joints' => [0]]], 'accessors' => $accessors]);
+            $read = package_reader::read($zip, make_request_directory());
+            $this->assertTrue($read['ok'], json_encode($read['errors']));
+            return array_values(array_filter($read['warnings'], fn($w) => $w['key'] === 'room.figures[0]'));
+        };
+        $this->assertSame([], $far(null, null));
+        $this->assertSame([], $far([], 0));
+        foreach ([[['POSITION' => 2], 0], [[], 1], [[], null]] as [$attributes, $skin]) {
+            $this->assertSame([get_string('pkgread_figurefar', 'mod_vrroom')], array_column($far($attributes, $skin), 'message'));
+        }
+    }
+
+    /**
      * A figure in a package is checked as every model is, has what every figure needs, and is served from its package.
      */
     public function test_figure_in_a_package(): void {

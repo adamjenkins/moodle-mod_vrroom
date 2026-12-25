@@ -65,7 +65,8 @@ final class package_store {
      * @return array
      */
     public static function stored_stats(array $stats): array {
-        return array_map(fn($model) => array_diff_key($model, array_flip(['nodenames', 'clipnames', 'images'])), $stats);
+        $inner = array_flip(['nodenames', 'clipnames', 'farapart', 'images']);
+        return array_map(fn($model) => array_diff_key($model, $inner), $stats);
     }
 
     /**
