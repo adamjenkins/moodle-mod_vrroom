@@ -1,6 +1,9 @@
 # Changes
 
-## [Unreleased]
+## 0.2.11 (2026-12-26) — BETA
+
+Needs Moodle 5.3 (5.3.0 or later). Talking with AI characters by voice, without hands. No database change.
+AI characters come with the plugin AI Characters (vrroomcharacter_ai); for talking without hands use its 0.1.3 or later.
 
 ### New
 

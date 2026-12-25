@@ -5,6 +5,11 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-26
+
+Version 2026122600, no database change. Released with it: `vrroomruntime_builtin` 0.2.11 (2026122600). The templates and the
+simulations are unchanged. For talking without hands use `vrroomcharacter_ai` 0.1.3 or later, which keeps noise from being sent.
+
 ### Added
 
 - The speech bubble of a talk with an AI character shows the talk as a chat: every line of the student's and the character's, with who
