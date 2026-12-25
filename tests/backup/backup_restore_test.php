@@ -814,6 +814,65 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * Rooms whose question sits in the bank of another course: a walk and an escape chain.
+     *
+     * @return array[]
+     */
+    public static function other_course_bank_provider(): array {
+        return [
+            'gallery' => [['stationtitles' => 'Vase|Portrait', 'stationquestions' => 'Q1|'], 'stations', 0],
+            'escape' => [
+                [
+                    'template' => 'escape',
+                    'puzzletitles' => 'Desk|Safe',
+                    'puzzlelocks' => 'key|question',
+                    'puzzlequestions' => '|Q1',
+                ],
+                'puzzles',
+                1,
+            ],
+        ];
+    }
+
+    /**
+     * The question sits in the bank of another course that is still there. Core points the restored slot back at that question
+     * and clears its temporary copy away: the room's settings name the same question as the slot, not the copy.
+     *
+     * @dataProvider other_course_bank_provider
+     * @param array $settings The room's settings for the generator.
+     * @param string $list The list in the stored settings that names the question.
+     * @param int $index Which one of the list.
+     */
+    public function test_backup_restore_question_in_the_bank_of_another_course(array $settings, string $list, int $index): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $other = $generator->create_course();
+        $qbank = $generator->create_module('qbank', ['course' => $other->id]);
+        $qgen = $generator->get_plugin_generator('core_question');
+        $category = $qgen->create_question_category(['contextid' => \context_module::instance($qbank->cmid)->id]);
+        $question = $qgen->create_question('truefalse', null, ['category' => $category->id, 'name' => 'Q1']);
+        $course = $generator->create_course();
+        $module = $generator->create_module('vrroom', ['course' => $course->id, 'name' => 'Room'] + $settings);
+        $cm = get_coursemodule_from_id('vrroom', $module->cmid, 0, false, MUST_EXIST);
+
+        [$new] = $this->get_restored($this->backup_and_restore($course, $cm, false));
+
+        $slot = $DB->get_record('vrroom_slots', ['vrroomid' => $new->id], '*', MUST_EXIST);
+        $used = (int)$DB->get_field(
+            'question_references',
+            'questionbankentryid',
+            ['component' => 'mod_vrroom', 'questionarea' => 'slot', 'itemid' => $slot->id],
+            MUST_EXIST
+        );
+        $this->assertEquals($question->questionbankentryid, $used);
+        $named = (int)json_decode($new->templateconfig)->{$list}[$index]->questionbankentryid;
+        $this->assertSame($used, $named);
+        $this->assertNull(\mod_vrroom\local\questions\bank::validate_entry($named, (int)$new->course, [$named]));
+    }
+
+    /**
      * Content links in the intro are encoded on backup.
      */
     public function test_encode_content_links(): void {

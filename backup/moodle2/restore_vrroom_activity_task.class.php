@@ -52,7 +52,7 @@ class restore_vrroom_activity_task extends restore_activity_task {
      * restored copy of it, wherever it stands (a house rule's until and from, a person's dialogue starts, a screen's
      * entries, at any depth of not, all and any: id_paths). An activity the backup did not hold keeps its id (the same
      * course when duplicating; elsewhere it is never met, and the editor shows it as no longer in the course). A scene
-     * with no such condition is not written again.
+     * with no such condition is not written again. The settings name the questions the slots use.
      *
      * @return void
      */
@@ -60,6 +60,7 @@ class restore_vrroom_activity_task extends restore_activity_task {
         global $DB;
         $vrroomid = (int)$this->get_activityid();
         $restoreid = $this->get_restoreid();
+        $this->follow_original_questions($vrroomid);
         $cmid = function ($old) use ($restoreid) {
             if (!is_int($old)) {
                 return $old;
@@ -81,6 +82,57 @@ class restore_vrroom_activity_task extends restore_activity_task {
                     ['id' => $row->id]
                 );
             }
+        }
+    }
+
+    /**
+     * Questions in a bank the backup did not hold, on the site it was made on: core has by now pointed the slots back at the
+     * original questions and cleared their temporary copies away (restore_move_module_questions_categories). The room's
+     * settings still name the copies; they name what the slots use.
+     *
+     * @param int $vrroomid The restored activity.
+     * @return void
+     */
+    private function follow_original_questions(int $vrroomid): void {
+        global $DB;
+        $vrroom = $DB->get_record('vrroom', ['id' => $vrroomid], 'id, template, templateconfig');
+        $config = $vrroom ? json_decode((string)$vrroom->templateconfig) : null;
+        if (!$config instanceof stdClass) {
+            return;
+        }
+        $used = $DB->get_fieldset_sql(
+            "SELECT DISTINCT qr.questionbankentryid
+               FROM {question_references} qr
+               JOIN {vrroom_slots} s ON s.id = qr.itemid
+              WHERE qr.component = :component AND qr.questionarea = :area AND s.vrroomid = :vrroomid",
+            ['component' => 'mod_vrroom', 'area' => 'slot', 'vrroomid' => $vrroomid]
+        );
+        // The number of each original's copy => the original.
+        $originals = [];
+        foreach ($used as $entryid) {
+            $copy = restore_dbops::get_backup_ids_record($this->get_restoreid(), 'question_bank_entry', $entryid);
+            if ($copy && (int)$copy->newitemid > 0) {
+                $originals[(int)$copy->newitemid] = (int)$entryid;
+            }
+        }
+        // A copy that a slot does use stays.
+        $originals = array_diff_key($originals, array_flip($used));
+        if (!$originals) {
+            return;
+        }
+        try {
+            $template = \mod_vrroom\local\template\registry::get((string)$vrroom->template);
+        } catch (\moodle_exception $e) {
+            // The template is not installed on this site: its settings stay as they were.
+            return;
+        }
+        if ($template->remap_question_entries($config, fn(int $id): int => $originals[$id] ?? $id)) {
+            $DB->set_field(
+                'vrroom',
+                'templateconfig',
+                json_encode($config, \mod_vrroom\local\instance_manager::JSON_FLAGS),
+                ['id' => $vrroomid]
+            );
         }
     }
 
