@@ -379,6 +379,7 @@ every key in use. The main ones:
 | `props` | Models a thing in the room can be, each `{name, file, size}` (`models/<name>.glb`, at most 200 KB) |
 | `figures` | People of another kind: models the room's characters can look like (section 7.1) |
 | `view`, `sky`, `lights`, `lightmap`, `env` | How the room is lit and what is outside it |
+| `disc` | A sun or moon that the room's fog leaves out: `{yaw, height, size, color, soft}`, each optional. `yaw` is its direction in degrees as a start point's, `height` how many degrees above the horizon it stands (-10 to 90), `size` how many degrees wide it is (0.5 to 60), `soft` how much of it fades towards the edge (0 to 1). What stands in front of it covers it; where the fog has the colour of the sky, only as much as the fog lets it be seen, and the disc ends at the horizon. If the room has a sky dome, name that object `sky`: the disc is drawn just in front of it. The room editor can change it or leave it out |
 | `ambient` | A sound heard all round the room, over and over: `{src, gain, credit}`. `src` is an `.mp3` or `.ogg` file beside `room.glb` (`.mp3` plays everywhere), `gain` how loud it is (0 to 1; 0.35 if left out), `credit` who made it and under what terms, which is needed and shown with the room's credits. It starts at the visitor's first click or key, goes quiet with the room's sound button, and drops while somebody speaks. Over 5 MB the checker warns |
 | `thunder` | The thunder of a room's `storm` (below), once after each flash: `{src, gain, credit}`, as `ambient`. Use a recording of far thunder; without one the lightning is silent |
 | `weathers` | What the room looks like in a weather the activity or a rule turns it to: `[{name, sky, light, fog, tint, dim, particles}]`. `name` is `rain`, `snow`, `autumn`, `winter`, `spring`, `summer`, `storm`, `mist`, `sand` or `ash`; `sky` and `light` are colours, `fog` is `{color, near, far}`, `tint` is `{material: colour}` or `{material: {color, mix}}`, `dim` is how much of the light is left (0.3 to 1). `particles` is where it falls or blows: `{area: {center, size}, follow, keepout}`, in metres; with `follow` the area goes with the visitor, and `keepout` is up to 8 dry boxes `{min, max}`. A `storm` has soft lightning far off, a slow swell of light every 7 to 13 seconds. For somebody who asks for less movement nothing falls or flashes; the light, the sky and the fog stay |
@@ -391,7 +392,8 @@ every key in use. The main ones:
   for what loads well on phones.
 - **Fog:** where a room's fog has the colour of its sky (one plain colour), a model that lies wholly behind the end of
   the fog is not drawn. In a wide outdoor room, cut the ground and the trees into pieces of 20 to 30 m, so that whole
-  pieces can be left out: one piece that reaches across the room is drawn from everywhere.
+  pieces can be left out: one piece that reaches across the room is drawn from everywhere. The fog hides the sky too; a sun
+  or moon to be seen through it is the key `disc`.
 - **Check against a working room:** the checker runs the same checks as a site does on a built-in room, and names the
   key and the problem.
 

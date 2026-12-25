@@ -115,7 +115,7 @@ final class environment_registry {
     public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'thunder', 'env', 'roleplay', 'slides', 'slots',
         'seats', 'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs', 'audience', 'movement', 'keepout', 'spawns',
         'zones', 'spots', 'cameras', 'doors', 'exhibits', 'moods', 'parts', 'props', 'figures', 'screens',
-        'weathers'];
+        'weathers', 'disc'];
     /** @var string[] A room's movement: "fly" makes flying the only pace (no walking, no landing, no floor). */
     public const MOVEMENTS = ['fly'];
     /** @var string[] The room keys of named places for house rules and cut scenes (VRRoom, 2026-12-13). */
@@ -1185,6 +1185,9 @@ final class environment_registry {
 
         if (array_key_exists('sky', $room) && !self::is_colour($room['sky'])) {
             $errors[] = get_string('roomcheck_colour', 'mod_vrroom', 'sky');
+        }
+        if (array_key_exists('disc', $room) && !sky_disc::is_valid($room['disc'])) {
+            $errors[] = get_string('roomcheck_disc', 'mod_vrroom');
         }
         if (array_key_exists('lights', $room) && !self::check_lights($room['lights'])) {
             $errors[] = get_string('roomcheck_lights', 'mod_vrroom');
@@ -2719,6 +2722,8 @@ final class environment_registry {
             'moods' => room_looks::def_moods($raw),
             // Its weathers and seasons, laid over the time of day (room_looks, contract C5).
             'weathers' => room_looks::def_weathers($raw),
+            // The sun or moon its fog leaves out (sky_disc).
+            'disc' => sky_disc::of_room($raw),
             'parts' => room_looks::def_parts($raw),
             'props' => room_looks::def_props($raw, fn(string $file) => self::file_url($pack, $room, $file)->out(false)),
             // The figures its people may look like (room_looks).

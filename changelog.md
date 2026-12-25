@@ -21,6 +21,9 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 - Rule actions **Call a lightning strike** and **Let a place draw lightning** (the next strike can go there); tasks and rules can
   wait for a strike on a place. Everybody in a live room sees the same strikes, and the list view says those of the story.
 - The story check warns of a place that names a part of the room's model that is not there or is more than one thing.
+- **A sun or moon that fog does not hide.** In the room editor, under the room's surroundings: "Sun or moon", with its direction,
+  height, size, colour and soft edge; in a package the room's key `disc`. Hills and houses in front of it cover it, as much as
+  they can still be seen themselves.
 - **Ring in the middle** is a choice among the view options in the room's toolbar, off to begin with and remembered for each
   person. The ring in the middle of the picture used to be there always.
 - A backup made with "Include files" off says in its log which VR rooms leave their files behind.

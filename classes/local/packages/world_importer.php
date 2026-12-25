@@ -618,7 +618,7 @@ final class world_importer {
 
     /**
      * A room's surroundings: always the world's own copy of the room (its package, now the activity's); a scene
-     * document that already had a room keeps its sky, lights and walkable bounds.
+     * document that already had a room keeps its sky, its sun or moon, its lights and walkable bounds.
      *
      * @param mixed $environment The scene document's environment.
      * @param array $def The room kept from the world.
@@ -627,7 +627,7 @@ final class world_importer {
     private static function surroundings($environment, array $def): array {
         $kept = $def['environment'];
         if (is_array($environment) && ($environment['type'] ?? null) === 'pack') {
-            foreach (['sky', 'lights', 'bounds'] as $key) {
+            foreach (['sky', 'lights', 'bounds', 'disc'] as $key) {
                 if (array_key_exists($key, $environment)) {
                     $kept[$key] = $environment[$key];
                 }

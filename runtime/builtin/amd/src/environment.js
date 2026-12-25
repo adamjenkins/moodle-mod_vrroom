@@ -36,6 +36,7 @@
  */
 
 import {quicken} from 'vrroomruntime_builtin/quickrays';
+import {createSkyDisc, discOf} from 'vrroomruntime_builtin/skydisc';
 
 /** Wall thickness of the hall preset in metres. */
 const WALL = 0.2;
@@ -853,6 +854,9 @@ export const buildEnvironment = (THREE, environment, loader, resolveUrl = null, 
     addLights(THREE, env.lights, group, env);
     const background = colour(THREE, env.sky, '#20242a');
     const shell = [];
+    // The sun or moon that the fog leaves out (skydisc.js).
+    const disc = discOf(env);
+    const addDisc = (model) => disc && group.add(createSkyDisc(THREE, disc, model));
     let url = null;
     if (env.type === 'model' && env.file) {
         url = resolveUrl ? resolveUrl(env.file) : (env.file.url || null);
@@ -876,6 +880,7 @@ export const buildEnvironment = (THREE, environment, loader, resolveUrl = null, 
                 // Walking, the gaze and every pointer cast rays at the room all the time.
                 quicken(model);
             }
+            addDisc(model);
             let bounds = readBounds(env.bounds);
             if (!bounds && model) {
                 const box = new THREE.Box3().setFromObject(model);
@@ -899,6 +904,7 @@ export const buildEnvironment = (THREE, environment, loader, resolveUrl = null, 
     } else {
         ceiling = buildHall(THREE, shape, group, shell);
     }
+    addDisc(null);
     let bounds = readBounds(env.bounds);
     if (!bounds) {
         if (shape.kind === 'courtyard') {
