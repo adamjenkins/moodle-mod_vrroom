@@ -70,10 +70,14 @@ export const INFLOW = {
     },
 };
 
-/** The two arterial valves (02-heart-motion.md M59, M62, M64, M65): heights above the ring, in millimetres. */
+/**
+ * The two arterial valves (02-heart-motion.md M59, M62, M64, M65): heights above the ring, in millimetres. The lung trunk leans to
+ * the side where its right and left cusp meet (0 degrees) and its wall opens into the branches there: that corner hangs
+ * lower than the other two, where the wall still is.
+ */
 export const OUTFLOW = {
     aortic: {thick: 0.8, post: 17.9, wide: 13.6, edge: 8.9, meet: 3.1, open: 9.2},
-    pulmonary: {thick: 0.7, post: 17.5, wide: 14.2, edge: 7, meet: 2.3, open: 12.4},
+    pulmonary: {thick: 0.7, post: 17.5, wide: 14.2, edge: 7, meet: 2.3, open: 12.4, low: {0: 12}},
 };
 
 /**
@@ -226,14 +230,15 @@ export const outflow = (spec, ring) => {
         for (let i = 0; i <= STRIPS; i++) {
             const u = 2 * i / STRIPS - 1;
             const side = Math.abs(u);
-            const up = spec.post * Math.pow(side, 2.2);
-            const wall = ring.wall ? foot + (wallAt(middle + 60 * u, up) - foot) * Math.min(1, up / 3)
+            const plane = middle + 60 * Math.sign(u || 1);
+            const post = (spec.low && spec.low[(plane + 360) % 360]) || spec.post;
+            const up = post * Math.pow(side, 2.2);
+            const wall = ring.wall ? wallAt(middle + 60 * u, up)
                 : foot + (spec.wide - foot) * Math.min(1, up / spec.post * 1.2) + 1.2 * Math.sin(Math.PI * side);
             const hinge = place(wall, middle + 60 * u, up);
-            const plane = middle + 60 * Math.sign(u || 1);
             // The free edge: from the top of the arch down to the middle.
-            const out = wallAt(plane, spec.post) * Math.pow(side, 1.15);
-            const edge = place(out, plane, spec.edge + (spec.post - spec.edge) * Math.pow(side, 1.3));
+            const out = wallAt(plane, post) * Math.pow(side, 1.15);
+            const edge = place(out, plane, spec.edge + (post - spec.edge) * Math.pow(side, 1.3));
             const meet = spec.meet * (1 - Math.pow(side, 3)) * (1 + 0.5 * Math.sin(Math.PI * side));
             const touch = add(edge, level(spec.edge).n, -meet);
             const belly = add(mix(hinge, touch, 0.5), ring.n, -1.6 * (1 - side));
