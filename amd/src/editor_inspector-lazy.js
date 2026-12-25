@@ -42,6 +42,7 @@ import {boundsOf, envKey, fitToEnvironment, floorOf, keepInside, moveStation} fr
 import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
 import {KIND as ROOMLABEL, MAX_COORD, MAX_SIZE, MAX_TEXT, MIN_SIZE, clampSize, setLabelField}
     from 'mod_vrroom/editor_roomlabels-lazy';
+import {DISC_STRINGS, applyDisc, discFields} from 'mod_vrroom/editor_skydisc-lazy';
 import {STRIKE_STRINGS, applyStrike, strikeFields} from 'mod_vrroom/editor_strikes-lazy';
 import {LINE_STRINGS, applyLine, hasLine, lineFields} from 'mod_vrroom/editor_lines-lazy';
 import {drawHelp} from 'mod_vrroom/editor_help';
@@ -83,6 +84,7 @@ const STRINGKEYS = [
     'editorphysicssource', 'editorphysicssource_none', 'editorphysicssource_water', 'editorphysicsplate',
     'editorphysicsplateweight', 'editorphysicsplateopens', 'editorphysicsscenecalm', 'editorphysicscountlarge',
     'editorphysicsgapzero', 'editorguidesroom', 'editorportalbeyond', 'editorportalframe', ...LINE_STRINGS, ...STRIKE_STRINGS,
+    ...DISC_STRINGS,
 ];
 
 /** @var {number} Most people a thing too heavy for one may need (scene_validator::MAX_NEEDS). */
@@ -942,6 +944,9 @@ const start = (container, model, context, str) => {
             }
             fields.push(field('environment-sky', str.editorsky, 'environment.sky', 'colour',
                 {value: /^#[0-9a-fA-F]{6}$/.test(env.sky || '') ? env.sky.toLowerCase() : '#20242a'}));
+            if (!photo) {
+                fields.push(...discFields(env, roomOf(env), str, field));
+            }
             // Whom the room's guides know: guide.js nextTask().
             if (scene.guides === 'room' || (Array.isArray(scene.characters) && scene.characters.some((c) => c.guide === true))) {
                 fields.push(field('scene-guides', str.editorguidesroom, 'guides', 'sceneguides',
@@ -1317,6 +1322,9 @@ const start = (container, model, context, str) => {
             case 'line':
                 return applyLine(scene, target, path.slice('line.'.length), raw,
                     {newId: model.newId, barrier: str.editorridebarrier});
+            case 'skydisc':
+                return isObject(scene.environment)
+                    && applyDisc(scene.environment, roomOf(scene.environment), path.slice('skydisc.'.length), raw);
             case 'strike':
                 return applyStrike(scene, target, path.slice('strike.'.length), raw);
             case 'physics':

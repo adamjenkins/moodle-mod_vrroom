@@ -55,7 +55,7 @@ final class scene_formatter {
 
     /** @var string[] What the editor and the check of a room know of a scene's surroundings as stored: all of it is sent. */
     public const ENVIRONMENT_KEYS_STORED = ['type', 'preset', 'pack', 'room', 'file', 'shape', 'sky', 'bounds', 'lights',
-        'northoffset'];
+        'northoffset', 'disc'];
 
     /** @var string[] File areas a scene may reference (mod_vrroom's own areas). */
     public const FILE_AREAS = ['models', 'media', 'environment', 'assets'];
@@ -641,6 +641,10 @@ final class scene_formatter {
             if (!empty($def[$key])) {
                 $environment[$key] = $def[$key];
             }
+        }
+        // The room's sun or moon, unless the scene has its own or none (sky_disc).
+        if (!empty($def['disc']) && !array_key_exists('disc', $environment)) {
+            $environment['disc'] = $def['disc'];
         }
         return $environment;
     }

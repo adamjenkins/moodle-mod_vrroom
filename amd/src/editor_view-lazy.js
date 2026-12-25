@@ -55,6 +55,7 @@ import {createLinesLayer} from 'mod_vrroom/editor_lines-lazy';
 import {createPeopleLayer, personOfHit} from 'mod_vrroom/editor_people-lazy';
 import {createNavigator} from 'mod_vrroom/editor_navigate-lazy';
 import {canPaintAt, init as initPaint, layOn, rotationOn} from 'mod_vrroom/editor_paint-lazy';
+import {shownDisc} from 'mod_vrroom/editor_skydisc-lazy';
 import {KIND as ROOMLABEL, clampPosition, drawnKey, labelIdOf, labelObject, labelsOf, positionsOf}
     from 'mod_vrroom/editor_roomlabels-lazy';
 
@@ -867,6 +868,9 @@ export const init = (stage, model, context) => {
         if (walkdata && walkdata.walk && doc.environment) {
             // The room's walk mesh: Walk goes where a visitor can (floors, stairs, upper levels).
             doc.environment.walk = walkdata.walk;
+        }
+        if (doc.environment && !photo) {
+            doc.environment.disc = shownDisc(doc.environment, walkdata);
         }
         if (photo && doc.environment.file) {
             // Smaller copies of the photo, when the server lists them with the asset (the run mode picks one).

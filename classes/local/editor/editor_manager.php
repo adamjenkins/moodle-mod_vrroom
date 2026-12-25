@@ -1874,6 +1874,7 @@ final class editor_manager {
             'group' => $def['group'],
             'sky' => $def['sky'],
             'lights' => $def['lights'],
+            'disc' => $def['disc'] ?? null,
             'bounds' => $def['bounds'],
             'spawn' => $def['spawn'],
             'url' => $def['url'],

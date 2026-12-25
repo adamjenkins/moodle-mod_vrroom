@@ -27,6 +27,9 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 - **A model's animation can play once** and then stand still when a rule starts it, instead of going round and round; for one that
   goes round, the maker can choose the moment at which it stands for people who want less movement.
 - **A rule can wait up to 30 seconds** before it does something (it was 10).
+- **A sun or moon that fog does not hide.** In the room editor, under the room's surroundings: "Sun or moon", with its direction,
+  height, size, colour and soft edge; in a package the room's key `disc`. Hills and houses in front of it cover it, as much as
+  they can still be seen themselves.
 - **Ring in the middle** is a choice among the view options in the room's toolbar, off to begin with and remembered for each
   person. The ring in the middle of the picture used to be there always.
 - A backup made with "Include files" off says in its log which VR rooms leave their files behind.

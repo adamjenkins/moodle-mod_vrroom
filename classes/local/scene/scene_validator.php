@@ -210,7 +210,7 @@ final class scene_validator {
     /** @var float Farthest placement distance, in metres. */
     public const PLACEMENT_MAX_DISTANCE = 40.0;
     /** @var string[] Environment keys a 360° photo room must not carry. */
-    public const PANORAMA_FORBIDDEN_KEYS = ['bounds', 'lights', 'shape'];
+    public const PANORAMA_FORBIDDEN_KEYS = ['bounds', 'lights', 'shape', 'disc'];
 
     /**
      * Check a room's own role-play places (roleplaces: the activity's edited copy of its surroundings' role-play
@@ -2117,6 +2117,11 @@ final class scene_validator {
         }
         if (array_key_exists('sky', $environment) && !self::is_colour($environment['sky'])) {
             $errors[] = get_string('scenecheck_environment_sky_rrggbb_colour', 'mod_vrroom');
+        }
+        // False: the room's own sun or moon is left out.
+        $disc = $environment['disc'] ?? false;
+        if ($disc !== false && !sky_disc::is_valid($disc)) {
+            $errors[] = get_string('scenecheck_environment_disc', 'mod_vrroom');
         }
         if (array_key_exists('bounds', $environment)) {
             $bounds = $environment['bounds'];
