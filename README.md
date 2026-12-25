@@ -42,7 +42,7 @@ The plugin includes these sub-plugins, which install with it:
 | `vrroomsim_particles` | `sim/particles` | The simulation *Particles in a box*. |
 | `vrroomsim_orrery` | `sim/orrery` | The simulation *Sun, Earth and Moon*. |
 | `vrroomsim_numbers` | `sim/numbers` | Machines for fractions, ratios, decimals and gears. |
-| `vrroomsim_phenomena` | `sim/phenomena` | Phenomena one can stop, slow down and open. |
+| `vrroomsim_phenomena` | `sim/phenomena` | Thirty-two phenomena to stop, slow down and open, from the beating heart to the jet engine. |
 
 On installation the plugin registers the `.glb` file type (`model/gltf-binary`) if the site does
 not have it yet, so teachers can upload 3D models. Uninstalling the plugin removes it again.
@@ -76,19 +76,19 @@ objectives and recorded statements under *Reports* and can delete attempts there
 
 - Computer: W and S or the up and down arrows to walk (Shift to go faster), A and D or the left
   and right arrows to turn, Q and E to step sideways, drag to look around, click
-  the floor to walk there, click a station's marker to open it, Enter to open what is in the middle
-  of the screen.
+  the floor to walk there, click a station's marker to open it, Page Up and Page Down to look up and down, Enter to
+  open what is in the middle of the screen or, with nothing there, the nearest thing in front of you (its outline and name show which).
 - Touch screen: the stick at the bottom left to move, drag to look around, tap to walk or open.
 - Walls, furniture and 3D models stop you; you slide along them instead of walking through.
 - **Fullscreen** is a button over the room. **View settings** (the gear; on a phone under *More*) has three drag settings, saved as the user's Moodle
   preferences so they apply in every VR room and on every device: *Reverse left/right drag*,
-  *Reverse up/down drag* and *Lock up/down drag* (the view stays level).
+  *Reverse up/down drag* and *Lock up/down drag* (the view stays level). *Ring in the middle* is saved the same way.
 - On a VR headset (and, as extras, AR on Android phones and mixed reality on passthrough headsets)
   *Enter VR* / *Enter AR* / *Enter mixed reality* buttons appear. They need HTTPS.
 
 ## What is included
 
-The current release is 0.2.9 (BETA); `CHANGES.md` lists what it adds and its known gaps. The code includes:
+The current release is 0.2.10 (BETA); `CHANGES.md` lists what it adds and its known gaps. The code includes:
 
 - The activity with scenes, task graph (objectives and rules), attempts, grading and completion.
 - The built-in viewer for desktop and phone browsers, with WebXR for VR headsets (and AR and mixed
@@ -115,9 +115,12 @@ The current release is 0.2.9 (BETA); `CHANGES.md` lists what it adds and its kno
   can move and re-word.
 - Room and exhibit packages (below), with exhibits that can be taken apart, cut open, seen through, played in time,
   read off gauges and gone inside, and simulation modules for exhibits (the bundled "Particles in a box", "Sun,
-  Earth and Moon" in the Space room, and machines for fractions, ratios, decimals and gears, worked by mouse, finger or keyboard).
+  Earth and Moon" in the Space room, machines for fractions, ratios, decimals and gears, worked by mouse, finger or keyboard, and
+  thirty-two phenomena, among them the beating heart, breathing, engines, tides and a volcano).
+- Rides (a boat, a cart, a lift) that carry a visitor from stop to stop, lightning that strikes chosen places in a storm, and rules
+  that wait for several tasks, have a condition, or move a thing.
 - People in a room who talk with the visitor in conversations with choices, ask the activity's questions, give directions,
-  lead the way, take visitors on a guided tour and have something to do on their rounds; cats, a dog, a parrot, birds, a hen.
+  lead the way, walk with the visitor from room to room, take visitors on a guided tour and have something to do on their rounds; cats, a dog, a parrot, birds, a hen.
 - Paint on walls and floors: marks, words and pictures.
 - In live rooms: raising a hand and giving someone the floor, dancing, and everyone seeing the same exhibits,
   slides, cats and walking people; shared meters and tasks, roles with a limit, group tasks, and things too heavy for

@@ -5,10 +5,33 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
-Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
+## [0.2.10] - 2026-12-25
+
+Version 2026122500, with a database change: `vrroom_packages` gains `missing`. New bundled simulation `vrroomsim_phenomena` 0.1.0
+(2026122400). Released with it: `vrroomruntime_builtin` 0.2.10 (2026122500). The templates and the other simulations are unchanged.
 
 ### Added
 
+- `vrroomsim_phenomena`: 32 exhibits to stop at their named moments, slow down and, where there is something inside, open, each with its
+  settings and readouts, in the room editor among the exhibits and in the list view. Body and life: beating heart, breathing, ear, eye,
+  muscle, nephron, nerve impulse, leaf, cell division, from DNA to protein. Matter: ice, water and steam, salt dissolving, electrolysis.
+  Earth: earthquake waves, subduction zone, volcano, tides. Machines: four-cylinder, two-stroke and Wankel engines, turbofan, steam
+  engine, differential, DC motor, three-phase generator, refrigerator, pendulum clock, canal lock. Physics: lenses, ripple tank,
+  resonance, throwing a ball. The models of the ear, of breathing and of the heart are made from CC BY 4.0 sources, named in
+  `thirdpartylibs.xml`. English only so far.
+- **Rides along a line**: a boat, a cart, a whale or a lift carries a visitor from stop to stop, there and back, round or once; it sets
+  off when somebody gets on, when a rule sends it or by a timetable. Points, stops and barriers in the room editor; tasks and rules can
+  wait for arriving and leaving. With less movement one goes from stop to stop in a short fade, or chooses to ride along. The story
+  check warns of a stop without a barrier, one outside the walkable part, and a ride nothing sends.
+- **Figures**: a room package can bring people who are not human avatars (`figures`), chosen in the room editor; they talk, greet, walk
+  at their own pace and sit, and may be up to 5 m tall.
+- Weathers **storm** (soft lightning far off, with the room's own thunder), **mist**, **blowing sand** and **falling ash**, for rooms
+  that declare them.
+- A room package can bring the sound heard all round its room (MP3 or Ogg), told by its bytes and only with a credit.
+- Doors: without a frame, with a light of another colour, or with a picture of the place beyond.
+- "Guides speak of this room only", in a room's surroundings; a guide also says when the way on is open.
+- **Meters in common**: when a world is added to an activity, its meter can be one with the activity's meter of the same id, as the
+  same level or added up. Chosen in the room editor.
 - **By keyboard alone, Enter takes what is near**: with nothing to use in the middle of the view it takes the nearest thing in
   front of one, up to 2.5 m away and in plain sight, a bowl on the ground or a bell overhead too. Its outline and its name show
   beforehand which it is, and a screen reader says it. Page Up and Page Down look up and down while walking; at a lectern they
@@ -49,6 +72,15 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
   person. The ring in the middle of the picture used to be there always.
 - A backup made with "Include files" off says in its log which VR rooms leave their files behind.
 
+### Changed
+
+- The ring in the middle of the picture is off to begin with ("Ring in the middle", under Added).
+- An exhibit's panel on an upright phone is a sheet at the foot; the picture moves up over it, and walking away folds it to its title.
+  A room without tasks shows no task button.
+- What lies wholly behind the end of a room's fog is not drawn, where the background has the fog's colour.
+- A solid exhibit is not walked through, and a path or a jump does not end inside it.
+- The README says how to have a web server compress what a room sends, and why backups need "Include files".
+
 ### Fixed
 
 - **A long "About this exhibit" can be read to its end** on a low screen: it scrolls inside the exhibit's panel, with the wheel, a
@@ -86,6 +118,21 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
   site (uploaded to the activity, to another one or to the library), the rooms are whole again.
 - A room that used an uploaded picture, model or sound was built again from its template when that file was not in the backup, and
   the work done in the room editor was gone. The room now stays as it was made.
+- A rule whose condition cannot be read never runs. The room editor and the story check already warned of it.
+- One's own lightning, and the storm's, no longer wait behind strikes that others in a live room set off; of several strikes told for
+  one place at once, one is shown.
+- Names of places that draw lightning and of a ride's stops go through the site's filters, as other names do (several languages).
+- A package whose `package.json` has a list where a word belongs is refused with a message instead of an error page.
+- A model with points far above any figure, or with a great many meshes for afar, no longer takes long to check or to show.
+
+### Security
+
+- A restored room package or exhibit is read again from its own package file, which must be the one its record names. Its texts,
+  its description and its files come from there, not from what else the backup holds.
+- A picture in a question's general feedback is not served for an earlier try while the question is open again.
+- Live rooms: somebody back after more than 20 seconds of silence gets into a full room neither by listening nor by sending, and rooms
+  whose people are only silent count towards the most rooms allowed.
+- The privacy metadata names Moodle's messaging, through which reports about people in live rooms go out.
 
 ## [0.2.9] - 2026-12-24
 
