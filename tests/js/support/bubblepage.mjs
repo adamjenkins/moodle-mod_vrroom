@@ -33,6 +33,13 @@ export class El {
             remove: (...c) => c.forEach((one) => this.classes.delete(one)), contains: (c) => this.classes.has(c),
             toggle: (c, on = !this.classes.has(c)) => (on ? this.classes.add(c) : this.classes.delete(c))};
     }
+    cloneNode() {
+        const copy = new El(this.tag);
+        copy.className = this.className;
+        copy.words = this.words;
+        copy.append(...this.kids.map((k) => (k instanceof El ? k.cloneNode() : k)));
+        return copy;
+    }
     contains(kid) {
         return kid === this || this.kids.some((k) => k instanceof El && k.contains(kid));
     }

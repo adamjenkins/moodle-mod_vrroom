@@ -129,7 +129,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertEqualsCanonicalizing(['vrroom_attempts', 'vrroom_events', 'vrroom_decks', 'vrroom_packages', 'vrroom_reports',
             'vrroom_overrides', 'core_message', 'core_question', 'core_xapi',
             'mod_vrroom_controlsseen', 'mod_vrroom_invertx', 'mod_vrroom_inverty', 'mod_vrroom_locky',
-            'mod_vrroom_middlering', 'mod_vrroom_movement', 'mod_vrroom_followview', 'mod_vrroom_storydismissed',
+            'mod_vrroom_middlering', 'mod_vrroom_movement', 'mod_vrroom_followview', 'mod_vrroom_autosend',
+            'mod_vrroom_storydismissed',
             'vrroomcharacter'], $names);
 
         $fields = [];
@@ -178,6 +179,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         set_user_preference('mod_vrroom_inverty', 0, $student);
         set_user_preference('mod_vrroom_locky', 1, $student);
         set_user_preference('mod_vrroom_movement', 'run', $student);
+        set_user_preference('mod_vrroom_autosend', 0, $student);
         set_user_preference('mod_vrroom_invertx', 1, $this->students[2]);
 
         provider::export_user_preferences((int)$student->id);
@@ -185,6 +187,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertSame(get_string('yes'), $prefs->mod_vrroom_invertx->value);
         $this->assertSame(get_string('no'), $prefs->mod_vrroom_inverty->value);
         $this->assertSame(get_string('yes'), $prefs->mod_vrroom_locky->value);
+        $this->assertSame(get_string('no'), $prefs->mod_vrroom_autosend->value);
         // The pace is exported as its word, not as yes or no.
         $this->assertSame(get_string('pace_run', 'mod_vrroom'), $prefs->mod_vrroom_movement->value);
         $this->assertSame(

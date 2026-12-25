@@ -5,6 +5,23 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The speech bubble of a talk with an AI character shows the talk as a chat: every line of the student's and the character's, with who
+  said it, about three turns in sight and the rest to scroll to. The newest line stays in sight unless the student has scrolled up.
+  The region is `role="log"` and the keyboard scrolls it. A scripted talk's bubble is as it was.
+- "Auto send speech", a checkbox beside Speak, on by default and kept for each user (new preference `mod_vrroom_autosend`, in the
+  launch config as `look.autosend`). What was heard is sent a second after it stands in the text box, unless the student types or
+  clicks there; when the character has answered and no voice sounds, the microphone opens again. It ends when nothing is heard, on
+  typing, on Hint, with the talk, or with a press of the button. Switched off, the words wait in the box for Send.
+- A character plugin's `listen()` is given `{quiet}`: true when the microphone opened by itself, so that hearing nothing needs no notice.
+
+### Changed
+
+- While it listens, the Speak button says "Stop listening" and does so; what was heard until then waits in the box.
+- What is heard is added to a line already begun in the text box; it replaced it.
+- After a character's answer the keyboard stays on the microphone button, in the room or in the talk's earlier lines if it was there.
+
 ## [0.2.10] - 2026-12-25
 
 Version 2026122500, with a database change: `vrroom_packages` gains `missing`. New bundled simulation `vrroomsim_phenomena` 0.1.0

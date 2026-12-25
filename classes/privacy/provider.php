@@ -48,7 +48,7 @@ class provider implements
     \core_privacy\local\request\user_preference_provider {
     /** @var string[] The user preferences VR room stores. */
     private const PREFERENCES = ['mod_vrroom_controlsseen', 'mod_vrroom_invertx', 'mod_vrroom_inverty', 'mod_vrroom_locky',
-        'mod_vrroom_middlering', 'mod_vrroom_movement', 'mod_vrroom_followview'];
+        'mod_vrroom_middlering', 'mod_vrroom_movement', 'mod_vrroom_followview', 'mod_vrroom_autosend'];
 
     /** @var string This component. */
     private const COMPONENT = 'mod_vrroom';
@@ -255,7 +255,7 @@ class provider implements
 
     /**
      * Export the user's VR room preferences (reversed and locked dragging, controls guide dismissed, the chosen pace,
-     * story problems dismissed).
+     * speech sent by itself, story problems dismissed).
      *
      * @param int $userid the user
      * @return void

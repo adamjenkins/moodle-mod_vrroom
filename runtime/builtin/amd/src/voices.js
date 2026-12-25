@@ -84,7 +84,7 @@ export const actionOf = (rules, effect) => {
  *     glitch whose words these are; free(id, start() → Promise, hush()): a free talk speaks by itself; call(effect, metres): a
  *     rule's say action has somebody call out → fn() → whether it is
  *     still to be heard; speaks(id): whether their line of a talk sounds, or is being fetched;
- *     stop(): the talk is over; room(ids): another room, with these people; dispose()
+ *     sounds(): whether anybody's does; stop(): the talk is over; room(ids): another room, with these people; dispose()
  */
 export const createVoices = (reader, env) => {
     let loading = null;
@@ -176,6 +176,7 @@ export const createVoices = (reader, env) => {
             }
             return () => !heard;
         },
+        sounds: () => !!now,
         speaks: (id) => !!now && now.talk && now.who === String(id),
         stop() {
             if (now && now.talk) {

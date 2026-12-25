@@ -1,5 +1,15 @@
 # Changes
 
+## [Unreleased]
+
+### New
+
+- **The talk with an AI character is a chat.** What you said and what the character said stay in the bubble, in order; after about
+  three turns it scrolls.
+- **Talking without hands.** What you say is sent by itself a second after it is heard, and after the character's answer the microphone
+  opens again. Click in the text box or type to keep the words back. A checkbox beside Speak, "Auto send speech", switches this off;
+  each person's choice is remembered.
+
 ## 0.2.10 (2026-12-25) — BETA
 
 Needs Moodle 5.3 (5.3.0 or later). Thirty-two exhibits that move, from the beating heart to the jet engine; rides, storms and

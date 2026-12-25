@@ -33,8 +33,9 @@
  *
  * The dialogue comes from a source with start() / choose(index) (DialogueSource): the scripted one here. A character
  * a character brain runs (its launch data carries brain: {name, module, config}) talks freely instead (freetalk.js):
- * the bubble shows a text box (and a microphone when the brain can listen), a progress bar and "Thinking..." while it
- * waits; any failure of the brain gives the scripted dialogue. The goal or effort ending of such a conversation is
+ * the bubble shows the talk as a chat (talklog.js), a text box (and a microphone when the brain can listen: talkmic.js), a
+ * progress bar and "Thinking..." while it waits;
+ * any failure of the brain gives the scripted dialogue. The goal or effort ending of such a conversation is
  * recorded by the server; the bubble only asks for the attempt's state afterwards (env.brainEnded()).
  *
  * Routines: stand (at its place), sit (on its seat), or patrol: walk between two to six points of the room on the
@@ -92,6 +93,8 @@ import {brainTalks, createFreeTalk, cleanLine, goalText, hintText, loadGoalWords
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
 import {createAside} from 'vrroomruntime_builtin/aside';
+import {createTalkLog, logHeight} from 'vrroomruntime_builtin/talklog';
+import {createTalkMic} from 'vrroomruntime_builtin/talkmic';
 import {createSpeaking} from 'vrroomruntime_builtin/speaking';
 import {HOME, WITH, createCompanion, guestsOf, isHere, isWith, stepsOf} from 'vrroomruntime_builtin/companion';
 import {createFigure, figureOf} from 'vrroomruntime_builtin/figure';
@@ -1186,7 +1189,8 @@ export const bubbleCovers = (at, size, box) => box.right > box.left && box.botto
  *     tour.js createTour(): may(), busy(), ride, follows(id), follow(id), stopFollow(), question(id), ask(id), onChange(state)),
  *     lookUp([x, y, z] of a face) → whether the view turns up to it, lookBack() (both optional: controls.js),
  *     foldRole(on, fresh) (optional: the bubble cannot clear the role-play prompt card, which folds to its badge; off once
- *     the bubble closes; fresh: a new talk begins)}
+ *     the bubble closes; fresh: a new talk begins), autosend (optional: false: what is heard in a free talk waits in the box for
+ *     Send), saveAutosend(on) (optional: the student chose)}
  * @returns {Object} {setRoom(root, doc, environment), click(ndc), activate(), posts(), seats(), close(),
  *     update(dt, nowms), applyRemote(list), state(), testBubble(), warn(id, line), areThere(),
  *     distanceOf(id), say(name, line, at), hush(), dispose()}
@@ -1273,7 +1277,16 @@ export const createCharacters = (THREE, env) => {
     const askbutton = document.createElement('button');
     askbutton.type = 'button';
     askbutton.className = 'btn btn-sm btn-secondary vrroom-npc-ask d-none';
-    sayform.append(saybox, saybutton, askbutton, micbutton);
+    // What is heard is sent by itself, or waits in the box: the student's choice, kept for every room.
+    const autolabel = document.createElement('label');
+    autolabel.className = 'vrroom-npc-auto d-none';
+    const autobox = document.createElement('input');
+    autobox.type = 'checkbox';
+    autobox.className = 'form-check-input vrroom-npc-autobox';
+    autobox.checked = env.autosend !== false;
+    const autowords = document.createElement('span');
+    autolabel.append(autobox, autowords);
+    sayform.append(saybox, saybutton, askbutton, micbutton, autolabel);
     const continuebutton = document.createElement('button');
     continuebutton.type = 'button';
     continuebutton.className = 'btn btn-sm btn-primary vrroom-npc-continue d-none';
@@ -1296,8 +1309,10 @@ export const createCharacters = (THREE, env) => {
     const tail = document.createElement('span');
     tail.className = 'vrroom-npc-tail d-none';
     tail.setAttribute('aria-hidden', 'true');
-    bubble.append(close, waitsign, heading, note, text, replies, replynews, free);
-    const words = {thinking: '', listening: '', moment: ''};
+    // A free conversation as a chat: the line is part of it then.
+    const chat = createTalkLog(text);
+    bubble.append(close, waitsign, heading, note, chat.element, text, replies, replynews, free);
+    const words = {thinking: '', listening: '', moment: '', speak: '', stop: ''};
     const glitchwords = glitchWords();
     const goalwords = {};
     loadGoalWords(getStrings).then((loaded) => Object.assign(goalwords, loaded)).catch((e) => Log.debug(e));
@@ -1308,9 +1323,15 @@ export const createCharacters = (THREE, env) => {
     const placewords = {};
     loadWords(getStrings).then((loaded) => Object.assign(placewords, loaded)).catch((e) => Log.debug(e));
     getStrings(['characterthinking', 'charactersend', 'charactermic', 'charactersaybox', 'charactercontinue',
-        'characterprogress', 'characterlistening', 'charactermoment', 'characterask'].map((key) => ({key: key,
+        'characterprogress', 'characterlistening', 'charactermoment', 'characterask', 'characterstop',
+        'characterautosend', 'characteryou', 'characterlog'].map((key) => ({key: key,
             component: 'vrroomruntime_builtin'})))
-        .then(([thinking, send, mic, sayboxlabel, cont, progresslabel, listening, moment, ask]) => {
+        .then(([thinking, send, mic, sayboxlabel, cont, progresslabel, listening, moment, ask, stop, autosend, you, log]) => {
+            words.speak = mic;
+            words.stop = stop;
+            autowords.textContent = autosend;
+            chat.words.you = you;
+            chat.element.setAttribute('aria-label', log);
             askbutton.textContent = ask;
             words.thinking = thinking;
             words.moment = moment;
@@ -3639,6 +3660,7 @@ export const createCharacters = (THREE, env) => {
             return;
         }
         if (open.free) {
+            open.mic.close();
             open.free.close();
             open.free = null;
         }
@@ -3733,17 +3755,23 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
-     * A free talk speaks with its own voice; nobody else does meanwhile.
+     * A free talk speaks with its own voice; nobody else does meanwhile. After it, or at once where nothing sounds, the student
+     * may speak.
      *
      * @param {Object} convo The conversation.
      * @param {Object} turn
      */
     const speakFreely = (convo, turn) => {
         const {free: talk} = convo;
+        let voice = null;
+        const start = () => (voice = talk.speak(turn));
         if (env.voices) {
-            env.voices.free(convo.person.data.id, () => talk.speak(turn), () => talk.hush());
+            env.voices.free(convo.person.data.id, start, () => talk.hush());
         } else {
-            talk.speak(turn);
+            start();
+        }
+        if (turn.listen) {
+            Promise.resolve(voice).then(() => (open === convo ? convo.mic.answered() : null)).catch((e) => Log.debug(e));
         }
     };
 
@@ -3787,6 +3815,7 @@ export const createCharacters = (THREE, env) => {
         hush();
         showHint();
         unmarkGoal();
+        chat.end();
         free.classList.add('d-none');
         replies.classList.remove('d-none');
         if (open && !open.said && !open.tour && !open.person.along && typeof env.onTalk === 'function') {
@@ -4344,16 +4373,63 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * What goes on in a free conversation: the character thinks, or the student is listened to (the button ends it then).
+     *
+     * @param {boolean} [waiting] Whether the character is answering.
+     */
+    const showStatus = (waiting = !!open && !!open.free && open.free.isBusy()) => {
+        const listens = !!open && !!open.mic && open.mic.listens();
+        const idle = listens ? words.listening : '';
+        status.textContent = waiting ? words.thinking : idle;
+        micbutton.textContent = listens ? words.stop : words.speak;
+        micbutton.classList.toggle('vrroom-npc-listening', listens);
+    };
+
+    /**
      * Show the free-talk part of the bubble: waiting ("Thinking...") or taking the student's line.
      *
      * @param {boolean} waiting Whether the character is answering.
      */
     const freeWaiting = (waiting) => {
-        status.textContent = waiting ? words.thinking : '';
+        if (waiting && sayform.contains(document.activeElement)) {
+            // The keyboard's place is lost as it is switched off.
+            open.at = document.activeElement;
+        }
+        showStatus(waiting);
         saybox.disabled = waiting;
         saybutton.disabled = waiting;
         micbutton.disabled = waiting;
         askbutton.disabled = waiting;
+    };
+
+    /**
+     * The microphone and its checkbox, where the brain can listen and the talk goes on.
+     *
+     * @param {boolean} on
+     */
+    const showMic = (on) => {
+        micbutton.classList.toggle('d-none', !on);
+        autolabel.classList.toggle('d-none', !on);
+    };
+
+    /**
+     * After a turn the keyboard is in the text box, or on the microphone it was on. Whoever has gone elsewhere (the room, the
+     * talk's earlier lines) stays there.
+     *
+     * @param {Object} convo The conversation (open).
+     * @param {boolean} ended Whether only Continue is left.
+     */
+    const keepFocus = (convo, ended) => {
+        const now = document.activeElement;
+        const was = convo.at;
+        const lost = !convo.begun || !now || now === document.body || now === was;
+        convo.at = null;
+        convo.begun = true;
+        if (ended && now !== chat.element) {
+            continuebutton.focus({preventScroll: true});
+        } else if (lost) {
+            (was === micbutton || was === autobox ? was : saybox).focus({preventScroll: true});
+        }
     };
 
     /**
@@ -4368,25 +4444,35 @@ export const createCharacters = (THREE, env) => {
         free.classList.remove('d-none');
         sayform.classList.remove('d-none');
         continuebutton.classList.add('d-none');
-        micbutton.classList.toggle('d-none', !convo.free.canListen());
+        showMic(convo.free.canListen());
         askbutton.classList.add('d-none');
         freeWaiting(false);
+        chat.theirs(convo.person.name);
         showGlitch(convo.person, turn.glitch, () => hearAgain(convo, ''));
+        chat.keep();
+        convo.mic.answered();
     };
 
     /**
-     * The student answered a glitch: the turn held back shows at once, without the AI. What they said is theirs to send after
-     * reading it, unless it asked for the line again.
+     * The student answered a glitch: the turn held back shows at once, without the AI. What they wrote is theirs to send after
+     * reading it, unless it asked for the line again; what they spoke was said.
      *
      * @param {Object} convo The conversation (open).
      * @param {string} said Their words; '' for the button.
+     * @param {boolean} [spoken] Whether it went by itself.
      */
-    const hearAgain = (convo, said) => {
+    const hearAgain = (convo, said, spoken = false) => {
         const held = convo.held;
         convo.held = null;
+        const entry = said ? chat.mine(said, !spoken) : null;
+        if (!said) {
+            // The line itself, in place of what came through.
+            chat.replace();
+        }
         convo.free.repair(said).then((repair) => {
-            if (open === convo && said && !repair && !saybox.value) {
+            if (open === convo && said && !repair && !spoken && !saybox.value) {
                 saybox.value = said;
+                entry.remove();
             }
             return undefined;
         }).catch((e) => Log.debug(e));
@@ -4408,6 +4494,7 @@ export const createCharacters = (THREE, env) => {
             return;
         }
         heading.textContent = person.name;
+        chat.theirs(person.name);
         text.textContent = turn.text;
         replies.classList.add('d-none');
         free.classList.remove('d-none');
@@ -4420,7 +4507,7 @@ export const createCharacters = (THREE, env) => {
         const ended = turn.done !== false || turn.over === true;
         sayform.classList.toggle('d-none', ended);
         continuebutton.classList.toggle('d-none', !ended);
-        micbutton.classList.toggle('d-none', ended || !convo.free.canListen());
+        showMic(!ended && convo.free.canListen());
         askbutton.classList.toggle('d-none', ended || !convo.free.canHint());
         freeWaiting(false);
         saybox.disabled = !turn.listen;
@@ -4428,8 +4515,57 @@ export const createCharacters = (THREE, env) => {
         // The server recorded the ending. What it does in the room comes as the bubble closes, as after a script's: the
         // student reads the last line first, and a line said by someone else then has the room.
         convo.ended = turn.done !== false ? String(person.data.id) + '-' + turn.done : '';
-        (ended ? continuebutton : saybox).focus({preventScroll: true});
+        chat.keep();
+        keepFocus(convo, ended);
     };
+
+    /**
+     * The student's line goes to the character, and into the chat.
+     *
+     * @param {Object} convo The conversation (open).
+     * @param {boolean} spoken Whether it goes by itself.
+     * @returns {boolean} Whether it went.
+     */
+    const sendLine = (convo, spoken) => {
+        const said = cleanLine(saybox.value);
+        const held = !!convo.held && said !== '';
+        if (!held && (convo.held || !convo.free || !convo.free.say(said))) {
+            return false;
+        }
+        saybox.value = '';
+        if (spoken && env.announce) {
+            env.announce(chat.words.you + ': ' + said);
+        }
+        if (held) {
+            hearAgain(convo, said, spoken);
+        } else {
+            chat.mine(said, !spoken);
+        }
+        return true;
+    };
+
+    /**
+     * The student's voice in a free conversation.
+     *
+     * @param {Object} convo The conversation.
+     * @returns {Object} createTalkMic()
+     */
+    const micOf = (convo) => createTalkMic({
+        listen: (quietly) => convo.free.listen(quietly),
+        stop: () => (convo.free ? convo.free.stopListening() : null),
+        heard: (said) => {
+            saybox.value = cleanLine([saybox.value.trim(), said].filter((part) => part).join(' '));
+        },
+        send: () => sendLine(convo, true),
+        auto: () => autobox.checked,
+        waits: () => convo.free.isBusy() || (!!env.voices && env.voices.sounds()),
+        onChange: () => showStatus(),
+        onKept: () => {
+            if (!autobox.checked) {
+                saybox.focus({preventScroll: true});
+            }
+        },
+    });
 
     /**
      * Talk to a character a character brain runs: its module's source, else (on any failure) the scripted dialogue.
@@ -4452,11 +4588,12 @@ export const createCharacters = (THREE, env) => {
         text.textContent = '';
         showProgress(convo, null);
         saybox.value = '';
+        convo.mic = micOf(convo);
         replies.replaceChildren();
         replies.classList.add('d-none');
         sayform.classList.remove('d-none');
         continuebutton.classList.add('d-none');
-        micbutton.classList.add('d-none');
+        showMic(false);
         askbutton.classList.add('d-none');
         free.classList.remove('d-none');
         bubble.classList.remove('d-none');
@@ -4477,7 +4614,9 @@ export const createCharacters = (THREE, env) => {
             },
             onMoment: () => {
                 if (open === convo && words.moment) {
+                    chat.theirs(person.name, true);
                     text.textContent = words.moment;
+                    chat.keep();
                     if (env.announce) {
                         env.announce(person.name + ': ' + words.moment);
                     }
@@ -4499,7 +4638,9 @@ export const createCharacters = (THREE, env) => {
                 if (open !== convo) {
                     return;
                 }
+                convo.mic.close();
                 convo.free = null;
+                chat.end();
                 showHint();
                 show(convo.source.start());
             },
@@ -4509,19 +4650,17 @@ export const createCharacters = (THREE, env) => {
 
     sayform.addEventListener('submit', (e) => {
         e.preventDefault();
-        if (open && open.held) {
-            const said = cleanLine(saybox.value);
-            if (said) {
-                saybox.value = '';
-                hearAgain(open, said);
+        if (open && open.free) {
+            if (cleanLine(saybox.value)) {
+                open.mic.sent();
             }
-            return;
-        }
-        if (open && open.free && open.free.say(saybox.value)) {
-            saybox.value = '';
+            sendLine(open, false);
         }
     });
     saybox.addEventListener('keydown', (e) => {
+        if (open && open.free && !['Enter', 'Tab', 'Shift'].includes(e.key)) {
+            open.mic.touch();
+        }
         // Enter sends, Shift+Enter starts a new line.
         if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
             e.preventDefault();
@@ -4534,35 +4673,33 @@ export const createCharacters = (THREE, env) => {
     });
     askbutton.addEventListener('click', () => {
         if (open && open.free && !open.held) {
+            open.mic.stop();
             open.free.hint();
         }
     });
     saybox.addEventListener('input', () => {
         if (open && open.free) {
+            open.mic.stop();
             open.free.stir();
         }
     });
-    micbutton.addEventListener('click', () => {
-        const convo = open;
-        if (!convo || !convo.free || !convo.free.canListen()) {
-            return;
+    ['pointerdown', 'focus'].forEach((name) => saybox.addEventListener(name, () => {
+        if (open && open.free) {
+            open.mic.touch();
         }
-        micbutton.disabled = true;
-        status.textContent = words.listening;
-        convo.free.listen().then((heard) => {
-            if (open === convo && heard) {
-                // Put in the box for the student to check and send.
-                saybox.value = heard;
-            }
-            return undefined;
-        }).catch((e) => Log.debug(e)).then(() => {
-            if (open === convo) {
-                micbutton.disabled = false;
-                status.textContent = '';
-                saybox.focus({preventScroll: true});
-            }
-            return undefined;
-        }).catch((e) => Log.debug(e));
+    }));
+    autobox.addEventListener('change', () => {
+        if (open && open.free && !autobox.checked) {
+            open.mic.manual();
+        }
+        if (typeof env.saveAutosend === 'function') {
+            env.saveAutosend(autobox.checked);
+        }
+    });
+    micbutton.addEventListener('click', () => {
+        if (open && open.free && open.free.canListen()) {
+            open.mic.press();
+        }
     });
     continuebutton.addEventListener('click', () => closeBubble());
 
@@ -5630,6 +5767,11 @@ export const createCharacters = (THREE, env) => {
                 bubble.style.maxHeight = held;
             }
         }
+        if (element === bubble && open.free) {
+            // The talk scrolls, so that what the student needs under it stays in sight.
+            const rest = (bubble.scrollHeight || 0) - chat.element.offsetHeight;
+            chat.fit(logHeight(room.height, rest, parseFloat(bubble.style.maxHeight) || null));
+        }
         const size = env.work ? env.work.size(element) : {width: element.offsetWidth, height: element.offsetHeight};
         const place = () => placeBubble({x: x, y: y, behind: head.z > 1}, size, room,
             clearOf(holder, stage).concat(boxesOf(clear), also), face);
@@ -6545,7 +6687,7 @@ export const createCharacters = (THREE, env) => {
                 }
                 const put = putBy(bubble, open.person);
                 talkbody = put.body ? [put.body] : [];
-                way.make(text.textContent, put.body, {left: put.at.left - bubble.offsetWidth / 2,
+                way.make(chat.size() + text.textContent, put.body, {left: put.at.left - bubble.offsetWidth / 2,
                     right: put.at.left + bubble.offsetWidth / 2, bottom: put.at.top});
                 pointTail(put, open.person);
             }

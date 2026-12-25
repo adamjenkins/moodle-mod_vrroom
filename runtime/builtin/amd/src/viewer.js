@@ -3748,6 +3748,12 @@ const run = (p) => { // eslint-disable-line complexity
         brainContext: () => ({cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
             preview: !!config.preview, sceneid: sceneid(), muted: isMuted}),
         voices: voices,
+        // On until the visitor switches it off.
+        autosend: !config.look || config.look.autosend !== false,
+        saveAutosend: (on) => {
+            config.look = Object.assign({}, config.look, {autosend: on});
+            Promise.resolve(setUserPreference('mod_vrroom_autosend', on ? 1 : 0)).catch((error) => Log.debug(error));
+        },
         brainEnded: (objectid) => session.brainEnded(objectid, sceneid()),
         // A hint of a talk is the room's own word: a notice with a place of its own, so that no other takes it away. The
         // region reads it out. In a headset the talk's panel shows it (xrtalk.js).

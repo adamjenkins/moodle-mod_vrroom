@@ -463,8 +463,9 @@ final class scene_formatter {
 
     /**
      * The user's look preferences (mouse inversion, vertical lock), whether they dismissed the
-     * controls guide, the pace they chose (walk, run or fly) and whether they chose the follow view (a step
-     * behind their own avatar), as the launch config carries them.
+     * controls guide, the pace they chose (walk, run or fly), whether they chose the follow view (a step
+     * behind their own avatar) and whether what they say to an AI character is sent by itself, as the launch
+     * config carries them.
      *
      * @param \stdClass $user
      * @return array
@@ -478,6 +479,7 @@ final class scene_formatter {
             'middlering' => (bool)get_user_preferences('mod_vrroom_middlering', 0, $user),
             'followview' => self::follow(get_user_preferences('mod_vrroom_followview', 0, $user)),
             'movement' => self::pace((string)get_user_preferences('mod_vrroom_movement', 'walk', $user)),
+            'autosend' => (bool)get_user_preferences('mod_vrroom_autosend', 1, $user),
         ];
     }
 

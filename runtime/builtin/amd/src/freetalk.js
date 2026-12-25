@@ -19,7 +19,8 @@
  * characters.js draws it.
  *
  * The brain's AMD module exports createSource(config, context), which gives a source {start() → Turn, say(text) → Turn,
- * close(), listen()? → text, speak(turn)?}. Every call races a timeout; whatever fails (the module, createSource, a
+ * close(), listen({quiet})? → text (quiet: when nothing is heard it ends without a word to the student), speak(turn)?}.
+ * Every call races a timeout; whatever fails (the module, createSource, a
  * start or a say), onFail is called once and the bubble runs the character's scripted dialogue instead. A Turn is
  * checked and normalised before it is shown: its text is plain text, its progress 0..1, its done false, 'goal' or
  * 'effort' (the server records those endings; the browser never sends them).
@@ -370,7 +371,7 @@ export const cleanLine = (text) => Array.from(String(text === null || text === u
  *     onFail(error, stage ('start' or 'say')), onBusy(busy) (optional), onMoment() (optional: the student has
  *     waited MOMENT_AFTER because others are first; once for each line), timers (optional, {setTimeout, clearTimeout}),
  *     timeout (optional ms), writing() (optional: whether the student has a line begun; they are not silent then)}
- * @returns {Object} {begin(), say(text) → bool (sent), close(), canListen(), listen() → Promise<string>, stopListening(),
+ * @returns {Object} {begin(), say(text) → bool (sent), close(), canListen(), listen(quiet) → Promise<string>, stopListening(),
  *     canHint() → bool, hint() → bool (asked: the character brings up what comes next), stir() (the student does something),
  *     speak(turn) → Promise, over when it was heard, or null, hush() (the room's sound was switched off), isBusy(), isDone()}
  */
@@ -555,12 +556,12 @@ export const createFreeTalk = (options) => {
         canListen() {
             return !!source && typeof source.listen === 'function' && !closed && !failed;
         },
-        listen() {
+        listen(quiet = false) {
             if (!this.canListen()) {
                 return Promise.reject(new Error('This character cannot listen'));
             }
             timers.clearTimeout(silence);
-            return withTimeout(Promise.resolve().then(() => source.listen()), LISTEN_TIMEOUT, timers).then(cleanLine)
+            return withTimeout(Promise.resolve().then(() => source.listen({quiet: quiet})), LISTEN_TIMEOUT, timers).then(cleanLine)
                 .finally(listening);
         },
         stopListening() {

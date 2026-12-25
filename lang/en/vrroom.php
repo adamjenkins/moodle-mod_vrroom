@@ -2273,6 +2273,7 @@ $string['privacy:decks'] = 'Slide decks uploaded';
 $string['privacy:metadata:core_message'] = 'When somebody reports a person in a live room, VR room sends the people who look after the room a notification with the names of both and the reason.';
 $string['privacy:metadata:core_question'] = 'VR room stores the answers to its questions with the question engine.';
 $string['privacy:metadata:core_xapi'] = 'VR room stores the user\'s last position in a room as an xAPI state.';
+$string['privacy:metadata:preference:mod_vrroom_autosend'] = 'Whether what the user says to an AI character by voice is sent by itself.';
 $string['privacy:metadata:preference:mod_vrroom_controlsseen'] = 'Whether the user has closed the guide to the controls that the 3D view shows on first entry.';
 $string['privacy:metadata:preference:mod_vrroom_followview'] = 'Whether the user sees the 3D view from a step behind their own avatar (the follow view) instead of through its eyes.';
 $string['privacy:metadata:preference:mod_vrroom_invertx'] = 'Whether dragging left and right in the 3D view turns the other way.';
