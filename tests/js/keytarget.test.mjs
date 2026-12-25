@@ -26,7 +26,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
-const {createKeyTarget, firstMet, nearestOf} = await import('../../runtime/builtin/amd/src/keytarget.js');
+const {createKeyTarget, firstMet, nearestOf, usesOf} = await import('../../runtime/builtin/amd/src/keytarget.js');
 
 const box = (name, size, at, material = 'solid') => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshBasicMaterial({name: material}));
@@ -37,11 +37,12 @@ const box = (name, size, at, material = 'solid') => {
 };
 
 /** What Enter takes for somebody at the origin, eyes at 1.6 m, looking level along -z. */
-const taken = (things, others = []) => {
+const taken = (things, others = [], uses = {}) => {
     const camera = new THREE.PerspectiveCamera(60, 1.5, 0.05, 100);
     camera.position.set(0, 1.6, 0);
     const finder = createKeyTarget(THREE, {camera, isShown: () => true, targets: () => things.concat(others),
-        things: () => things.map((object) => ({object, item: {id: object.name}}))});
+        things: () => things.map((object) => ({object, item: {id: object.name}})),
+        isWanted: (item) => (uses.wanted || []).includes(item.id), isIdle: (item) => (uses.idle || []).includes(item.id)});
     const found = nearestOf(finder.nearest());
     return found && found.item.id;
 };
@@ -67,6 +68,52 @@ test('of two about equally near the one nearer the middle, else the nearer one',
     const left = box('left', [0.2, 0.2, 0.2], [-0.9, 0.1, -1]);
     assert.equal(taken([left, box('right', [0.2, 0.2, 0.2], [0.2, 0.1, -1.5])]), 'right');
     assert.equal(taken([left, box('right', [0.2, 0.2, 0.2], [0.2, 0.1, -2.3])]), 'left');
+});
+
+test('three sails that are one thing: only what of them is near counts, not the room between them', () => {
+    const sails = new THREE.Group();
+    sails.name = 'sails';
+    [[-6, 6, -3], [5, 6, 6], [0, 7, -9]].forEach((at, i) => sails.add(box('sail' + i, [3, 4, 0.1], at)));
+    sails.updateMatrixWorld(true);
+    const book = box('book', [0.4, 0.05, 0.3], [0, 1, -1.4]);
+    assert.equal(taken([sails, book]), 'book');
+    assert.equal(taken([sails]), null);
+});
+
+test('a long rail beside one, and a wide gate before one, are taken where they are near', () => {
+    assert.equal(taken([box('gate', [6, 3, 0.2], [2, 1.5, -1.5])]), 'gate');
+    assert.equal(taken([box('rail', [0.1, 0.1, 12], [-1, 0.9, -4])]), 'rail');
+    assert.equal(taken([box('gate', [6, 3, 0.2], [2, 1.5, -1.5])], [box('wall', [9, 4, 0.1], [0, 2, -1])]), null);
+});
+
+test('a slate on a stone: the open task\'s thing goes before the one it lies on, which does nothing', () => {
+    const slate = box('slate', [0.3, 0.04, 0.3], [0, 0.42, -1.6]);
+    const stone = box('stone', [2, 0.4, 2], [0, 0.2, -1.6]);
+    assert.equal(taken([stone, slate], [], {wanted: ['slate'], idle: ['stone']}), 'slate');
+    assert.equal(taken([stone, slate], [], {idle: ['stone', 'slate']}), 'stone', 'no open task: the nearest');
+});
+
+test('the mark gives no answer away: a thing that does something, or lies beside it, is not passed over', () => {
+    const slate = box('slate', [0.3, 0.04, 0.3], [0, 0.42, -1.6]);
+    const stone = box('stone', [2, 0.4, 2], [0, 0.2, -1.6]);
+    assert.equal(taken([stone, slate], [], {wanted: ['slate']}), 'stone');
+    const [wrong, right] = [box('wrong', [0.2, 0.2, 0.2], [0, 0.1, -1]), box('right', [0.2, 0.2, 0.2], [0.4, 0.1, -1])];
+    assert.equal(taken([wrong, right], [], {wanted: ['right'], idle: ['wrong']}), 'wrong');
+});
+
+test('wanted: only by an open task the visitor sees; idle: no task, no rule, nothing to open', () => {
+    const graph = {objectives: [{id: 'a', type: 'interact', target: 'one'}, {id: 'b', type: 'collect', targets: ['two', 'three']},
+        {id: 'c', type: 'interact', target: 'four'}, {id: 'd', type: 'interact', target: 'five'},
+        {id: 'e', type: 'sequence', targets: ['six']}],
+    rules: [{on: {on: 'event', verb: 'interacted', id: 'seven'}, actions: [{'do': 'hide', target: 'eight'}]}]};
+    const state = {hidden: new Set(['c']), objectives: [['a', 'available'], ['b', 'available'], ['c', 'available'],
+        ['d', 'completed'], ['e', 'available']].map(([id, status]) => ({id, status}))};
+    const {isWanted, isIdle} = usesOf(graph, state);
+    const all = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'].map((id) => ({id, kind: 'model'}));
+    assert.deepEqual(all.filter(isWanted).map((item) => item.id), ['one', 'two', 'three']);
+    assert.deepEqual(all.filter(isIdle).map((item) => item.id), ['five', 'eight']);
+    assert.equal(isIdle({id: 'five', kind: 'exhibit'}), false);
+    assert.equal(isIdle({id: 'five', kind: 'model', opens: 'x'}), false);
 });
 
 const met = (objects, scenery = []) => {

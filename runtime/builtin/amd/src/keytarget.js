@@ -39,6 +39,9 @@ const FRONT = 60;
 /** @var {number} Two things whose distances differ by less than this are equally near (m). */
 const ALIKE = 0.4;
 
+/** @var {number} From this width on a thing is measured by its surface, not by the box around it (m): three sails, a long rail. */
+const WIDE = 2;
+
 /** @var {number} How far before a point something may stand and still not hide it (m): the thing's own surface. */
 const SKIN = 0.05;
 
@@ -80,6 +83,35 @@ export const nearestOf = (list) => {
 };
 
 /**
+ * What using the things of a room does now.
+ *
+ * @param {Object} graph The activity's tasks and rules.
+ * @param {Object} state {objectives: [{id, status}], hidden: Set of ids} as the visitor sees them
+ * @returns {Object} {isWanted(item) → an open task the visitor sees asks for it, isIdle(item) → using it does nothing. A thing
+ *     asked for by a task that is open but not shown, or as a step of a sequence, is neither: it must not give itself away.}
+ */
+export const usesOf = (graph, state) => {
+    const open = new Set(state.objectives.filter((o) => o.status !== 'completed').map((o) => String(o.id)));
+    const shown = new Set(state.objectives.filter((o) => o.status === 'available' && !state.hidden.has(o.id))
+        .map((o) => String(o.id)));
+    const wanted = new Set();
+    const busy = new Set();
+    ((graph && graph.objectives) || []).filter((o) => open.has(String(o.id))).forEach((o) => {
+        const ids = [o.target].concat(o.targets || []).filter((id) => typeof id === 'string');
+        ids.forEach((id) => busy.add(id));
+        if (shown.has(String(o.id)) && (o.type === 'interact' || o.type === 'collect')) {
+            ids.forEach((id) => wanted.add(id));
+        }
+    });
+    const waits = JSON.stringify(((graph && graph.rules) || []).map((rule) => rule.on || null));
+    return {
+        isWanted: (item) => wanted.has(item.id),
+        isIdle: (item) => item.kind === 'model' && !item.opens && !item.content && !item.line && !busy.has(item.id)
+            && !waits.includes(JSON.stringify(item.id)),
+    };
+};
+
+/**
  * Where a place is in the picture; one out of the picture lies past the edge nearest to it, also when it is beside or behind
  * the eyes.
  *
@@ -100,7 +132,7 @@ export const edgePoint = (at, camera) => {
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {camera, things() → [{object, item}] those one can use, targets() → Object3D[] all that can hide one,
- *     isShown(object)}
+ *     isShown(object), isWanted(item), isIdle(item) (usesOf())}
  * @returns {Object} {nearest() → [{item, object, distance, angle}] in front, near and in plain sight, for nearestOf()}
  */
 export const createKeyTarget = (THREE, env) => {
@@ -109,23 +141,64 @@ export const createKeyTarget = (THREE, env) => {
     const look = new THREE.Vector3();
     const point = new THREE.Vector3();
 
+    // The place on a thing's surface nearest to the eyes, of those in front; false when none is.
+    const nearestOn = (object, isInFront, best) => {
+        const triangle = new THREE.Triangle();
+        const corners = [triangle.a, triangle.b, triangle.c];
+        const at = new THREE.Vector3();
+        const bounds = new THREE.Box3();
+        // Also seen from a step or two ahead: a rail that runs past one is nearest right beside, but goes on in front.
+        const ahead = new THREE.Vector3(look.x, 0, look.z).normalize();
+        const from = [0, 1, 2].map((far) => eye.clone().addScaledVector(ahead, far));
+        let least = FAR;
+        object.traverse((mesh) => {
+            const place = mesh.isMesh && env.isShown(mesh) && bounds.setFromObject(mesh).distanceToPoint(eye) < least ? mesh.geometry.getAttribute('position') : null;
+            const index = place ? mesh.geometry.index : null;
+            for (let i = 0; place && i + 2 < (index ? index.count : place.count); i += 3) {
+                corners.forEach((corner, j) => mesh.getVertexPosition(index ? index.getX(i + j) : i + j, corner)
+                    .applyMatrix4(mesh.matrixWorld));
+                if (bounds.setFromPoints(corners).distanceToPoint(eye) >= least) {
+                    continue;
+                }
+                from.forEach((one) => {
+                    triangle.closestPointToPoint(one, at);
+                    const far = at.distanceTo(eye);
+                    if (far < least && isInFront(at)) {
+                        least = far;
+                        best.copy(at);
+                    }
+                });
+            }
+        });
+        return least < FAR;
+    };
+
     // Where a thing stands to the visitor, or null when it is too far or not in front.
     const placeOf = (thing) => {
         const box = new THREE.Box3().setFromObject(thing.object);
         if (box.isEmpty()) {
             return null;
         }
+        const turn = (x, z) => Math.abs(Math.atan2(look.x * z - look.z * x, look.x * x + look.z * z)) * 180 / Math.PI;
+        const isInFront = (at) => Math.hypot(at.x - eye.x, at.z - eye.z) < 0.1 || turn(at.x - eye.x, at.z - eye.z) <= FRONT;
         box.clampPoint(eye, point);
+        if (Math.hypot(point.x - eye.x, point.z - eye.z) > NEAR || point.distanceTo(eye) > FAR) {
+            return null;
+        }
+        const wide = box.max.x - box.min.x > WIDE || box.max.z - box.min.z > WIDE;
+        if (wide && !nearestOn(thing.object, isInFront, point)) {
+            return null;
+        }
         const away = {x: point.x - eye.x, z: point.z - eye.z};
         const distance = Math.hypot(away.x, away.z);
         if (distance > NEAR || point.distanceTo(eye) > FAR) {
             return null;
         }
-        const turn = (x, z) => Math.abs(Math.atan2(look.x * z - look.z * x, look.x * x + look.z * z)) * 180 / Math.PI;
         const middle = box.getCenter(new THREE.Vector3());
         // Right underfoot or overhead there is no side.
-        const angle = distance < 0.1 ? 0 : Math.min(turn(away.x, away.z), turn(middle.x - eye.x, middle.z - eye.z));
-        return angle > FRONT ? null : {item: thing.item, object: thing.object, distance: distance, angle: angle, box: box};
+        const angle = distance < 0.1 ? 0 : Math.min(turn(away.x, away.z), wide ? 180 : turn(middle.x - eye.x, middle.z - eye.z));
+        return angle > FRONT ? null : {item: thing.item, object: thing.object, distance: distance, angle: angle, box: box,
+            at: wide ? point.clone() : null};
     };
 
     // Whether an object is a thing's own.
@@ -139,13 +212,16 @@ export const createKeyTarget = (THREE, env) => {
     };
 
     // Whether one sees it from here: its middle, its top or one of its sides, with nothing solid before it.
+    // (Of a wide one the place nearest to the visitor.)
     const isSeen = (place) => {
         const {box} = place;
         const middle = box.getCenter(new THREE.Vector3());
         const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.4);
         const targets = env.targets();
-        return [[0, 0, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].some(([x, y, z]) => {
-            point.set(middle.x + x * half.x, middle.y + y * half.y, middle.z + z * half.z);
+        const tries = place.at ? [place.at] : [[0, 0, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]
+            .map(([x, y, z]) => new THREE.Vector3(middle.x + x * half.x, middle.y + y * half.y, middle.z + z * half.z));
+        return tries.some((one) => {
+            point.copy(one);
             const far = point.distanceTo(eye);
             raycaster.set(eye, point.clone().sub(eye).normalize());
             raycaster.far = far;
@@ -164,7 +240,12 @@ export const createKeyTarget = (THREE, env) => {
             // From near to far, and no further than those that are about as near as the first one seen: each look costs.
             const seen = [];
             const places = env.things().map(placeOf).filter(Boolean).sort((a, b) => a.distance - b.distance);
-            for (const place of places) {
+            // Something that does nothing makes way for what an open task asks for in the same place: a slate lying on a stone.
+            const inOnePlace = (a, b) => a.min.x < b.max.x && a.max.x > b.min.x && a.min.z < b.max.z && a.max.z > b.min.z;
+            const wanted = places.filter((place) => env.isWanted(place.item));
+            const givesWay = (place) => env.isIdle(place.item)
+                && wanted.some((other) => inOnePlace(place.box, other.box) && isSeen(other));
+            for (const place of places.filter((one) => !givesWay(one))) {
                 if (seen.length && place.distance > seen[0].distance + ALIKE) {
                     break;
                 }

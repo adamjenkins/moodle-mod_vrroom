@@ -57,7 +57,7 @@ import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
 import {createStagebar, isStageFullscreen} from 'vrroomruntime_builtin/stagebar';
 import {createKeyCapture} from 'vrroomruntime_builtin/keycapture';
-import {createKeyTarget, edgePoint, firstMet, nearestOf} from 'vrroomruntime_builtin/keytarget';
+import {createKeyTarget, edgePoint, firstMet, nearestOf, usesOf} from 'vrroomruntime_builtin/keytarget';
 import {goesBefore} from 'vrroomruntime_builtin/clickorder';
 import {createCoach} from 'vrroomruntime_builtin/coach';
 import {createRolePlay, spotsOf} from 'vrroomruntime_builtin/rolecard';
@@ -1370,6 +1370,8 @@ const run = (p) => { // eslint-disable-line complexity
         things: () => Array.from(current.handle.items.values()).filter((record) => record.group && record.group.visible
             && !(record.item.physics && record.item.physics.plate) && !sceneryNow().includes(record.item.id))
             .map((record) => ({object: record.group, item: record.item})),
+        isWanted: (item) => usesOf(session.graph, session.getState()).isWanted(item),
+        isIdle: (item) => usesOf(session.graph, session.getState()).isIdle(item),
     });
     /**
      * What Enter would take now.
