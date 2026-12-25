@@ -36,6 +36,9 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
   by a time the rule really ran. Packages that already carried a `when` had it ignored; it counts from this version on.
 - The story check warns of anything in a rule that no rule knows (a slip of the pen), of a condition that cannot be used as it is
   written, and of one that a live room cannot check for the other students. None of them keeps a room from opening or saving.
+- **A figure can bring a lighter mesh for afar** (a node `far` in its model, on the same bones and the same points): it is drawn
+  instead of the full one where the figure is small in the picture. Figures without one are drawn as before.
+- Pictures on a figure (skin, relief) stay sharp where they are seen at a flat angle.
 - **A model's animation can play once** and then stand still when a rule starts it, instead of going round and round; for one that
   goes round, the maker can choose the moment at which it stands for people who want less movement.
 - **A rule can wait up to 30 seconds** before it does something (it was 10).

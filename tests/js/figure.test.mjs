@@ -167,6 +167,112 @@ test('two people of one figure read its model once and have bones of their own',
     assert.equal(skins[0].skeleton.bones[1], bone(one, 'head'));
 });
 
+/** A figure's model with a lighter one to be seen from afar: a node "far", the same corners, fewer triangles. */
+const lighter = (name = 'far') => {
+    const made = model();
+    const skin = made.scene.children.find((o) => o.isSkinnedMesh);
+    const geometry = new THREE.BufferGeometry();
+    Object.entries(skin.geometry.attributes).forEach(([key, value]) => geometry.setAttribute(key, value));
+    geometry.setIndex([0, 1, 2]);
+    const far = new THREE.SkinnedMesh(geometry, skin.material);
+    far.name = name;
+    far.userData.name = 'far';
+    made.scene.add(far);
+    far.bind(skin.skeleton);
+    return made;
+};
+/** The triangles a camera at a distance along z would be given of a figure (as three.js asks before it draws). */
+const seenFrom = (figure, camera, z) => {
+    camera.position.set(0, 1, z);
+    camera.updateMatrixWorld(true);
+    figure.group.updateMatrixWorld(true);
+    let triangles = 0;
+    const visit = (o) => {
+        if (!o.visible) {
+            return;
+        }
+        if (o.isLOD && o.autoUpdate) {
+            o.update(camera);
+        }
+        triangles += o.isSkinnedMesh ? o.geometry.index.count / 3 : 0;
+        o.children.forEach(visit);
+    };
+    visit(figure.group);
+    return triangles;
+};
+const farLoader = (name) => ({loadAsync: () => Promise.resolve(lighter(name))});
+
+test('from afar the lighter mesh is drawn instead of the full one, by its own height and with slack; never both', async() => {
+    const [full, light] = [12, 1];
+    // The name as it is, and as the loader makes it when the mesh is called so as well.
+    for (const name of ['far', 'far_1']) {
+        clearFigures();
+        const small = make(BARKER, {loader: farLoader(name)});
+        const tall = make(WADER, {loader: farLoader(name)});
+        await Promise.all([small.ready, tall.ready]);
+        small.setPose(poseAt(0, BARKER.eye, 0), '3d');
+        tall.setPose(poseAt(0, WADER.eye, 0), '3d');
+        const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 100);
+        const small7 = 0.9 * 7;
+        assert.equal(seenFrom(small, camera, 1), full);
+        assert.equal(seenFrom(small, camera, small7 - 0.2), full);
+        assert.equal(seenFrom(small, camera, small7 + 0.2), light);
+        assert.equal(seenFrom(small, camera, small7 - 0.2), light, 'a small step back does not change it again');
+        assert.equal(seenFrom(small, camera, 0.9 * 6 - 0.2), full);
+        assert.equal(seenFrom(tall, camera, small7 + 0.2), full, 'somebody tall is seen from further off');
+        assert.equal(seenFrom(tall, camera, 2.2 * 7 + 0.2), light);
+        // A view that brings it nearer without going there (a cut scene's long lens).
+        const lens = new THREE.PerspectiveCamera(15, 1, 0.1, 100);
+        assert.equal(seenFrom(tall, lens, 2.2 * 7 + 0.2), full);
+    }
+});
+
+test('both meshes hang on the same bones, and a click meets the full one', async() => {
+    const figure = make(BARKER, {loader: farLoader('far')});
+    await figure.ready;
+    figure.setPose(poseAt(0, BARKER.eye, 0), '3d');
+    const skins = [];
+    figure.group.traverse((o) => o.isSkinnedMesh && skins.push(o));
+    assert.equal(skins.length, 2);
+    assert.equal(skins[0].skeleton === skins[1].skeleton, true);
+    assert.equal(skins[0].skeleton.bones.includes(bone(figure, 'head')), true);
+    clearFigures();
+    const without = make(BARKER);
+    await without.ready;
+    without.setPose(poseAt(0, BARKER.eye, 0), '3d');
+    const corners = (f) => Array.from(f.shape().geometry.attributes.position.array);
+    assert.deepEqual(corners(figure), corners(without));
+});
+
+test('a figure without a lighter mesh is drawn as ever, however far', async() => {
+    const figure = make(BARKER);
+    await figure.ready;
+    figure.setPose(poseAt(0, BARKER.eye, 0), '3d');
+    const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 100);
+    assert.deepEqual([1, 8, 80].map((z) => seenFrom(figure, camera, z)), [12, 12, 12]);
+    let lods = 0;
+    figure.group.traverse((o) => {
+        lods += o.isLOD ? 1 : 0;
+    });
+    assert.equal(lods, 0);
+});
+
+test('the pictures on a figure stay sharp at a flat angle, on its lighter mesh too', async() => {
+    const gltf = lighter();
+    const [colours, relief] = [new THREE.Texture(), new THREE.Texture()];
+    gltf.scene.traverse((o) => {
+        if (o.isSkinnedMesh) {
+            Object.assign(o.material, {map: colours, normalMap: relief});
+        }
+    });
+    const versions = [colours.version, relief.version];
+    const figure = make(BARKER, {loader: {loadAsync: () => Promise.resolve(gltf)}});
+    await figure.ready;
+    assert.deepEqual([colours.anisotropy, relief.anisotropy], [4, 4]);
+    assert.deepEqual([colours.version, relief.version], versions, 'set before they go to the graphics card, not sent again');
+    figure.dispose();
+});
+
 test('a model that does not come, or is no figure, leaves an ordinary avatar, told what the figure was told', async() => {
     for (const url of ['/gone.glb', '/chair.glb']) {
         let avatar = null;

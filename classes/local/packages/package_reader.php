@@ -379,7 +379,8 @@ final class package_reader {
                     foreach ($inspected['errors'] as $error) {
                         $this->fail($name, '', $error);
                     }
-                    $stats[$name] = $inspected['stats'] + ['nodenames' => $inspected['nodes'], 'clipnames' => $inspected['clips']];
+                    $stats[$name] = $inspected['stats'] + ['nodenames' => $inspected['nodes'], 'clipnames' => $inspected['clips'],
+                        'farapart' => $inspected['farapart']];
                     $this->budget($name, $inspected['stats']);
                     break;
                 case 'image':
@@ -598,6 +599,10 @@ final class package_reader {
             );
             if ($lacks) {
                 $this->fail($file, "room.figures[{$i}]", get_string('pkgread_figure', 'mod_vrroom', implode(', ', $lacks)));
+            }
+            if ($stats[$file]['farapart']) {
+                $this->warnings[] = ['file' => $file, 'key' => "room.figures[{$i}]",
+                    'message' => get_string('pkgread_figurefar', 'mod_vrroom')];
             }
         }
         foreach ($this->text_keys($room) as $key) {
