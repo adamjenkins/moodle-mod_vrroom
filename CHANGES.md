@@ -5,7 +5,7 @@
 ### New
 
 - **The talk with an AI character is a chat.** What you said and what the character said stay in the bubble, in order; after about
-  three turns it scrolls.
+  three turns it scrolls. On a phone the bubble is lower, so that the character's face stays in sight.
 - **Talking without hands.** What you say is sent by itself a second after it is heard, and after the character's answer the microphone
   opens again. Click in the text box or type to keep the words back. A checkbox beside Speak, "Auto send speech", switches this off;
   each person's choice is remembered.

@@ -3951,7 +3951,7 @@ html[data-a11y-colour] .vrroom-keycapture.vrroom-keycapture-faded {
 
 .vrroom-npc-small .vrroom-npc-say .vrroom-npc-saybox {
     flex: 1 1 60%;
-    min-height: 0;
+    min-height: 2.75rem;
     max-height: 6rem;
     resize: none;
 }
