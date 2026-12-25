@@ -44,6 +44,7 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
   back. It could read its own absence as another window having taken over, and stay out.
 - Rain and snow can be seen before fog or a sky of about their own colour: they are drawn lighter or darker there.
 - A click on a short staircase or slope goes the way of the click from part way up, and so does one on stairs that turn back.
+- A click on a steep path, a ramp or a hillside walks to the place clicked. It used to go all the way up or down, as on stairs.
 - A guided walk whose end sets off a rule that hides its guide ends without an error.
 - Pages in one live room agree better on the time: a slow answer of the server no longer puts a page's clock back by seconds.
 - The face of somebody very tall is in the picture as a talk with them opens, also for somebody whose device asks for less movement

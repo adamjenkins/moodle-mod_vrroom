@@ -72,7 +72,7 @@ import {WALK_STEP} from 'vrroomruntime_builtin/environment';
 import {isOnStand} from 'vrroomruntime_builtin/exhibitstand';
 import {createNav} from 'vrroomruntime_builtin/nav';
 import {playThud} from 'vrroomruntime_builtin/sound';
-import {roomStairs, stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
+import {isSlope, roomStairs, stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
 import {isDecal} from 'vrroomruntime_builtin/util';
 
 /** Walking speed in metres per second. */
@@ -3007,9 +3007,67 @@ export const attach = (camera, canvas, options = {}) => {
         const declared = typeof options.stairs === 'function' ? options.stairs() : null;
         if (!stairscache || stairscache.wm !== wm || stairscache.declared !== declared) {
             stairscache = {wm: wm, declared: declared,
-                list: roomStairs(declared, wm && typeof wm.corners === 'function' ? wm.corners() : null)};
+                list: roomStairs(declared, wm && typeof wm.corners === 'function' ? wm.corners() : null), slopes: new Map()};
         }
         return stairscache.list;
+    };
+
+    /**
+     * The first thing drawn that a ray meets, from either side.
+     *
+     * @param {Object[]} meshes
+     * @param {Object} from THREE.Vector3
+     * @param {Object} way THREE.Vector3 of length 1
+     * @param {number} far Metres
+     * @returns {Object|null} three.js's hit
+     */
+    const nearestHit = (meshes, from, way, far) => (meshes.length ? withDoubleSided(meshes, () => {
+        probe.set(from, way);
+        probe.near = 0;
+        probe.far = far;
+        return probe.intersectObjects(meshes, false)[0] || null;
+    }) : null);
+
+    /**
+     * How far from level what is drawn at a place of the floor lies.
+     *
+     * @param {number} x
+     * @param {number} y
+     * @param {number} z
+     * @returns {number|null} Degrees; null: nothing is drawn there.
+     */
+    const tiltAt = (x, y, z) => {
+        const hit = nearestHit(seen(), new THREE.Vector3(x, y + 1, z), down, 2);
+        if (!hit || !hit.face) {
+            return null;
+        }
+        const placed = hit.object.matrixWorld.clone();
+        if (hit.object.isInstancedMesh) {
+            const own = new THREE.Matrix4();
+            hit.object.getMatrixAt(hit.instanceId, own);
+            placed.multiply(own);
+        }
+        const normal = hit.face.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(placed));
+        return THREE.MathUtils.radToDeg(Math.acos(Math.min(1, Math.abs(normal.y))));
+    };
+
+    /**
+     * The staircase at a point, or null: also on a plain slope that only the walk mesh takes for one (asked once for each).
+     *
+     * @param {number[]} point [x, y, z]
+     * @param {string[]} [names] Names of the node hit and its ancestors.
+     * @returns {Object|null}
+     */
+    const stairHere = (point, names = []) => {
+        const stair = stairAt(stairsNow(), point, names);
+        const {declared, slopes} = stairscache;
+        if (!stair || (Array.isArray(declared) && declared.length)) {
+            return stair;
+        }
+        if (!slopes.has(stair)) {
+            slopes.set(stair, isSlope(stair, tiltAt));
+        }
+        return slopes.get(stair) ? null : stair;
     };
 
     /**
@@ -3023,23 +3081,15 @@ export const attach = (camera, canvas, options = {}) => {
             return null;
         }
         let best = null;
-        const meshes = seen();
-        if (meshes.length) {
-            const hit = withDoubleSided(meshes, () => {
-                probe.set(raycaster.ray.origin, raycaster.ray.direction);
-                probe.near = 0;
-                probe.far = 60;
-                return probe.intersectObjects(meshes, false)[0] || null;
-            });
-            if (hit) {
-                const names = [];
-                for (let o = hit.object; o; o = o.parent) {
-                    if (o.name) {
-                        names.push(o.name);
-                    }
+        const hit = nearestHit(seen(), raycaster.ray.origin, raycaster.ray.direction, 60);
+        if (hit) {
+            const names = [];
+            for (let o = hit.object; o; o = o.parent) {
+                if (o.name) {
+                    names.push(o.name);
                 }
-                best = {distance: hit.distance, point: hit.point, names: names};
             }
+            best = {distance: hit.distance, point: hit.point, names: names};
         }
         const wm = walkmesh();
         const floorhit = wm ? wm.raycast(raycaster.ray, 60) : null;
@@ -3050,7 +3100,7 @@ export const attach = (camera, canvas, options = {}) => {
             return null;
         }
         const point = [best.point.x, best.point.y, best.point.z];
-        const stair = stairAt(stairs, point, best.names);
+        const stair = stairHere(point, best.names);
         return stair ? {stair: stair, point: point} : null;
     };
 
@@ -3926,7 +3976,7 @@ export const attach = (camera, canvas, options = {}) => {
          * @returns {string|null} 'up', 'down', or null (no staircase there)
          */
         walkToStairsAt(pos, names = []) {
-            const stair = stairAt(stairsNow(), pos, names);
+            const stair = stairHere(pos, names);
             return stair ? walkStairs(stair, pos) : null;
         },
 
@@ -3936,6 +3986,14 @@ export const attach = (camera, canvas, options = {}) => {
          * @returns {Object[]}
          */
         stairs: () => stairsNow(),
+
+        /**
+         * The staircase at a point; null on a plain slope.
+         *
+         * @param {number[]} point [x, y, z]
+         * @returns {Object|null}
+         */
+        stairAt: (point) => stairHere(point),
 
         /**
          * Walk to a floor point along a path round the furniture (a station approach, "take me there").

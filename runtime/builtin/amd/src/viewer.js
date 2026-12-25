@@ -98,7 +98,7 @@ import {keepClear} from 'vrroomruntime_builtin/hudlayout';
 import {createWorkview} from 'vrroomruntime_builtin/workview';
 import {releaseRenderer, startRenderer} from 'vrroomruntime_builtin/glcontext';
 import {createWorldSync, KEEPALIVE_MS} from 'vrroomruntime_builtin/live/worldsync';
-import {stairAt, stairTarget} from 'vrroomruntime_builtin/stairs';
+import {stairTarget} from 'vrroomruntime_builtin/stairs';
 import {createSelfView} from 'vrroomruntime_builtin/selfview';
 import {createPointer} from 'vrroomruntime_builtin/pointer';
 import {createStations} from 'vrroomruntime_builtin/stations';
@@ -4954,7 +4954,7 @@ const run = (p) => { // eslint-disable-line complexity
             },
             // Pointing at a staircase offers the landing at its far end.
             retargetLanding: (point) => {
-                const stair = stairAt(controls.stairs(), point, []);
+                const stair = controls.stairAt(point);
                 return stair ? stairTarget(stair, controls.getPosition(), point).goal : null;
             },
             // A photo room allows snap turn but no teleport.

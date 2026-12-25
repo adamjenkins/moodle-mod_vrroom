@@ -21,7 +21,8 @@
  * A room's flights are its manifest's 'stairs' ({name, foot, head, width, nodes}: the mesh nodes of the flight, its
  * rails and stringers) when it declares them, else found in its walk mesh: a connected run of walkable triangles
  * steeper than SLOPE between a foot and a head at least RISE apart. Flights whose head and foot meet across a short
- * half-landing (JOIN) are one staircase: one click goes to the top or the bottom of the whole run.
+ * half-landing (JOIN) are one staircase: one click goes to the top or the bottom of the whole run. What was found in the walk
+ * mesh may be a plain slope: isSlope() asks what is drawn there.
  *
  * Pure functions (no three.js), with node tests.
  *
@@ -228,6 +229,34 @@ export const stairAt = (stairs, p, names = []) => stairs.find((s) => (names.some
         return at.along >= -NEAR && at.along <= f.length + NEAR && at.across <= f.width / 2 + NEAR
             && p[1] >= at.surface - 0.9 && p[1] <= at.surface + 1.6;
     })) || null;
+
+/** @var {number} Places along a flight where isSlope() asks how what is drawn there lies. */
+const ASKED = 7;
+
+/**
+ * Whether a staircase is a plain slope (a hillside, a ramp, a gangplank): what is drawn on it is tilted, where stairs have
+ * level treads. A click there is a click on the ground.
+ *
+ * @param {Object} s The staircase.
+ * @param {Function} tiltAt (x, y, z) => how far from level what is drawn there lies (degrees), or null: nothing there.
+ * @returns {boolean}
+ */
+export const isSlope = (s, tiltAt) => {
+    let asked = 0;
+    let tilted = 0;
+    s.flights.forEach((f) => {
+        const steep = Math.atan2(f.head[1] - f.foot[1], f.length) * 180 / Math.PI;
+        for (let i = 1; i <= ASKED; i++) {
+            const at = [0, 1, 2].map((a) => f.foot[a] + (f.head[a] - f.foot[a]) * i / (ASKED + 1));
+            const tilt = tiltAt(at[0], at[1], at[2]);
+            if (tilt !== null) {
+                asked++;
+                tilted += tilt > steep / 2 ? 1 : 0;
+            }
+        }
+    });
+    return tilted > asked / 2;
+};
 
 /**
  * The flight a click belongs to: the one it is nearest to, beside, past its ends and in height.
