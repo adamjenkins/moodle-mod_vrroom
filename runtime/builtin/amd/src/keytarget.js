@@ -133,7 +133,8 @@ export const edgePoint = (at, camera) => {
  * @param {Object} at {x, y} of edgePoint()
  * @returns {string} 'below', 'above', 'left', 'right', or '' for one in the picture
  */
-export const edgeOf = ({x, y}) => {
+export const edgeOf = (at) => {
+    const {x, y} = at;
     if (Math.max(Math.abs(x), Math.abs(y)) <= 1) {
         return '';
     }
@@ -167,24 +168,29 @@ export const createKeyTarget = (THREE, env) => {
         const ahead = new THREE.Vector3(look.x, 0, look.z).normalize();
         const from = [0, 1, 2].map((far) => eye.clone().addScaledVector(ahead, far));
         let least = FAR;
-        object.traverse((mesh) => {
-            const place = mesh.isMesh && env.isShown(mesh)
-                && bounds.setFromObject(mesh).distanceToPoint(eye) < least ? mesh.geometry.getAttribute('position') : null;
-            const index = place ? mesh.geometry.index : null;
-            for (let i = 0; place && i + 2 < (index ? index.count : place.count); i += 3) {
+        const tryPoint = (one) => {
+            triangle.closestPointToPoint(one, at);
+            const far = at.distanceTo(eye);
+            if (far < least && isInFront(at)) {
+                least = far;
+                best.copy(at);
+            }
+        };
+        const measure = (mesh) => {
+            const place = mesh.geometry.getAttribute('position');
+            const index = mesh.geometry.index;
+            const count = index ? index.count : place.count;
+            for (let i = 0; i + 2 < count; i += 3) {
                 corners.forEach((corner, j) => mesh.getVertexPosition(index ? index.getX(i + j) : i + j, corner)
                     .applyMatrix4(mesh.matrixWorld));
-                if (bounds.setFromPoints(corners).distanceToPoint(eye) >= least) {
-                    continue;
+                if (bounds.setFromPoints(corners).distanceToPoint(eye) < least) {
+                    from.forEach(tryPoint);
                 }
-                from.forEach((one) => {
-                    triangle.closestPointToPoint(one, at);
-                    const far = at.distanceTo(eye);
-                    if (far < least && isInFront(at)) {
-                        least = far;
-                        best.copy(at);
-                    }
-                });
+            }
+        };
+        object.traverse((mesh) => {
+            if (mesh.isMesh && env.isShown(mesh) && bounds.setFromObject(mesh).distanceToPoint(eye) < least) {
+                measure(mesh);
             }
         });
         return least < FAR;
