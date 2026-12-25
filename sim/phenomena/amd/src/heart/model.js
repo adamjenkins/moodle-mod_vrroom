@@ -121,7 +121,12 @@ const through = (points, t) => {
         + wide * x * (1 - x) * (lean(i) * (1 - x) - lean(i + 1) * x);
 };
 
-/** How much of the stroke is out, from 0 to 1. */
+/**
+ * How much of the stroke is out, from 0 to 1.
+ *
+ * @param {number} t The moment in the beat, in ms.
+ * @returns {number}
+ */
 const given = (t) => {
     const s = Math.min(1, Math.max(0, (t - T.eject) / (T.relax - T.eject)));
     return 6 * s ** 2 - 8 * s ** 3 + 3 * s ** 4;

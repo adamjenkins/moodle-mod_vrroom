@@ -217,7 +217,9 @@ const onWay = (way, w, share, number) => {
  * Build the heart.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} options {parent, kit}
+ * @param {Object} options
+ * @param {Object} options.parent
+ * @param {Object} options.kit
  * @returns {Promise<Object>} See the contract in sim.js.
  */
 export const create = async(THREE, {parent, kit}) => {
