@@ -36,6 +36,8 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 
 ### Fixed
 
+- **A closed mouth can be seen on brown and dark skin.** The natural lip colour had the skin's own lightness there; now it always
+  differs enough, a darker brown red or a lighter rose brown. Fair skins and chosen lip colours stay as they were.
 - **Somebody whose computer pauses stays in the live room.** A slow computer, a tab in the background, a locked phone or a server
   that answers late no longer takes them out of the others' picture after seconds: they stand where they stood for up to
   75 seconds and are there again with their browser's next word. After 20 seconds of silence somebody else may have their place in a
