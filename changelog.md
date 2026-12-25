@@ -27,6 +27,7 @@ Version 2026122500, with a database change: `vrroom_packages` gains `missing`.
 - **A model's animation can play once** and then stand still when a rule starts it, instead of going round and round; for one that
   goes round, the maker can choose the moment at which it stands for people who want less movement.
 - **A rule can wait up to 30 seconds** before it does something (it was 10).
+- Rain and snow can be seen before fog or a sky of about their own colour: they are drawn lighter or darker there.
 - **Ring in the middle** is a choice among the view options in the room's toolbar, off to begin with and remembered for each
   person. The ring in the middle of the picture used to be there always.
 - A backup made with "Include files" off says in its log which VR rooms leave their files behind.

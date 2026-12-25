@@ -312,3 +312,61 @@ test('every weather and season has its words: the form, the rule action, the roo
         assert.match(panel, new RegExp(`weather${name}: null`), `the panel asks for previewweather${name}`);
     }
 });
+
+/**
+ * How much a drop or flake changes the picture before some air, of 255: the least of the two ways the viewer draws, straight
+ * onto the page and through its glow, where colours are added up as light.
+ *
+ * @param {string} name the weather
+ * @param {string} air the colour behind
+ * @returns {Object} {least, color}
+ */
+const contrast = (name, air) => {
+    const falling = createWeather(THREE, {weather: {name: name, particles: {area: AREA}}, air: () => new THREE.Color(air)});
+    falling.update(0);
+    const {color, opacity} = falling.object.material.uniforms;
+    const show = (v) => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+    const behind = new THREE.Color(air).toArray();
+    const drop = color.value.toArray();
+    const weigh = (change) => Math.abs(0.2126 * change[0] + 0.7152 * change[1] + 0.0722 * change[2]);
+    const o = opacity.value;
+    return {color: color.value.getHexString(), least: Math.min(
+        weigh(behind.map((a, i) => (drop[i] * 255 - show(a)) * o)),
+        weigh(behind.map((a, i) => show(a + (drop[i] - a) * o) - show(a))))};
+};
+
+test('bug: rain and snow are seen before any air, pale, middling or dark', () => {
+    // Everrain, the campsite's rain, Bellwood, white, black and what lies between.
+    const airs = ['#aab3b8', '#9aa4ac', '#a9bca4', '#ffffff', '#000000', '#404850', '#737a80', '#c8ced2', '#e9edf0'];
+    ['rain', 'storm', 'snow', 'winter'].forEach((name) => airs.forEach((air) => {
+        const is = contrast(name, air);
+        assert.ok(is.least >= 20, `${name} before ${air}: ${is.least.toFixed(1)} with #${is.color}`);
+    }));
+    ['#aab3b8', '#9aa4ac', '#a9bca4'].forEach((air) => assert.ok(contrast('rain', air).least >= 29.5, air));
+});
+
+test('what is seen well keeps its colour: the campsite\'s snow and winter, rain at night; and without an air', () => {
+    assert.equal(contrast('snow', '#dde3ea').color, 'ffffff');
+    assert.equal(contrast('winter', '#dfe6ee').color, 'ffffff');
+    assert.equal(contrast('rain', '#202830').color, 'b4bcc8');
+    assert.equal(contrast('autumn', '#c46a2b').color, 'c46a2b', 'leaves have their own');
+    const falling = createWeather(THREE, {weather: {name: 'rain', particles: {area: AREA}}, air: () => null});
+    falling.update(0);
+    assert.equal(falling.object.material.uniforms.color.value.getHexString(), 'b4bcc8');
+});
+
+test('the air changes slowly with the day: so does the colour of the drops, without a jump', () => {
+    const air = new THREE.Color('#202830');
+    const falling = createWeather(THREE, {weather: {name: 'rain', particles: {area: AREA}}, air: () => air});
+    falling.update(0);
+    const {color} = falling.object.material.uniforms;
+    const before = color.value.clone();
+    air.set('#aab3b8');
+    falling.update(0.05);
+    const gone = (to) => Math.abs(color.value.g - to.g);
+    assert.ok(gone(before) > 0 && gone(before) < 0.1, String(gone(before)));
+    for (let t = 0.1; t < 5; t += 0.05) {
+        falling.update(t);
+    }
+    assert.ok(Math.abs(color.value.g - new THREE.Color(`#${contrast('rain', '#aab3b8').color}`).g) < 0.01);
+});
