@@ -34,10 +34,14 @@ const TRIANGLES = {heart: 200000};
 
 /** Readouts no moment's title speaks of: they may change while it stands there. */
 const UNSAID = {engine: ['stroke1', 'stroke2', 'stroke3', 'stroke4', 'exhaust'], dcmotor: ['side'], refrigerator: ['sides'],
-    steam: ['headstage', 'crankstage'], ear: ['oval', 'round', 'channels'], escapement: ['side']};
+    steam: ['headstage', 'crankstage'], ear: ['oval', 'round', 'channels'], escapement: ['side'],
+    heart: ['signal']};
 
-/** Names whose line ends in the middle of a hole or of a thick body, farther than usual from any surface. */
-const MIDST = {eye: ['pupil', 'nerve'], ear: ['canalouter'], tides: ['moon']};
+/**
+ * Names whose line ends in the middle of a hole or of a thick body, farther than usual from any surface; the drops of the
+ * heart's blood flow past the end of theirs.
+ */
+const MIDST = {eye: ['pupil', 'nerve'], ear: ['canalouter'], tides: ['moon'], heart: ['blood']};
 
 /** How far beside its part a name's line may end (m): the volcano's clouds are named where they are about to come. */
 const BESIDE = {volcano: 0.07};
@@ -61,6 +65,11 @@ const stops = (model) => {
 };
 
 const words = readFileSync(new URL('../../sim/phenomena/lang/en/vrroomsim_phenomena.php', import.meta.url), 'utf8');
+
+test('no name is written twice: the later one would win without a word', () => {
+    const keys = [...words.matchAll(/^\$string\['([^']+)'\]/gm)].map((found) => found[1]);
+    assert.deepEqual(keys.filter((key, i) => keys.indexOf(key) !== i), []);
+});
 
 for (const name of NAMES) {
     test(`${name}: its description and its model agree`, async() => {

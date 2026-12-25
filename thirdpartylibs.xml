@@ -95,4 +95,16 @@
       <copyright>HuBMAP; Kristen Browne, Heidi Schlehlein</copyright>
     </copyrights>
   </library>
+  <library>
+    <location>sim/phenomena/models/heart.glb</location>
+    <name>BodyParts3D, heart, great vessels, coronary vessels</name>
+    <description>The chambers, the outside of the ventricles, the left auricle and the courses of the vessels of BodyParts3D (4.0), bent, scaled and rebuilt with measured walls, and given a movement. The proportions follow the average of 19 hearts of Rodero et al. 2021 (https://doi.org/10.5281/zenodo.4593739, CC BY 4.0); none of its surfaces is in the file. Details in sim/phenomena/models/heart.md.</description>
+    <version>4.0</version>
+    <license>CC-BY</license>
+    <licenseversion>4.0</licenseversion>
+    <repository>https://dbarchive.biosciencedbc.jp/en/bodyparts3d/</repository>
+    <copyrights>
+      <copyright>The Database Center for Life Science</copyright>
+    </copyrights>
+  </library>
 </libraries>
