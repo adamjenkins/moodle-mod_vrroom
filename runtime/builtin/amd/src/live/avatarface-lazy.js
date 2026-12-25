@@ -560,8 +560,9 @@ const evenLightness = (hex) => {
 
 /**
  * Natural lips that can be told from the skin. Rose mixed into a brown skin has the skin's own lightness, and a closed mouth
- * was lost on it: there the lips are taken further, a darker brown red on a brown skin, a lighter rose brown on a dark one,
- * where darker would be black. On fair skins the difference is there already and the line between the lips is far darker.
+ * was lost on it: there the lips are taken further, a lighter rose brown on a brown or dark skin, where darker looks black and
+ * painted, a deeper brown red on a tan one. On fair skins the difference is there already and the line between the lips is far
+ * darker.
  *
  * @param {string} skin Colour '#rrggbb'.
  * @param {string} lip The natural shade so far, '#rrggbb'.
@@ -569,9 +570,10 @@ const evenLightness = (hex) => {
  */
 const seenLips = (skin, lip) => {
     const from = evenLightness(skin);
-    // 17 up to a lightness of 50, less from there to 9 at 75.
-    const least = Math.max(9, Math.min(17, 17 - (from - 50) * 8 / 25));
-    const towards = from < 38 ? '#dc9a8c' : '#3a1016';
+    const isLighter = from < 48;
+    // Lighter by 17; deeper by 13, less from a lightness of 50 on to 9 at 75.
+    const least = isLighter ? 17 : Math.max(9, Math.min(13, 13 - (from - 50) * 4 / 25));
+    const towards = isLighter ? '#dc9a8c' : '#74222a';
     let shade = lip;
     for (let t = 0.02; t <= 1 && Math.abs(evenLightness(shade) - from) < least; t += 0.02) {
         shade = mix(lip, towards, t);

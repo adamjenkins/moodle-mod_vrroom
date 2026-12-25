@@ -65,7 +65,7 @@ test('on brown and dark skins the lips differ from the skin by at least 16 in li
 
 test('no skin of one\'s own hides the lips either', () => {
     ALL.forEach((skin) => {
-        const least = lightnessOf(skin) <= 50 ? 16 : 8.5;
+        const least = lightnessOf(skin) < 48 ? 16 : 8.5;
         assert.ok(apart(skin) >= least, `${skin}: ${apart(skin).toFixed(1)}`);
     });
 });
@@ -79,8 +79,17 @@ test('natural: never paler than a rose on a dark skin, never black on a brown on
         const [r, g, b] = channels(lipsOf(skin));
         assert.ok(r > g && r > b, `${skin}: warm`);
         assert.ok(apart(skin) <= 21, `${skin}: ${apart(skin).toFixed(1)}, not painted`);
-        assert.ok(lightnessOf(lipsOf(skin)) >= 20, `${skin}: not black`);
+        assert.ok(lightnessOf(lipsOf(skin)) >= 38, `${skin}: not black`);
     });
+});
+
+test('brown lips are lighter than the skin, as on dark ones; tan ones deeper and red, not brown black', () => {
+    ['brown', 'dark', 'deep'].forEach((name) => assert.ok(lightnessOf(lipsOf(SKIN_TONES[name])) > lightnessOf(SKIN_TONES[name]),
+        name));
+    const [r, g] = channels(lipsOf(SKIN_TONES.tan));
+    const [skinr, sking] = channels(SKIN_TONES.tan);
+    assert.ok(lightnessOf(lipsOf(SKIN_TONES.tan)) < lightnessOf(SKIN_TONES.tan));
+    assert.ok(r / g > skinr / sking, 'redder than the skin');
 });
 
 test('a colour somebody chose stays exactly as chosen', () => {
