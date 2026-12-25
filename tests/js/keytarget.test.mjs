@@ -26,7 +26,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
-const {createKeyTarget, firstMet, nearestOf, usesOf} = await import('../../runtime/builtin/amd/src/keytarget.js');
+const {createKeyTarget, edgeOf, firstMet, nearestOf, usesOf} = await import('../../runtime/builtin/amd/src/keytarget.js');
 
 const box = (name, size, at, material = 'solid') => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshBasicMaterial({name: material}));
@@ -114,6 +114,11 @@ test('wanted: only by an open task the visitor sees; idle: no task, no rule, not
     assert.deepEqual(all.filter(isIdle).map((item) => item.id), ['five', 'eight']);
     assert.equal(isIdle({id: 'five', kind: 'exhibit'}), false);
     assert.equal(isIdle({id: 'five', kind: 'model', opens: 'x'}), false);
+});
+
+test('the arrow at a name points to where the thing lies, and there is none for one in the picture', () => {
+    assert.deepEqual([[0, -1.4], [0.2, 1.4], [-3, -1.2], [2, 0], [0.5, -0.9]].map(([x, y]) => edgeOf({x, y})),
+        ['below', 'above', 'left', 'right', '']);
 });
 
 const met = (objects, scenery = []) => {

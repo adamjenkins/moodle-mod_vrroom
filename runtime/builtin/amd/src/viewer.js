@@ -57,7 +57,7 @@ import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
 import {createStagebar, isStageFullscreen} from 'vrroomruntime_builtin/stagebar';
 import {createKeyCapture} from 'vrroomruntime_builtin/keycapture';
-import {createKeyTarget, edgePoint, firstMet, nearestOf, usesOf} from 'vrroomruntime_builtin/keytarget';
+import {createKeyTarget, edgeOf, edgePoint, firstMet, nearestOf, usesOf} from 'vrroomruntime_builtin/keytarget';
 import {goesBefore} from 'vrroomruntime_builtin/clickorder';
 import {createCoach} from 'vrroomruntime_builtin/coach';
 import {createRolePlay, spotsOf} from 'vrroomruntime_builtin/rolecard';
@@ -657,6 +657,9 @@ const KEY_SAID = 400;
 /** @var {number} How long what Enter would take is not asked again while nobody moves (ms). */
 const KEY_AGAIN = 500;
 
+/** @var {number} What the note "Keyboard in the room" takes at the bottom of the picture (px): names stay above it. */
+const KEY_NOTE = 48;
+
 /**
  * The name of what Enter would take: written by it, or at the edge of the picture towards it, and said aloud.
  *
@@ -689,12 +692,13 @@ const createKeyHint = (stage, canvas, camera, say) => {
             }
             hint.textContent = name;
             const {x, y} = edgePoint(target.box.getCenter(new THREE.Vector3()), camera);
+            hint.dataset.edge = edgeOf({x, y});
             const [box, view] = [stage.getBoundingClientRect(), canvas.getBoundingClientRect()];
             const half = {x: hint.offsetWidth / 2 + 8, y: hint.offsetHeight / 2 + 8};
             const inside = (at, from, length, margin) => Math.max(from + margin, Math.min(from + length - margin, at));
             const from = {x: view.left - box.left, y: view.top - box.top};
             hint.style.left = inside(from.x + (x + 1) / 2 * view.width, from.x, view.width, half.x) + 'px';
-            hint.style.top = inside(from.y + (1 - y) / 2 * view.height, from.y, view.height, half.y) + 'px';
+            hint.style.top = inside(from.y + (1 - y) / 2 * view.height, from.y, view.height - KEY_NOTE, half.y) + 'px';
         },
     };
 };

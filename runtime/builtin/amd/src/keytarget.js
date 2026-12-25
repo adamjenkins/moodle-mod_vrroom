@@ -128,6 +128,22 @@ export const edgePoint = (at, camera) => {
 };
 
 /**
+ * Past which edge of the picture a place lies: where the arrow at its name points.
+ *
+ * @param {Object} at {x, y} of edgePoint()
+ * @returns {string} 'below', 'above', 'left', 'right', or '' for one in the picture
+ */
+export const edgeOf = ({x, y}) => {
+    if (Math.max(Math.abs(x), Math.abs(y)) <= 1) {
+        return '';
+    }
+    if (Math.abs(y) >= Math.abs(x)) {
+        return y < 0 ? 'below' : 'above';
+    }
+    return x < 0 ? 'left' : 'right';
+};
+
+/**
  * Make the finder of a room's nearest thing.
  *
  * @param {Object} THREE three.js namespace.
@@ -196,7 +212,8 @@ export const createKeyTarget = (THREE, env) => {
         }
         const middle = box.getCenter(new THREE.Vector3());
         // Right underfoot or overhead there is no side.
-        const angle = distance < 0.1 ? 0 : Math.min(turn(away.x, away.z), wide ? 180 : turn(middle.x - eye.x, middle.z - eye.z));
+        const aside = wide ? 180 : turn(middle.x - eye.x, middle.z - eye.z);
+        const angle = distance < 0.1 ? 0 : Math.min(turn(away.x, away.z), aside);
         return angle > FRONT ? null : {item: thing.item, object: thing.object, distance: distance, angle: angle, box: box,
             at: wide ? point.clone() : null};
     };

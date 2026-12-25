@@ -2620,6 +2620,39 @@ html:not([data-a11y-colour]) .vrroom-glass:not(
     transform: translate(-50%, -50%);
 }
 
+/* The name of a thing outside the picture: an arrow towards it. */
+.vrroom-keyhint[data-edge="below"]::after,
+.vrroom-keyhint[data-edge="right"]::after,
+.vrroom-keyhint[data-edge="above"]::before,
+.vrroom-keyhint[data-edge="left"]::before {
+    display: inline-block;
+    width: 0.5em;
+    height: 0.5em;
+    border: solid currentcolor;
+    border-width: 0 2px 2px 0;
+    content: "";
+}
+
+.vrroom-keyhint[data-edge="below"]::after {
+    margin: 0 0 0.2em 0.6em;
+    transform: rotate(45deg);
+}
+
+.vrroom-keyhint[data-edge="right"]::after {
+    margin: 0 0 0.1em 0.5em;
+    transform: rotate(-45deg);
+}
+
+.vrroom-keyhint[data-edge="above"]::before {
+    margin: 0 0.6em -0.05em 0;
+    transform: rotate(-135deg);
+}
+
+.vrroom-keyhint[data-edge="left"]::before {
+    margin: 0 0.5em 0.1em 0;
+    transform: rotate(135deg);
+}
+
 .vrroom-stairhint,
 .vrroom-keyhint {
     position: absolute;
