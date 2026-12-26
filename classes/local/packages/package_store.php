@@ -342,25 +342,71 @@ final class package_store {
      * Read a kept package again from its own file, which must be the bytes its row names. A restored backup can hold any row
      * and any files: what is read here is what a package with this SHA-256 holds.
      *
-     * @param \stdClass $row The package's row (id, vrroomid, packageid, kind, sha256).
+     * It is unpacked into a folder of its own. After a package that is ok, call clear_work() when its files have been used: a
+     * course can hold hundreds of packages, and Moodle itself empties its request folder only at the end of the process.
+     *
+     * @param \stdClass $row The package's row (id, vrroomid, packageid, kind, title, sha256).
      * @param \context|null $context The activity's context, or null to look it up.
-     * @return array package_reader::read()'s result, and zip: the file's path; not ok when it is not that package
+     * @return array package_reader::read()'s result, zip: the file's path, and work: the folder to clear; not ok when it is
+     *     not that package
+     * @throws \moodle_exception When the server's disk has no room to read it: that says nothing about the package.
      */
     public static function read_again(\stdClass $row, ?\context $context = null): array {
         [$place, $area] = self::place((int)$row->vrroomid, $context);
-        $zip = make_request_directory() . '/kept.vrpack';
-        $no = fn(string $why) => ['ok' => false, 'errors' => [['file' => '', 'key' => '', 'message' => $why]], 'zip' => $zip];
         $files = get_file_storage()->get_area_files($place->id, 'mod_vrroom', $area, $row->id, 'id', false);
         $kept = array_filter($files, fn($file) => $file->get_filepath() === '/_package/');
-        if (count($kept) !== 1 || !reset($kept)->copy_content_to($zip) || hash_file('sha256', $zip) !== $row->sha256) {
+        $work = make_request_directory();
+        $result = ['ok' => false];
+        try {
+            $result = self::read_kept($row, count($kept) === 1 ? reset($kept) : null, $work);
+        } finally {
+            if (!$result['ok']) {
+                remove_dir($work);
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * Read a package's own file in a work folder (read_again()).
+     *
+     * @param \stdClass $row The package's row.
+     * @param \stored_file|null $file Its own file, or null when it has none.
+     * @param string $work An empty folder.
+     * @return array See read_again().
+     */
+    private static function read_kept(\stdClass $row, ?\stored_file $file, string $work): array {
+        $zip = $work . '/kept.vrpack';
+        $no = fn(string $why) => ['ok' => false, 'errors' => [['file' => '', 'key' => '', 'message' => $why]], 'zip' => $zip,
+            'work' => $work];
+        $nospace = fn() => new \moodle_exception('packagenospace', 'mod_vrroom', '', s($row->title));
+        if ($file && !package_limits::fits((int)$file->get_filesize(), $work)) {
+            throw $nospace();
+        }
+        if (!$file || !$file->copy_content_to($zip) || hash_file('sha256', $zip) !== $row->sha256) {
             return $no('its original file is missing or not the package recorded');
         }
-        $read = package_reader::read($zip, make_request_directory(), true);
+        mkdir($work . '/files');
+        $read = package_reader::read($zip, $work . '/files', true);
+        if ($read['diskfull']) {
+            throw $nospace();
+        }
         $kind = ($read['package']['kind'] ?? 'room') === 'exhibit' ? 'exhibit' : 'room';
         if ($read['ok'] && ($read['package']['id'] !== $row->packageid || $kind !== $row->kind)) {
             return $no('its original file is another package');
         }
-        return $read + ['zip' => $zip];
+        return $read + ['zip' => $zip, 'work' => $work];
+    }
+
+    /**
+     * Delete the folder read_again() unpacked a package into.
+     *
+     * @param array $read read_again()'s result.
+     */
+    public static function clear_work(array $read): void {
+        if (!empty($read['work'])) {
+            remove_dir($read['work']);
+        }
     }
 
     /**

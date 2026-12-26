@@ -5,6 +5,13 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Restoring a course with many room packages no longer fills the server's temporary folder: the copy each package is checked from is
+  deleted as soon as it was checked, not at the end of the restore.
+- A full disk stops the restore with a message that says so. Before, the restore went on and removed good packages as "missing or not
+  the package recorded".
+
 ## [0.2.11] - 2026-12-26
 
 Version 2026122600, no database change. Released with it: `vrroomruntime_builtin` 0.2.11 (2026122600). The templates and the
