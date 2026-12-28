@@ -763,11 +763,12 @@ export const statusLabel = (status) => getString(`objectivestatus_${status}`, 'v
  * an entry with its picture, its name and its text, read by a screen reader as one entry of a list.
  *
  * @param {HTMLElement} list The list (an ul).
- * @param {Object[]} items The items held ({id, name, text, icon}; session.getItems()).
+ * @param {Object[]} items The items held ({id, name, text, icon, note}; session.getItems(): the notes last).
+ * @param {string} [notes] The heading the notes among them stand under.
  */
-export const fillItemList = (list, items) => {
+export const fillItemList = (list, items, notes = '') => {
     list.setAttribute('role', 'list');
-    list.replaceChildren(...(Array.isArray(items) ? items : []).map((item) => {
+    const entries = (Array.isArray(items) ? items : []).map((item) => {
         const li = document.createElement('li');
         li.className = 'vrroom-item';
         li.dataset.item = item.id;
@@ -785,7 +786,18 @@ export const fillItemList = (list, items) => {
         }
         li.append(createItemIcon(item.icon), body);
         return li;
-    }));
+    });
+    const first = notes ? items.findIndex((item) => item.note) : -1;
+    if (first >= 0) {
+        const group = document.createElement('li');
+        group.dataset.region = 'vrroom-item-notes';
+        const heading = document.createElement('h3');
+        heading.className = first > 0 ? 'h6 mt-3 mb-2' : 'h6 mb-2';
+        heading.textContent = notes;
+        group.appendChild(heading);
+        entries.splice(first, 0, group);
+    }
+    list.replaceChildren(...entries);
 };
 
 /**
@@ -820,7 +832,7 @@ export const createInventory = (root, stage, session, options = {}) => {
         return null;
     }
     const uid = ++uidcounter;
-    const words = {title: '', button: '{n}', empty: ''};
+    const words = {title: '', button: '{n}', empty: '', notes: ''};
 
     const button = document.createElement('button');
     button.type = 'button';
@@ -886,7 +898,7 @@ export const createInventory = (root, stage, session, options = {}) => {
         // A note that stands out stays so, with the keyboard on it, though the list is drawn anew.
         const shown = Array.from(list.children).find((one) => one.classList.contains('vrroom-item-shown'));
         const focused = !!shown && document.activeElement === shown;
-        fillItemList(list, held);
+        fillItemList(list, held, words.notes);
         const again = shown && Array.from(list.children).find((one) => one.dataset.item === shown.dataset.item);
         if (again) {
             markItem(again);
@@ -974,10 +986,12 @@ export const createInventory = (root, stage, session, options = {}) => {
     getStrings([{key: 'inventory', component: 'vrroomruntime_builtin'},
         {key: 'inventorybutton', component: 'vrroomruntime_builtin', param: '{n}'},
         {key: 'inventoryempty', component: 'vrroomruntime_builtin'},
-        {key: 'closebuttontitle', component: 'core'}]).then(([title, label, nothing, closing]) => {
+        {key: 'closebuttontitle', component: 'core'},
+        {key: 'inventorynotes', component: 'vrroomruntime_builtin'}]).then(([title, label, nothing, closing, notes]) => {
         words.title = title;
         words.button = label || words.button;
         words.empty = nothing;
+        words.notes = notes || '';
         close.textContent = closing;
         draw();
         return undefined;

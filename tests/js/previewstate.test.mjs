@@ -195,7 +195,7 @@ test('the snapshot passes the places and the activity names of the launch config
         getState: () => ({objectives: []}), conditionFacts: () => ({activities: new Set(), times: {}, now: 0}),
         getScene: () => ({houserules: [{id: 'hr1', name: 'Wait', zone: 'z',
             until: [{cleared: 'roleplay:desk:a'}, {activity: 5}]}]}),
-        scenes: [], allEvents: () => [], clockScene: () => null, getMeters: () => [],
+        scenes: [], allEvents: () => [], roundStart: () => 0, clockScene: () => null, getMeters: () => [],
         config: {activitynames: {5: 'Reading'}},
     };
     const now = snapshot(session, WORDS, new Map([['roleplay:desk:a', 'desk: Clerk']]));

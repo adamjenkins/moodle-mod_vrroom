@@ -467,7 +467,8 @@ const prepareRoom = (base, values) => {
     // The place left when the 3D room last closed in this page, else the saved resume position.
     const remembered = lastplaces.get(session) || null;
     const resumeload = remembered ? Promise.resolve(remembered) : session.loadResume();
-    return resumeload.then((resume) => {
+    const landing = landingPlace(scenes, session.takeLanding());
+    return (landing ? Promise.resolve(landing) : resumeload).then((resume) => {
         const resumed = resume ? scenes.find((s) => s.id === resume.scene) : null;
         // A position saved before the room's surroundings or start point changed is not used again.
         const usable = resumed && resume.key === layoutKey(resumed);
@@ -486,6 +487,23 @@ const prepareRoom = (base, values) => {
         loadbar.done();
         throw error;
     });
+};
+
+/**
+ * Where a start_again put the visitor while no 3D room was there to do it: at its start point, as a saved place.
+ *
+ * @param {Object[]} scenes The rooms.
+ * @param {string|null} spawnid The start point (session.takeLanding()).
+ * @returns {Object|null} {scene, position, yaw, key}
+ */
+const landingPlace = (scenes, spawnid) => {
+    const spawns = (scene) => (Array.isArray(scene.spawn) ? scene.spawn : []);
+    const scene = spawnid ? scenes.find((s) => spawns(s).some((one) => one.id === spawnid)) : null;
+    if (!scene) {
+        return null;
+    }
+    const spawn = spawns(scene).find((one) => one.id === spawnid);
+    return {scene: scene.id, position: vec3(spawn.position, [0, 0, 0]), yaw: Number(spawn.yaw) || 0, key: layoutKey(scene)};
 };
 
 /**
@@ -1924,10 +1942,13 @@ const run = (p) => { // eslint-disable-line complexity
         }
     };
 
+    // From a start_again until its room is shown: nothing the old room still does or is asked counts in the new round.
+    let restarting = false;
     // Change room (portal or teleport effect), then go to a start point; after(handle), when given, runs once the room
-    // shows (an exhibit's inside, or the way back out of it, places the visitor itself).
-    const goTo = (targetscene, spawnid, after = null) => {
-        if (!targetscene || targetscene === sceneid()) {
+    // shows (an exhibit's inside, or the way back out of it, places the visitor itself). Afresh (start_again): the room is
+    // built anew though it is the one shown, and what waits its seconds is of the round that begins.
+    const goTo = (targetscene, spawnid, after = null, afresh = false) => {
+        if (!targetscene || (targetscene === sceneid() && !afresh)) {
             placeAtSpawn(spawnid);
             director.arrive();
             return Promise.resolve();
@@ -1935,7 +1956,7 @@ const run = (p) => { // eslint-disable-line complexity
         const doc = scenes.find((s) => s.id === targetscene) || insideDocs.get(targetscene);
         // Leaving the room while something waits its seconds (late.js): it is done now. A move among it is the way to go: its
         // rule may fire only once, so dropping it could leave the visitor behind for good.
-        if (session.late.leave(!!doc) || !doc || switching) {
+        if ((!afresh && session.late.leave(!!doc)) || !doc || switching) {
             return switching || Promise.resolve();
         }
         const pending = new Pending('vrroomruntime_builtin/viewer:room');
@@ -2040,6 +2061,45 @@ const run = (p) => { // eslint-disable-line complexity
         }
     };
 
+    /**
+     * A rule has started the room again: what is open or under way in the old one ends, and nothing of it counts any more.
+     */
+    const endRound = () => {
+        restarting = true;
+        inside.clear();
+        enteredrecorded.clear();
+        characters.hush();
+        ride.reset();
+        carry.reset();
+        // What was let go of just now is not looked after any more.
+        deliveries.reset();
+        panels.close();
+        if (xrpanels) {
+            xrpanels.close();
+        }
+        if (passedby.has(session)) {
+            passedby.get(session).clear();
+        }
+    };
+
+    /**
+     * Begin the new round (start_again): the room of its start point, built afresh.
+     *
+     * @param {string} spawnid The start point.
+     */
+    const beginRound = (spawnid) => {
+        const target = scenes.find((s) => spawnsOf(s).some((sp) => sp.id === spawnid)) || startScene(config);
+        if (insideFrom) {
+            insideview.exit();
+            insideFrom = null;
+        }
+        session.takeLanding();
+        goTo(target.id, spawnid, null, true).catch((error) => Log.debug(error)).then(() => {
+            restarting = false;
+            return undefined;
+        }).catch(() => undefined);
+    };
+
     // A portal into a room with no way back to this one asks first (portals.js), clicked or walked through.
     let asking = null;
     /**
@@ -2080,7 +2140,8 @@ const run = (p) => { // eslint-disable-line complexity
             to: plainText((scenes.find((s) => s.id === item.target.scene) || {}).name || '')};
         const state = session.getState();
         const left = tasksLeftIn(state.objectives, session.graph, current.doc, item.id, {hidden: state.hidden,
-            collected: new Set(session.allEvents().filter((e) => e.verb === 'interacted').map((e) => String(e.id)))});
+            collected: new Set(session.allEvents().slice(session.roundStart())
+                .filter((e) => e.verb === 'interacted').map((e) => String(e.id)))});
         if (!xrmode) {
             // The keys held and the walk under way end here: the dialog has the keyboard now.
             controls.setEnabled(false);
@@ -2140,7 +2201,7 @@ const run = (p) => { // eslint-disable-line complexity
     // Activate an interactable: interacted statement, then its panel, room change or media (sure: a portal has asked).
     // eslint-disable-next-line complexity
     const activate = (item, sure = false) => {
-        if (!item || switching) {
+        if (!item || switching || restarting) {
             return;
         }
         if (item.kind === 'portal' && !sure && leavesForGood(item)) {
@@ -3947,7 +4008,7 @@ const run = (p) => { // eslint-disable-line complexity
     const resetNotice = (rule) => notify((hrwords.reset || '').replace('{name}', rule.name), 'info');
     const houserules = createHouseRules({
         rules: () => rulesOf(current.doc),
-        events: () => session.allEvents(),
+        events: () => session.allEvents().slice(session.roundStart()),
         completed: () => new Set((session.getState().objectives || []).filter((o) => o.status === 'completed')
             .map((o) => o.id)),
         // The course activities completed when the room loaded (runtime.php, activity_gates): seen again on the next load.
@@ -4899,7 +4960,7 @@ const run = (p) => { // eslint-disable-line complexity
     // Zones, each frame.
     const testZones = () => {
         const p = zonePoint();
-        if (!p) {
+        if (!p || restarting) {
             return;
         }
         zonesOf(current.doc).forEach((zone) => {
@@ -5608,6 +5669,8 @@ const run = (p) => { // eslint-disable-line complexity
     const runEffect = (effect) => {
         if (effect.do === 'teleport' && !effect.character) {
             goToSpawn(effect.target);
+        } else if (effect.do === 'start_again') {
+            beginRound(effect.target);
         } else if (effect.do === 'open_question') {
             openQuestion(Number(effect.target));
         } else if (effect.do === 'play_media') {
@@ -5657,7 +5720,7 @@ const run = (p) => { // eslint-disable-line complexity
         there: isSeen,
         // The first words wait until the page has scrolled the room into view, too.
         ready: () => characters.areThere() && (entered || inSight()),
-        has: (id) => characters.distanceOf(id) !== null,
+        has: (id) => !restarting && characters.distanceOf(id) !== null,
         building: () => !!switching,
         seen: () => {
             entered = true;
@@ -5709,11 +5772,26 @@ const run = (p) => { // eslint-disable-line complexity
         if (message.type !== 'change') {
             return;
         }
-        applyState(message.effects);
+        // The room has started again: the old one stays as it is until the new one takes its place, and nobody has taken anything.
+        const again = message.effects.some((effect) => effect.do === 'start_again');
+        if (again) {
+            endRound();
+            notes.forget();
+            if (inventory) {
+                inventory.update();
+            }
+            if (xrbag) {
+                xrbag.refresh();
+            }
+        } else {
+            applyState(message.effects);
+        }
         takeSpots();
         panels.refresh();
         showRoles();
-        sayItemChanges(message);
+        if (!again) {
+            sayItemChanges(message);
+        }
         updateWrist();
         if (message.completed.some((o) => !message.state.hidden.has(o.id))) {
             // The visited moment: a soft chime (the marker pops in scenebuilder, the pill says it).
@@ -5747,8 +5825,10 @@ const run = (p) => { // eslint-disable-line complexity
                 }
             }
         });
-        deliveries.effects(message.effects);
-        if (!unseen.waits() && message.effects.some((effect) => leadsAway(effect))) {
+        if (!again) {
+            deliveries.effects(message.effects);
+        }
+        if (!unseen.waits() && (again || message.effects.some((effect) => leadsAway(effect)))) {
             // What the people of the next room say in the same breath waits for the visitor there.
             unseen.leave();
         }

@@ -210,3 +210,11 @@ test('the browser\'s own evaluation gives and takes as the server does, and its 
     assert.deepEqual(itemChanges(heldItems(given, null, false), heldItems(taken, null, false)),
         {given: [], taken: ['boarding_pass']});
 });
+
+test('notes come after the other things, each in the order they were given', () => {
+    const defs = itemsOf([{items: [{id: 'n_wren', name: 'The wren', note: true}, {id: 'lamp', name: 'Lamp'},
+        {id: 'n_finch', name: 'The finch', note: true}, {id: 'key', name: 'Key', note: false}]}]);
+    const list = heldList(['n_wren', 'lamp', 'n_finch', 'key'], defs);
+    assert.deepEqual(list.map((item) => [item.id, item.note]),
+        [['lamp', undefined], ['key', undefined], ['n_wren', true], ['n_finch', true]]);
+});

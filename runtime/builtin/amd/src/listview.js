@@ -977,16 +977,20 @@ export const buildItems = (root, listview, session) => {
     } else {
         listview.prepend(box);
     }
+    let notesheading = '';
     const draw = () => {
         const items = session.getItems();
-        fillItemList(list, items);
+        fillItemList(list, items, notesheading);
         list.hidden = items.length === 0;
         empty.hidden = items.length > 0;
     };
     getStrings([{key: 'inventory', component: 'vrroomruntime_builtin'},
-        {key: 'inventoryempty', component: 'vrroomruntime_builtin'}]).then(([title, nothing]) => {
+        {key: 'inventoryempty', component: 'vrroomruntime_builtin'},
+        {key: 'inventorynotes', component: 'vrroomruntime_builtin'}]).then(([title, nothing, notestitle]) => {
         heading.textContent = title;
         empty.textContent = nothing;
+        notesheading = notestitle || '';
+        draw();
         return undefined;
     }).catch(() => undefined);
     draw();
@@ -1000,6 +1004,10 @@ export const buildItems = (root, listview, session) => {
             return;
         }
         draw();
+        if (message.effects && message.effects.some((effect) => effect.do === 'start_again')) {
+            // The room has started again: what went back to its place is not taken from anybody.
+            return;
+        }
         waiting++;
         itemChangeTexts(before, now, session.getItemDefs()).catch(() => []).then((texts) => {
             waiting--;
@@ -1580,6 +1588,35 @@ export const start = (root, session, config) => {
                     say: say,
                 });
             };
+            // The room has started again: every talk is over, a sound counts again as it is played, and the student is in the
+            // room of the start point.
+            const startAgain = (effect) => {
+                played.clear();
+                voices.stop();
+                listview.querySelectorAll('[data-region="vrroom-list-person"]').forEach((person) => {
+                    const id = person.dataset.person;
+                    const box = person.querySelector('[data-region="vrroom-list-talk"]');
+                    if (!talks.has(id) && !freetalks.has(id) && !askings.has(id)) {
+                        return;
+                    }
+                    if (box.contains(document.activeElement)) {
+                        person.querySelector('[data-action="vrroom-list-talk"]').focus();
+                    }
+                    stopAsking(id);
+                    if (freetalks.has(id)) {
+                        freetalks.get(id).close();
+                        freetalks.delete(id);
+                    }
+                    talks.delete(id);
+                    box.replaceChildren();
+                });
+                const scene = scenes.find((s) => (Array.isArray(s.spawn) ? s.spawn : []).some((one) => one.id === effect.target));
+                if (scene && scene.id !== session.sceneid) {
+                    session.setScene(scene.id);
+                    getString('scenechanged', 'vrroomruntime_builtin', plainText(scene.name || ''))
+                        .then((text) => showMessage(root, text, 'info')).catch((e) => Log.debug(e));
+                }
+            };
             const stopAsking = (id) => {
                 if (askings.has(id)) {
                     askings.get(id).stop();
@@ -1992,6 +2029,10 @@ export const start = (root, session, config) => {
                     meterhud.update(message.meters);
                 }
                 if (message.type === 'change' && !stopped) {
+                    const again = message.effects.find((effect) => effect.do === 'start_again');
+                    if (again) {
+                        startAgain(again);
+                    }
                     update(message);
                     updateTalks();
                     showRoles();

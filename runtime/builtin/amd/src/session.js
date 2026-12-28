@@ -72,6 +72,14 @@ export const movedPeople = (local, server, serverfresh) => {
     return local.people || {};
 };
 
+/**
+ * The effects since a rule last started the room again (start_again); all of them when none has.
+ *
+ * @param {Object[]} effects An evaluation's effects.
+ * @returns {Object[]}
+ */
+const sinceAgain = (effects) => effects.slice(effects.map((effect) => effect.do).lastIndexOf('start_again') + 1);
+
 /** Order of objective states, used to merge server and local state. */
 const RANK = {locked: 0, available: 1, completed: 2};
 
@@ -375,6 +383,8 @@ class Session {
         this.late = createLate((effects) => this.update(true, effects));
         this.local = this.evaluateLocal();
         this.effectsseen = this.local.effects.length;
+        // Where a start_again puts the visitor, until a view has done it (takeLanding()): one that came while they were away too.
+        this.landing = this.local.again && this.local.again.since === this.confirmed.length ? this.local.again.target : null;
         // What the start says and plays, until the room is seen (seen()); null: nothing of it is due.
         this.opening = this.openingEffects();
         this.view = this.buildView();
@@ -416,14 +426,58 @@ class Session {
      */
     openingEffects() {
         const isnew = this.confirmed.every((event) => event.verb === 'launched');
-        const effects = isnew ? this.local.effects : this.local.effects.filter((effect) => effect.event === -1);
-        if (this.closed || !effects.length || !(isnew || this.startDue())) {
+        const all = sinceAgain(this.local.effects);
+        const effects = isnew || this.landing ? all : all.filter((effect) => effect.event === -1);
+        if (this.closed || !effects.length || !(isnew || this.landing || this.startDue())) {
             return null;
         }
-        const before = {hidden: Array.isArray(this.graph.hidden) ? this.graph.hidden.map(String) : [], items: [], people: {}};
         const passing = ['say', 'sound', 'play_media', 'open_question', 'show_item'];
-        return this.late.keep(effects, before, true).filter((effect) => passing.includes(effect.do)
+        return this.late.keep(effects, this.atStart(effects), true).filter((effect) => passing.includes(effect.do)
             || (effect.do === 'teleport' && !effect.character));
+    }
+
+    /**
+     * What is hidden, held and moved as the room starts, before what its rules do then (late.js keep()).
+     *
+     * @param {Object[]} effects What they do.
+     * @returns {Object} {hidden, items, people}
+     */
+    atStart(effects) {
+        const given = effects.filter((effect) => effect.do === 'give').map((effect) => effect.target);
+        return {hidden: Array.isArray(this.graph.hidden) ? this.graph.hidden.map(String) : [],
+            items: this.local.again ? this.local.items.filter((id) => !given.includes(id)) : [], people: {}};
+    }
+
+    /**
+     * Where the visitor is to begin after a start_again no view has shown yet; told once.
+     *
+     * @returns {string|null} a start point, of any room
+     */
+    takeLanding() {
+        const landing = this.landing;
+        this.landing = null;
+        return landing;
+    }
+
+    /**
+     * The room has started again (update()): what is new of the effects. Of those before it the page still hears the last
+     * words and sounds of the round that is over; what waited to be done is over with it.
+     *
+     * @param {Object[]} effects The new effects, a start_again among them.
+     * @returns {Object[]}
+     */
+    againEffects(effects) {
+        const after = sinceAgain(effects);
+        const at = effects.length - after.length - 1;
+        const ended = sinceAgain(effects.slice(0, at));
+        this.late.forget();
+        this.landing = this.local.again ? this.local.again.target : null;
+        // The server's answer is of the round before: asked for anew, when no event of this page brings one.
+        if (!this.pendingevents.length && !this.preview) {
+            window.setTimeout(() => this.reconcile(), ROOM_RECHECK * 1000);
+        }
+        return ended.filter((effect) => (effect.do === 'say' || (effect.do === 'sound' && !effect.loop))
+            && !(effect.delay > 0) && !effect.after).concat(effects[at], this.late.keep(after, this.atStart(after)));
     }
 
     /**
@@ -472,7 +526,7 @@ class Session {
      * @returns {Object[]}
      */
     standing() {
-        return this.local.effects.filter((effect) => !this.late.waits(effect));
+        return sinceAgain(this.local.effects).filter((effect) => !this.late.waits(effect));
     }
 
     /**
@@ -520,7 +574,8 @@ class Session {
      *
      * Listeners receive {type: 'change', state, previous, unlocked, completed, revealed, effects} (unlocked and completed
      * hold tasks hidden from the student too: whoever tells the student leaves out state.hidden; revealed are the tasks a
-     * rule has just taken out of hiding), {type: 'failure', failing}, {type: 'refused', name} when the ending of a talk was
+     * rule has just taken out of hiding; again: the room has just started again, by a start_again), {type: 'failure', failing},
+     * {type: 'refused', name} when the ending of a talk was
      * not counted (name '' once the student talks to that character again), once {type: 'timeup'} when the attempt's time
      * has run out, and once
      * {type: 'closed', failed} when the server says the attempt can no longer be worked on in this page
@@ -576,6 +631,7 @@ class Session {
         let maxpoints = 0;
         let requiredtotal = 0;
         let requireddone = 0;
+        let donebefore = 0;
         const inroom = !!this.sharedpresent && this.sharedpresent.some(([, to]) => to === null);
         const {held, notyours, claimed} = heldRoles(local, server, this.serverfresh, inroom, !!this.claimpending);
         this.objectivedefs.forEach((def) => {
@@ -611,13 +667,17 @@ class Session {
             objectives.push(objective);
             byid[def.id] = objective;
             maxpoints += points;
-            if (status === 'completed') {
+            // One done before the room started again keeps what it earned.
+            const before = !!loc.before || !!(srv && srv.before);
+            if (status === 'completed' || before) {
                 earned += earnedhere;
             }
             if (required) {
                 requiredtotal++;
                 if (status === 'completed') {
                     requireddone++;
+                } else if (before) {
+                    donebefore++;
                 }
             }
         });
@@ -627,7 +687,7 @@ class Session {
         if (maxpoints > 0) {
             score = round(earned / maxpoints, 5);
         } else if (requiredtotal > 0) {
-            score = round(requireddone / requiredtotal, 5);
+            score = round((requireddone + donebefore) / requiredtotal, 5);
         }
         let hidden = Array.isArray(local.hidden) ? local.hidden : [];
         if (server && this.serverfresh && Array.isArray(server.hidden)) {
@@ -649,7 +709,7 @@ class Session {
             score: score,
             requiredtotal: requiredtotal,
             requireddone: requireddone,
-            allrequiredcompleted: requiredtotal > 0 && requireddone === requiredtotal,
+            allrequiredcompleted: requiredtotal > 0 && requireddone + donebefore === requiredtotal,
             finished: !!local.finished || !!(server && server.finished),
             ended: !!local.ended || !!(server && server.ended),
             hidden: new Set(this.late.before('hidden', hidden)),
@@ -851,22 +911,25 @@ class Session {
     }
 
     /**
-     * The facts conditions are held against now (conditions.js): what this student used (since the last house-rule
-     * reset), the tasks completed, the course activities completed when the room loaded, the house rules of the current
+     * The position of the first event since the room last started: a house rule's reset, or a rule's start_again.
+     *
+     * @returns {number}
+     */
+    roundStart() {
+        const reset = this.allEvents().map((e) => e.type === 'rule' && e.verb === 'reset').lastIndexOf(true) + 1;
+        return Math.max(reset, this.local && this.local.again ? this.local.again.since : 0);
+    }
+
+    /**
+     * The facts conditions are held against now (conditions.js): what this student used (since the room last started),
+     * the tasks completed, the course activities completed when the room loaded, the house rules of the current
      * room cleared now, the room clock's times and the second of the attempt now.
      *
-     * @returns {Object} {used, objectives, activities, rules, items (the ids held now), times, now}
+     * @returns {Object} {used, objectives, activities, rules, items (the ids held now), times, now, round}
      */
     conditionFacts() {
-        const events = this.allEvents();
-        let used = new Set();
-        events.forEach((e) => {
-            if (e.type === 'rule' && e.verb === 'reset') {
-                used = new Set();
-            } else if (e.type === 'object' && e.verb === 'interacted') {
-                used.add(e.id);
-            }
-        });
+        const events = this.allEvents().slice(this.roundStart());
+        const used = new Set(events.filter((e) => e.type === 'object' && e.verb === 'interacted').map((e) => e.id));
         const objectives = new Set(((this.view && this.view.objectives) || []).filter((o) => o.status === 'completed')
             .map((o) => o.id));
         const activities = new Set(this.activitiesDone());
@@ -877,7 +940,7 @@ class Session {
             .filter((r) => ruleStatus(r, events, objectives, activities, {times: times, now: now, items: items}).cleared)
             .map((r) => r.id));
         return {used: used, objectives: objectives, activities: activities, rules: rules, items: items, times: times,
-            now: now};
+            now: now, round: this.resets() + 1};
     }
 
     /**
@@ -1141,11 +1204,20 @@ class Session {
         this.local = this.evaluateLocal();
         this.relayShared(this.local);
         let effects = [];
-        if (fireeffects && this.local.effects.length > this.effectsseen) {
-            effects = this.late.keep(this.local.effects.slice(this.effectsseen), previous);
+        let again = false;
+        // What the room's clock did meanwhile is new to the page whatever the update is for: no tick will find it later.
+        if ((fireeffects || this.hasClockWork()) && this.local.effects.length > this.effectsseen) {
+            const all = this.local.effects.slice(this.effectsseen);
+            again = all.some((effect) => effect.do === 'start_again');
+            effects = again ? this.againEffects(all) : this.late.keep(all, previous);
         }
         effects = due.concat(effects);
         this.effectsseen = this.local.effects.length;
+        if (this.local.again && this.serverstate && (Number(this.serverstate.round) || 0) < this.local.again.round) {
+            // An answer from before the room started again: its tasks and things are of the round that is over.
+            this.serverfresh = false;
+            this.serverstate = {...this.serverstate, objectives: []};
+        }
         this.view = this.buildView();
         const unlocked = [];
         const completed = [];
@@ -1168,10 +1240,11 @@ class Session {
             type: 'change',
             state: this.view,
             previous: previous,
-            unlocked: unlocked,
+            unlocked: again ? [] : unlocked,
             completed: completed,
-            revealed: revealed,
+            revealed: again ? [] : revealed,
             effects: effects,
+            ...(again ? {again: true} : {}),
         });
     }
 
@@ -1289,32 +1362,29 @@ class Session {
      */
     countReply(person, name, line, sceneid) {
         const id = person + '-' + name;
-        const events = this.allEvents();
-        const since = events.map((e) => e.type === 'rule' && e.verb === 'reset').lastIndexOf(true) + 1;
-        return events.slice(since).some((e) => isCounted(e, id, line)) ? STATUS.IGNORED
+        return this.allEvents().slice(this.roundStart()).some((e) => isCounted(e, id, line)) ? STATUS.IGNORED
             : this.record('interacted', 'object', id, sceneid, line);
     }
 
     /**
      * Whether something of the room was used (its 'interacted' recorded), on this page or an earlier one of the same attempt; since
-     * a house rule last started the room again, as conditionFacts() counts it.
+     * the room last started, as conditionFacts() counts it.
      *
      * @param {string} id The thing's, a goal's or an ending's id.
      * @returns {boolean}
      */
     wasUsed(id) {
-        const events = this.allEvents();
-        const since = events.map((e) => e.type === 'rule' && e.verb === 'reset').lastIndexOf(true) + 1;
-        return events.slice(since).some((e) => e.verb === 'interacted' && e.type === 'object' && e.id === id);
+        return this.allEvents().slice(this.roundStart()).some((e) => e.verb === 'interacted' && e.type === 'object' && e.id === id);
     }
 
     /**
-     * How often a house rule has started the room again in this attempt.
+     * How often the room has started again in this attempt: by a house rule, or by a rule's start_again.
      *
      * @returns {number}
      */
     resets() {
-        return this.allEvents().filter((e) => e.type === 'rule' && e.verb === 'reset').length;
+        return this.local && this.local.again ? this.local.again.round - 1 :
+            this.allEvents().filter((e) => e.type === 'rule' && e.verb === 'reset').length;
     }
 
     /**
@@ -1368,6 +1438,16 @@ class Session {
     }
 
     /**
+     * The second in the attempt of an event of this page, in a room that runs down or along by itself: its meters and the room
+     * clock's times are then where they are on the server as it comes.
+     *
+     * @returns {Object} {t}, or nothing
+     */
+    stamp() {
+        return this.hasMeters() || this.hasTimeRules() ? {t: this.attemptSeconds()} : {};
+    }
+
+    /**
      * Record a client event: classified locally first, a locked event is neither stored nor sent.
      *
      * @param {string} verb initialized, terminated, entered, exited or interacted.
@@ -1387,9 +1467,8 @@ class Session {
         if (piece) {
             raw.related = String(piece);
             raw.t = this.attemptSeconds();
-        } else if (this.hasTimeRules()) {
-            // Its second in the attempt, so the room clock's times fire before or after it as on the server.
-            raw.t = this.attemptSeconds();
+        } else {
+            Object.assign(raw, this.stamp());
         }
         const event = normaliseEvent(raw);
         const status = classify(this.graph, this.allEvents(), event, this.optionsClassify());
@@ -2021,6 +2100,7 @@ class Session {
                 if (answered) {
                     this.confirmed.push(normaliseEvent({
                         verb: 'answered', type: 'question', id: String(slot), scene: null, fraction: result.fraction,
+                        ...this.stamp(),
                     }));
                 }
                 if (result.state) {
@@ -2067,7 +2147,7 @@ class Session {
             .then((result) => {
                 const hintid = String(result.hintid);
                 this.confirmed.push(normaliseEvent({
-                    verb: 'requested', type: 'hint', id: hintid, scene: null, fraction: null,
+                    verb: 'requested', type: 'hint', id: hintid, scene: null, fraction: null, ...this.stamp(),
                 }));
                 const entry = this.getHints(id) || {total: Number(result.hintstotal) || 0, used: []};
                 if (!entry.used.some((h) => h.id === hintid)) {
@@ -2344,6 +2424,7 @@ class Session {
         this.previewclock = this.previewclock ? createPreviewClock() : null;
         this.failasked = false;
         this.opening = null;
+        this.landing = null;
         this.effectsseen = 0;
         this.glitched = new Set();
         const view = this.active;

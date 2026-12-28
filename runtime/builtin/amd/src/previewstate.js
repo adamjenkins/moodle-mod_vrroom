@@ -218,6 +218,9 @@ export const describe = (c, names, words) => {
     if (Object.prototype.hasOwnProperty.call(c, 'time')) {
         return fmt(c.is === 'after' ? words.condafter : words.condbefore, {a: names.time(String(c.time))});
     }
+    if (Object.prototype.hasOwnProperty.call(c, 'round')) {
+        return fmt(c.is === 'only' ? words.condroundonly : words.condroundfrom, {a: String(c.round)});
+    }
     if (isObject(c.not)) {
         return fmt(words.condnot, {a: describe(c.not, names, words)});
     }
@@ -408,7 +411,7 @@ export const snapshot = (session, words, places = null) => {
     const names = namesOf(session.scenes, objectives, {places: places,
         activities: session.config ? session.config.activitynames : null});
     const completed = new Set(objectives.filter((o) => o.status === 'completed').map((o) => o.id));
-    const events = session.allEvents();
+    const events = session.allEvents().slice(session.roundStart());
     const rules = ruleRows(scene, {events: events, completed: completed, activities: facts.activities, facts: facts,
         times: facts.times, now: facts.now}, names, words);
     const clockscene = session.clockScene();

@@ -45,7 +45,8 @@ const REFRESH_MS = 1000;
 /** @var {Object} The panel's words: name → lang string parameter (placeholders that fmt() fills), or null for none. */
 const WORDS = {
     condactivity: '{a}', condafter: '{a}', condall: '{a}', condany: '{a}', condbefore: '{a}', condcleared: '{a}',
-    condending: '{a}', condnot: '{a}', condobject: '{a}', condobjective: '{a}', condrule: '{a}', condunknown: null,
+    condending: '{a}', condnot: '{a}', condobject: '{a}', condobjective: '{a}', condroundfrom: '{a}',
+    condroundonly: '{a}', condrule: '{a}', condunknown: null,
     clock: null, clocknone: null, clocknow: '{a}', deadline: null, diddone: '{a}', didhold: null, didjump: '{a}',
     didjumpto: {name: '{name}', minutes: '{minutes}'}, didmeter: {name: '{name}', value: '{value}'}, didrestart: null,
     didrun: null, durm: {m: '{m}'}, durms: {m: '{m}', s: '{s}'}, durs: {s: '{s}'}, hold: null, jump: null,

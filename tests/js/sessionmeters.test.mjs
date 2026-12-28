@@ -171,3 +171,34 @@ test('a page left open for over two hours still plays what comes next', () => {
     }
     assert.ok(said(messages).includes('Ding'));
 });
+
+test('a meter a rule sets runs down from the moment of the student\'s action, as on the server', () => {
+    const {session, at} = clocked({...GRAPH, rules: [{id: 'fuel', once: false, on: {on: 'event', verb: 'interacted', id: 'log'},
+        actions: [{do: 'meter_set', meter: 'fire', value: 10}]}]});
+    at(4);
+    const realnow = Date.now;
+    Date.now = () => 1_004_000;
+    try {
+        session.record('interacted', 'object', 'log', 'room');
+    } finally {
+        Date.now = realnow;
+    }
+    at(6);
+    assert.equal(session.getMeters()[0].value, 8);
+});
+
+test('what the clock did just before the server\'s answer came is still said', () => {
+    const {session, messages, at} = clocked();
+    at(4);
+    const realnow = Date.now;
+    Date.now = () => 1_005_200;
+    try {
+        // As reconcile() does with an answer that brings nothing new.
+        session.update(false);
+    } finally {
+        Date.now = realnow;
+    }
+    at(5.5);
+    at(6);
+    assert.deepEqual(said(messages), ['The fire is low.']);
+});

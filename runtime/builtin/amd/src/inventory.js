@@ -17,7 +17,7 @@
  * Things a student carries and shows, in the room (DESIGN-carry-and-show §4): the logic without a page, so the node
  * tests load it (as conditions.js and graph.js).
  *
- * A scene may declare items ({id, name, text?, icon?}; room_items.php); the same id in two rooms is the same item, the
+ * A scene may declare items ({id, name, text?, icon?, note?}; room_items.php); the same id in two rooms is the same item, the
  * first room's wins. Who holds what is the server's (its attempt state's items); the browser's own evaluation
  * (graph.js result.items) only fills the moment between a statement and the server's answer, and the server's list
  * wins whenever it is fresh, as session.js does with hidden. The browser never grants an item.
@@ -89,7 +89,7 @@ export const createItemIcon = (icon, doc = null) => {
 
 /**
  * The items of an activity's rooms by id (room_items::of_scenes): {id, name, text, icon}, the first room's for an id two
- * rooms declare, malformed entries left out.
+ * rooms declare, malformed entries left out; note: true on one the bag shows among the notes.
  *
  * @param {Object[]} scenes The rooms (the launch config's scenes).
  * @returns {Map<string, Object>}
@@ -108,6 +108,7 @@ export const itemsOf = (scenes) => {
                 name: item.name,
                 text: typeof item.text === 'string' ? item.text : '',
                 icon: Object.prototype.hasOwnProperty.call(ICON_PATHS, item.icon) ? item.icon : DEFAULT_ICON,
+                ...(item.note === true ? {note: true} : {}),
             });
         });
     });
@@ -168,7 +169,8 @@ export const itemName = (defs, id) => {
 };
 
 /**
- * The held items to show, in the held order: {id, name, text, icon} (an id no room declares: its id as its name).
+ * The held items to show, in the held order, the notes after the other things: {id, name, text, icon, note (true, on a note
+ * only)} (an id no room declares: its id as its name).
  *
  * @param {string[]} held The ids held.
  * @param {Map<string, Object>} defs The items of the rooms (itemsOf()).
@@ -183,8 +185,9 @@ export const heldList = (held, defs, fill = null) => (Array.isArray(held) ? held
         name: itemName(defs, id),
         text: typeof fill === 'function' && text ? String(fill(text)) : text,
         icon: def ? def.icon : DEFAULT_ICON,
+        ...(def && def.note ? {note: true} : {}),
     };
-});
+}).sort((a, b) => (a.note ? 1 : 0) - (b.note ? 1 : 0));
 
 /**
  * Whether a conversation's reply is offered now: its when holds (none: always), and the item it shows (none: any) is

@@ -90,8 +90,8 @@ export const placeBag = (from, size, clear = () => true) => {
  *
  * @param {Object} THREE The three.js module.
  * @param {Object} env {parent: Object3D the card is added to, camera: the XR camera, floor() (y under the visitor), items() →
- *     what the student holds [{id, name, text}], taken() → what else is open (placeBag()) or null, clear(from, to),
- *     words() → {title, empty}}
+ *     what the student holds [{id, name, text, note}], taken() → what else is open (placeBag()) or null, clear(from, to),
+ *     words() → {title, empty, notes (the heading over a note)}}
  * @returns {Object} {open(id), close(), isOpen(), refresh() (what is held has changed), getTargets(), point(objects),
  *     select(object), update(dt), state(), dispose()}
  */
@@ -101,7 +101,7 @@ export const createXrBag = (THREE, env) => {
     card.group.visible = false;
     env.parent.add(card.group);
     let open = false;
-    // Every page of every note, and the one that shows: {id, name, text}.
+    // Every page of every note, and the one that shows: {id, name, text, note}.
     let pages = [];
     let page = 0;
     let place = null;
@@ -116,7 +116,8 @@ export const createXrBag = (THREE, env) => {
         card.build({
             title: now ? now.name : words.title,
             corner: {action: 'close', label: '×', look: 'secondary'},
-            paragraphs: [{text: now ? now.text : words.empty, style: 'line'},
+            paragraphs: [{text: now && now.note && words.notes ? words.notes : '', style: 'note'},
+                {text: now ? now.text : words.empty, style: 'line'},
                 {text: pages.length > 1 ? (page + 1) + ' / ' + pages.length : '', style: 'note'}],
             buttons: [page > 0 ? {action: 'back', label: '‹', look: 'secondary'} : null,
                 page < pages.length - 1 ? {action: 'next', label: '›', look: 'secondary'} : null].filter((button) => button),
@@ -126,7 +127,7 @@ export const createXrBag = (THREE, env) => {
 
     const read = () => {
         pages = env.items().flatMap((item) => pagesOf(card, item.text)
-            .map((text) => ({id: item.id, name: item.name, text: text})));
+            .map((text) => ({id: item.id, name: item.name, text: text, note: !!item.note})));
     };
 
     /**

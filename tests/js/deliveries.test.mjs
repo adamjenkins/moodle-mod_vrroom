@@ -194,3 +194,12 @@ test('remove_object names one piece: the id of a thing is its first piece, not t
     assert.deepEqual([...world.shown].sort(), ['bucket', 'wood#1', 'wood#2']);
     assert.deepEqual(d.usedUp(), ['wood']);
 });
+
+test('once the room has started again no piece is used up any more', () => {
+    const events = [{verb: 'carried', type: 'zone', id: 'pit', t: 2, related: 'wood'},
+        {verb: 'interacted', type: 'object', id: 'bell', t: 3},
+        {verb: 'carried', type: 'zone', id: 'pit', t: 9, related: 'wood#1'}];
+    const gone = (event, target) => ({event: event, rule: 'burn', 'do': 'remove_object', target: target});
+    const effects = [gone(0, 'wood'), {event: 1, rule: 'r', 'do': 'start_again', target: 'bench'}, gone(2, 'wood#1')];
+    assert.deepEqual([...usedUp(effects, events, ['wood', 'wood#1'], () => null, 50).keys()], ['wood#1']);
+});

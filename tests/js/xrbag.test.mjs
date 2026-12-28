@@ -41,7 +41,7 @@ const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
 const {createXrBag, openInRoom, placeBag} = await import('../../runtime/builtin/amd/src/xrbag.js');
 const {placeTalk} = await import('../../runtime/builtin/amd/src/xrtalk.js');
 const {createNotes} = await import('../../runtime/builtin/amd/src/notes.js');
-const {createInventory} = await import('../../runtime/builtin/amd/src/panels.js');
+const {createInventory, fillItemList} = await import('../../runtime/builtin/amd/src/panels.js');
 const {buildItems} = await import('../../runtime/builtin/amd/src/listview.js');
 
 const LONG = Array.from({length: 120}, (one, i) => 'word' + i).join(' ');
@@ -62,7 +62,8 @@ const wearing = (items) => {
     const world = new THREE.Group();
     const at = {items: items, taken: null, camera: camera, world: world};
     at.bag = createXrBag(THREE, {parent: world, camera: camera, floor: () => 0, items: () => at.items, taken: () => at.taken,
-        clear: () => true, words: () => ({title: 'Things you carry', empty: 'You carry nothing yet.'})});
+        clear: () => true,
+        words: () => ({title: 'Things you carry', empty: 'You carry nothing yet.', notes: 'Notes'})});
     at.actions = () => at.bag.getTargets().map((mesh) => mesh.userData.vrroomPanelAction).filter((action) => action !== 'panel');
     at.press = (action) => {
         const target = at.bag.getTargets().find((mesh) => mesh.userData.vrroomPanelAction === action);
@@ -248,4 +249,23 @@ test('bug: a note shown keeps its mark and the keyboard when something is given 
     assert.equal(note.dataset.item, 'card');
     assert.notEqual(note, before, 'the note drawn now');
     assert.ok(note.classList.contains('vrroom-item-shown'));
+});
+
+test('Notes stand under a heading of their own, on the card in a headset and in the list', () => {
+    const wren = {id: 'n_wren', name: 'The wren', text: 'It sings at eleven.', icon: 'document', note: true};
+    const v = wearing([CARD, wren]);
+    drawn.length = 0;
+    v.bag.open();
+    v.bag.update(0.2);
+    assert.ok(!drawn.includes('Notes'), 'a card that is no note');
+    v.press('next');
+    v.bag.update(0.2);
+    assert.ok(drawn.includes('Notes') && drawn.includes('The wren'), drawn.join(' | '));
+
+    const list = element('ul');
+    fillItemList(list, [CARD, wren], 'Notes');
+    assert.deepEqual(list.children.map((one) => one.dataset.item || one.dataset.region), ['card', 'vrroom-item-notes', 'n_wren']);
+    assert.equal(list.children[1].children[0].textContent, 'Notes');
+    fillItemList(list, [CARD], 'Notes');
+    assert.equal(list.children.length, 1, 'no heading without a note');
 });

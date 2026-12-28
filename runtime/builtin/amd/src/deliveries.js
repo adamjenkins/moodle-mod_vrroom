@@ -61,6 +61,10 @@ export const thingOf = (piece) => String(piece).split('#')[0];
 export const usedUp = (effects, events, pieces, respawnOf, now) => {
     const out = new Map();
     (Array.isArray(effects) ? effects : []).forEach((effect) => {
+        if (effect && effect.do === 'start_again') {
+            // Every piece is back in its place.
+            out.clear();
+        }
         if (!effect || effect.do !== 'remove_object') {
             return;
         }

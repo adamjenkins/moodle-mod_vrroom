@@ -125,3 +125,17 @@ test('a note a rule shows on entering a room waits until the room is seen', () =
     at.unseen.update();
     assert.deepEqual(at.done, ['SEEN', 'card']);
 });
+
+test('the room that starts again while another is being built does so after it', () => {
+    const a = page();
+    Object.assign(a, {there: true, ready: true});
+    a.unseen.update();
+    a.unseen.leave();
+    a.building = true;
+    a.told({'do': 'start_again', target: 'bench'});
+    assert.deepEqual(a.done, ['SEEN']);
+    a.building = false;
+    a.unseen.arrive();
+    a.unseen.update();
+    assert.ok(a.done.includes('bench'));
+});

@@ -60,7 +60,7 @@ export const createUnseen = (env) => {
             since = null;
         },
         keep(effect) {
-            if (effect.do === 'teleport' && !effect.character) {
+            if (effect.do === 'start_again' || (effect.do === 'teleport' && !effect.character)) {
                 // One room at a time is built: the way on from there follows.
                 if (!env.building()) {
                     return false;
