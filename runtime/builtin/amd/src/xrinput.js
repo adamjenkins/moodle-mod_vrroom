@@ -37,6 +37,7 @@
 
 import {wallBetween} from 'vrroomruntime_builtin/arcwall';
 import {isMet, meant} from 'vrroomruntime_builtin/exhibittools';
+import {FLIGHT, SPEEDUP, USUAL, createThrottle, flightHeights, topSpeed} from 'vrroomruntime_builtin/flight';
 
 /** @var {number} How far from the middle of somebody (m) a ray still meets the figure itself, not only the wide body round it. */
 const FIGURE = 0.18;
@@ -96,14 +97,8 @@ const FLOORSMOOTH = 0.12;
 /** The xr-standard gamepad button that toggles flight: B on the right controller, Y on the left. */
 const FLY_BUTTON = 5;
 
-/** Flying speed in VR (m/s), as controls.js. */
-const FLY_SPEED = 5;
-
-/** The xr-standard thumbstick press: held while flying, it flies FLY_BOOST times as fast (Shift on a keyboard). */
+/** The xr-standard thumbstick press: held while flying, it flies faster (Shift on a keyboard; flight.js topSpeed()). */
 const STICK_BUTTON = 3;
-
-/** The thumbstick press's flying speed factor, as controls.js FLYBOOST. */
-const FLY_BOOST = 1.5;
 
 /** Thumbstick deflection under which a stick does not fly. */
 const STICK_DEAD = 0.15;
@@ -114,13 +109,6 @@ export const PINCH_OFF = 0.025;
 
 /** @var {number} After a pinch lets go of a thing, ms in which the hand's select (the same pinch) is not a click. */
 const PINCH_SELECT_GAP = 400;
-
-/** How far no-clip flight may leave the bounds on x and z (m), and its y range, as controls.js. */
-const NOCLIP_GROW = 50;
-const NOCLIP_Y = [-5, 100];
-
-/** How far plain flight may rise above the top of the bounds (m), as controls.js. */
-const FLY_TOP = 50;
 
 /**
  * Whether an object and all its ancestors are visible.
@@ -188,7 +176,8 @@ export const sceneryOf = (doc, graph) => {
  * walk() → the room's walk API or null (environment.createWalk); getBlockers() → Object3D[] that stop
  * a select ray and give headroom (the room model), tested on select only; getWalls() → Object3D[] that end a jump
  * (arcwall.js); usable(object3d) → whether a trigger does something with it, not only scenery; movement() → 'walk', 'fly'
- * or 'noclip'; scenery() → Object3D[] among the targets that are only there to be seen: a ray goes through them;
+ * or 'noclip'; flight() → how one flies in this room (flight.js roomFlight(); none: as usual); reducedMotion() → bool;
+ * scenery() → Object3D[] among the targets that are only there to be seen: a ray goes through them;
  * onFlyToggle() (the B or Y button was pressed). While flying, the left stick flies along
  * the left controller's pointing direction, the right stick's y flies up and down, its x snap-turns.
  *
@@ -196,8 +185,8 @@ export const sceneryOf = (doc, graph) => {
  * @param {Object} renderer THREE.WebGLRenderer.
  * @param {Object} rig The group holding the camera.
  * @param {Object} options Options.
- * @returns {Object} XrInput {update(dt), dispose(), releaseAll(), moveHeadTo(position, yawdeg), turn(deg), getGrip(handedness),
- *     getHands(), getRays()}
+ * @returns {Object} XrInput {update(dt), isFast(), dispose(), releaseAll(), moveHeadTo(position, yawdeg), turn(deg),
+ *     getGrip(handedness), getHands(), getRays()}
  */
 export const createXrInput = (THREE, renderer, rig, options = {}) => {
     const raycaster = new THREE.Raycaster();
@@ -515,6 +504,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
     };
 
     // Flight: options.movement() → 'walk' | 'fly' | 'noclip'; the B or Y button calls onFlyToggle().
+    const getFlight = () => (typeof options.flight === 'function' && options.flight()) || USUAL;
     const isFlying = () => typeof options.movement === 'function' && options.movement() !== 'walk' && teleportAllowed();
 
     /**
@@ -546,7 +536,10 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         const x = Math.abs(gamepad.axes[2]) > STICK_DEAD ? gamepad.axes[2] : 0;
         const y = Math.abs(gamepad.axes[3]) > STICK_DEAD ? gamepad.axes[3] : 0;
         const press = gamepad.buttons && gamepad.buttons.length > STICK_BUTTON ? gamepad.buttons[STICK_BUTTON] : null;
-        const step = FLY_SPEED * (press && press.pressed ? FLY_BOOST : 1) * Math.min(0.1, Math.max(0, dt));
+        const seconds = Math.min(0.1, Math.max(0, dt));
+        const gentle = typeof options.reducedMotion === 'function' && !!options.reducedMotion();
+        const step = entry.throttle.step(seconds, !!y || (left && !!x), topSpeed(getFlight(), !!(press && press.pressed), gentle))
+            * seconds;
         if (left) {
             if (!x && !y) {
                 return;
@@ -571,12 +564,11 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         const noclip = options.movement() === 'noclip';
         const bounds = getBounds();
         if (bounds) {
-            const grow = noclip ? NOCLIP_GROW : 0;
+            const grow = noclip ? FLIGHT.walls : 0;
             rig.position.x = Math.min(bounds.max[0] + grow, Math.max(bounds.min[0] - grow, rig.position.x));
             rig.position.z = Math.min(bounds.max[2] + grow, Math.max(bounds.min[2] - grow, rig.position.z));
         }
-        const low = noclip ? NOCLIP_Y[0] : (bounds ? bounds.min[1] : 0) - 2;
-        const high = noclip ? NOCLIP_Y[1] : (bounds ? bounds.max[1] : 0) + FLY_TOP;
+        const [low, high] = flightHeights(noclip, bounds, getFlight());
         rig.position.y = Math.min(high, Math.max(low, rig.position.y));
     };
 
@@ -676,6 +668,15 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
 
     const api = {
         /**
+         * Whether the visitor flies faster now than one does in a usual room: the edge of the view is dimmed then, as on a ride.
+         *
+         * @returns {boolean}
+         */
+        isFast() {
+            return isFlying() && getFlight().speed > FLIGHT.speed && entries.some((entry) => entry.throttle.now() > FLIGHT.speed);
+        },
+
+        /**
          * Move the rig so the head is above a floor point, optionally facing a yaw; the rig's floor
          * goes to the point's y (0 when it has none).
          *
@@ -773,6 +774,9 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             const pointed = [];
             entries.forEach((entry) => {
                 readPinch(entry);
+                if (!entry.source || !entry.pointer || !isFlying()) {
+                    entry.throttle.step(0, false, 0);
+                }
                 if (!entry.source || !entry.pointer) {
                     entry.reticle.visible = false;
                     drawArc(entry, null);
@@ -1006,7 +1010,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         anchor.name = 'vrroom-xr-pinch';
         rig.add(anchor);
         const entry = {controller, grip, hand, line, reticle, gripmesh, handmodel, source: null, grabbed: null, turnready: true,
-            pointer: false, arc, arcring, arcpoints, headroom: null, flypressed: false,
+            pointer: false, arc, arcring, arcpoints, headroom: null, flypressed: false, throttle: createThrottle(SPEEDUP.headset),
             pinch: {anchor: anchor, closed: false, carrying: false, ended: 0}};
         entries.push(entry);
 

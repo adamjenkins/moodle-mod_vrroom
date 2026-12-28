@@ -195,8 +195,8 @@ const headSpeed = (a, b) => {
  *
  * Options: delay (ms behind the newest sample time, default 120), maxsamples (buffer length,
  * default 20), holdafter (ms: samples older than this before the render time are dropped from
- * the buffer once a newer pair brackets the render time, default 1000), snapspeed (m/s: a faster
- * head jumps instead of gliding, default 8; 0 never jumps).
+ * the buffer once a newer pair brackets the render time, default 1000), snapspeed (m/s, or a function that says it: a
+ * faster head jumps instead of gliding, default 8; 0 never jumps).
  *
  * The sender's clock is not the receiver's. For each sample the receiver notes (now - ts); the
  * smallest of the last 20 is the clock offset (the sample that travelled fastest), so the render
@@ -209,7 +209,10 @@ export const createInterpolator = (options = {}) => {
     const delay = Number.isFinite(Number(options.delay)) ? Math.max(0, Number(options.delay)) : 120;
     const maxsamples = Number.isFinite(Number(options.maxsamples)) ? Math.max(2, Math.floor(Number(options.maxsamples))) : 20;
     const holdafter = Number.isFinite(Number(options.holdafter)) ? Math.max(0, Number(options.holdafter)) : 1000;
-    const snapspeed = Number.isFinite(Number(options.snapspeed)) ? Math.max(0, Number(options.snapspeed)) : SNAP_SPEED;
+    const snapSpeed = () => {
+        const wanted = Number(typeof options.snapspeed === 'function' ? options.snapspeed() : options.snapspeed);
+        return Number.isFinite(wanted) ? Math.max(0, wanted) : SNAP_SPEED;
+    };
 
     let samples = [];
     let offsets = [];
@@ -442,6 +445,7 @@ export const createInterpolator = (options = {}) => {
             const b = samples[i + 1];
             const span = b.ts - a.ts;
             const t = span > 0 ? Math.min(1, Math.max(0, (rendertime - a.ts) / span)) : 1;
+            const snapspeed = snapSpeed();
             const snap = snapspeed > 0 && headSpeed(a, b) > snapspeed;
             const result = resultAt(snap ? b.h.slice() : mixPose(a.h, b.h, t), i, rendertime, snap);
             prune(rendertime);
