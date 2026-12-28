@@ -145,7 +145,7 @@ test('beginning in the air: at a height, or at the opening view, looking where i
 });
 
 /**
- * Somebody in a headset with the left thumbstick in hand.
+ * Somebody in a headset with the right thumbstick in hand.
  *
  * @param {Object|null} flight The room's key.
  * @param {boolean} [calm] They want less movement.
@@ -163,7 +163,7 @@ const wearer = (flight, calm = false) => {
         bounds: () => BOUNDS, teleportAllowed: () => true, movement: () => 'noclip', reducedMotion: () => calm,
         flight: () => roomFlight({flight: flight})});
     const gamepad = {axes: [0, 0, 0, 0], buttons: [0, 1, 2, 3, 4, 5].map(() => ({pressed: false}))};
-    controllers[0].dispatchEvent({type: 'connected', data: {handedness: 'left', targetRayMode: 'tracked-pointer',
+    controllers[0].dispatchEvent({type: 'connected', data: {handedness: 'right', targetRayMode: 'tracked-pointer',
         gamepad: gamepad}});
     const push = (seconds, pressed = false) => {
         const from = rig.position.clone();

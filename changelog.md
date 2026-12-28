@@ -7,6 +7,15 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Added
 
+- In a VR headset the thumbsticks walk: forwards and backwards the way one looks, faster with the stick pressed in, sideways turns as
+  before. Both sticks do the same, so one hand is enough, and one can look round on the way: ahead is
+  where one looked as the stick was pushed, and a turn turns it too. Walls, people and the edge of the floor stop one as on a screen; pointing at the
+  floor still works.
+- Flying in a headset has a stick for each hand: the left one goes up and down (forwards, backwards) and to either side without a turn,
+  the right one forwards and backwards the way one looks, and turns (sideways). Before, the left one flew where its controller pointed and
+  the right one went up and down.
+- Characters with a brain (AI Characters) are talked to by voice in a headset. The site's AI policy and the microphone are asked for when
+  *Enter VR* is pressed. Without a microphone or a speech service they talk from their script. Needs AI Characters after 0.1.3.
 - A rule can start the room again within the same visit: the action `start_again` with a start point of any room and what the
   student keeps (`keep.items`, `keep.tasks`: `"all"` or a list). All else goes back by itself. Marks are never lost and never earned twice;
   answered questions, hints and a finish are kept, as with a house rule's reset, which now runs the same code. In the room editor

@@ -15,8 +15,8 @@
 
 /**
  * WebXR input of the built-in viewer: two controllers with a ray and a reticle, procedural grips,
- * hands drawn as spheres, select (objects, panel buttons, teleport to the floor), snap turn with
- * the thumbstick, and squeeze to grab objects that can be picked up.
+ * hands drawn as spheres, select (objects, panel buttons, teleport to the floor), walking and snap turn with
+ * the thumbsticks, and squeeze to grab objects that can be picked up.
  *
  * Teleporting aims along a parabolic arc with a ring where it lands: on the room's walk mesh when it
  * has one (any level, with headroom above the landing), else on the floor plane y = 0 inside the
@@ -97,11 +97,14 @@ const FLOORSMOOTH = 0.12;
 /** The xr-standard gamepad button that toggles flight: B on the right controller, Y on the left. */
 const FLY_BUTTON = 5;
 
-/** The xr-standard thumbstick press: held while flying, it flies faster (Shift on a keyboard; flight.js topSpeed()). */
+/** The xr-standard thumbstick press: held while walking or flying, it is faster (Shift on a keyboard; flight.js topSpeed()). */
 const STICK_BUTTON = 3;
 
-/** Thumbstick deflection under which a stick does not fly. */
+/** Thumbstick deflection under which a stick does not fly or walk. */
 const STICK_DEAD = 0.15;
+
+/** Most the rig may lag behind the floor walked on (m), as controls' FLOORLAG. */
+const FLOORLAG = 0.1;
 
 /** @var {number} Index-thumb distance (m) that is a pinch, and the distance that ends it (mod_vrmakerspace's studio). */
 export const PINCH_ON = 0.015;
@@ -178,14 +181,17 @@ export const sceneryOf = (doc, graph) => {
  * (arcwall.js); usable(object3d) → whether a trigger does something with it, not only scenery; movement() → 'walk', 'fly'
  * or 'noclip'; flight() → how one flies in this room (flight.js roomFlight(); none: as usual); reducedMotion() → bool;
  * scenery() → Object3D[] among the targets that are only there to be seen: a ray goes through them;
- * onFlyToggle() (the B or Y button was pressed). While flying, the left stick flies along
- * the left controller's pointing direction, the right stick's y flies up and down, its x snap-turns.
+ * onFlyToggle() (the B or Y button was pressed). While flying, the left stick goes up and down and to either side without a turn,
+ * the right stick forward and back the way the head looks; its x snap-turns.
+ * On foot both sticks are alike, so one hand is enough: forward and back walk the way the head looks, sideways turns, pressed
+ * in it is faster. walkAllowed() → bool; walkSpeed(fast) → m/s; walkStep(feet, dx, dz) → [x, y, z] where the feet get to
+ * (controls.js walkFrom()); onWalk() (a stick begins to walk).
  *
  * @param {Object} THREE three.js namespace (with XRHandModelFactory).
  * @param {Object} renderer THREE.WebGLRenderer.
  * @param {Object} rig The group holding the camera.
  * @param {Object} options Options.
- * @returns {Object} XrInput {update(dt), isFast(), dispose(), releaseAll(), moveHeadTo(position, yawdeg), turn(deg),
+ * @returns {Object} XrInput {update(dt), isFast(), isRunning(), dispose(), releaseAll(), moveHeadTo(position, yawdeg), turn(deg),
  *     getGrip(handedness), getHands(), getRays()}
  */
 export const createXrInput = (THREE, renderer, rig, options = {}) => {
@@ -522,9 +528,42 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         entry.flypressed = pressed;
     };
 
+    // The way ahead while a stick is pushed, in the rig's space (radians), or null. It is where the head looked as the stick was
+    // pushed and turns with the body only: the head is free to look round on the way.
+    let course = null;
+
     /**
-     * Fly with the sticks: the left one along the left controller's pointing direction (and sideways),
-     * the right one's y up and down; pressing a stick in flies faster. Kept inside the flight box (see controls.js);
+     * The way ahead, level.
+     *
+     * @returns {Object} THREE.Vector3, one long
+     */
+    const wayAhead = () => {
+        if (course === null) {
+            const looks = camera.getWorldDirection(new THREE.Vector3());
+            if (Math.hypot(looks.x, looks.z) < 0.2) {
+                // Straight up or down: the top of the head says which way is ahead.
+                const down = looks.y < 0 ? 1 : -1;
+                looks.setFromMatrixColumn(camera.matrixWorld, 1).multiplyScalar(down);
+            }
+            course = Math.atan2(-looks.x, -looks.z) - rig.rotation.y;
+        }
+        const yaw = course + rig.rotation.y;
+        return new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    };
+
+    /** The next push of a stick goes where the head looks then. */
+    const forgetCourse = () => {
+        const pushed = entries.some(({source}) => source && source.gamepad
+            && (source.gamepad.axes || []).some((value) => Math.abs(value) > STICK_DEAD));
+        if (!pushed) {
+            course = null;
+        }
+    };
+
+    /**
+     * Fly with the sticks: the left one goes up (forward) and down, and to either side without a turn; the right one goes forward
+     * and back the way the head looked as it was pushed, level. Pressing a stick in flies faster. Kept inside the flight box
+     * (see controls.js);
      * no collisions.
      *
      * @param {Object} entry Controller entry.
@@ -540,22 +579,60 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         const gentle = typeof options.reducedMotion === 'function' && !!options.reducedMotion();
         const step = entry.throttle.step(seconds, !!y || (left && !!x), topSpeed(getFlight(), !!(press && press.pressed), gentle))
             * seconds;
-        if (left) {
-            if (!x && !y) {
-                return;
-            }
-            entry.controller.updateMatrixWorld(true);
-            rotation.identity().extractRotation(entry.controller.matrixWorld);
-            const forward = new THREE.Vector3(0, 0, -1).applyMatrix4(rotation);
-            const side = new THREE.Vector3(1, 0, 0).applyMatrix4(rotation);
-            side.y = 0;
-            rig.position.addScaledVector(forward, -y * step).addScaledVector(side.normalize(), x * step);
-        } else if (y) {
-            rig.position.y -= y * step;
-        } else {
+        if (!camera || (!y && !(left && x))) {
             return;
         }
+        const ahead = wayAhead();
+        if (left) {
+            rig.position.y -= y * step;
+            rig.position.x -= ahead.z * x * step;
+            rig.position.z += ahead.x * x * step;
+        } else {
+            rig.position.addScaledVector(ahead, -y * step);
+        }
         clampFlight();
+        rig.updateMatrixWorld(true);
+    };
+
+    // Whether a stick walks now, and whether faster.
+    let walking = false;
+    let running = false;
+
+    /**
+     * Walk with the stick pushed furthest forward or back, the way the head looked as it was pushed; walls, people and the
+     * floor's edge stop it.
+     *
+     * @param {number} dt Seconds.
+     */
+    const walkSticks = (dt) => {
+        const may = typeof options.walkStep === 'function' && !isFlying() && teleportAllowed()
+            && (typeof options.walkAllowed !== 'function' || !!options.walkAllowed());
+        const held = may ? entries.filter((entry) => entry.source && entry.pointer && entry.source.gamepad) : [];
+        const pushed = held.map((entry) => {
+            const {axes = [], buttons = []} = entry.source.gamepad;
+            const [x, y] = axes.length >= 4 ? [axes[2], axes[3]] : [axes[0] || 0, axes[1] || 0];
+            // More to the side than ahead: a turn.
+            return {y: Math.abs(y) > STICK_DEAD && Math.abs(y) >= Math.abs(x) ? y : 0,
+                fast: !!(buttons[STICK_BUTTON] && buttons[STICK_BUTTON].pressed)};
+        }).reduce((most, one) => (Math.abs(one.y) > Math.abs(most.y) ? one : most), {y: 0, fast: false});
+        const was = walking;
+        walking = pushed.y !== 0;
+        running = walking && pushed.fast;
+        if (!walking || !camera) {
+            return;
+        }
+        if (!was && options.onWalk) {
+            options.onWalk();
+        }
+        const ahead = wayAhead();
+        const share = Math.min(1, (Math.abs(pushed.y) - STICK_DEAD) / (1 - STICK_DEAD));
+        const step = -Math.sign(pushed.y) * share * options.walkSpeed(pushed.fast) * Math.min(0.1, Math.max(0, dt));
+        const head = getHead();
+        const [x, y, z] = options.walkStep([head.x, rig.position.y, head.z], ahead.x * step, ahead.z * step);
+        rig.position.x += x - head.x;
+        rig.position.z += z - head.z;
+        // The floor is followed softly (followFloor()), but never far behind: on stairs taken at a run it would be lost.
+        rig.position.y = Math.min(y + FLOORLAG, Math.max(y - FLOORLAG, rig.position.y));
         rig.updateMatrixWorld(true);
     };
 
@@ -633,8 +710,9 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
      * @param {Object} gamepad Its gamepad.
      */
     const snapTurn = (entry, gamepad) => {
-        const x = gamepad.axes.length >= 4 ? gamepad.axes[2] : gamepad.axes[0];
-        if (entry.turnready && Math.abs(x) > TURN_ON) {
+        const [x, y] = gamepad.axes.length >= 4 ? [gamepad.axes[2], gamepad.axes[3]] : gamepad.axes;
+        // More ahead than to the side is a way to go; a turn is for a stick pushed aside.
+        if (entry.turnready && Math.abs(x) > TURN_ON && Math.abs(x) > Math.abs(y || 0)) {
             entry.turnready = false;
             api.turn(x > 0 ? -TURN_STEP : TURN_STEP);
         } else if (Math.abs(x) < TURN_OFF) {
@@ -675,6 +753,9 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         isFast() {
             return isFlying() && getFlight().speed > FLIGHT.speed && entries.some((entry) => entry.throttle.now() > FLIGHT.speed);
         },
+
+        /** @returns {boolean} Whether a stick pressed in walks the visitor now: the edge of the view is dimmed then too. */
+        isRunning: () => running,
 
         /**
          * Move the rig so the head is above a floor point, optionally facing a yaw; the rig's floor
@@ -788,6 +869,8 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
                 }
                 readSticks(entry, dt);
             });
+            walkSticks(dt);
+            forgetCourse();
             if (options.onPoint) {
                 options.onPoint(pointed);
             }

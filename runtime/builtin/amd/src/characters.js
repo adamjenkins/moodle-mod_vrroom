@@ -4422,6 +4422,8 @@ export const createCharacters = (THREE, env) => {
         askbutton.disabled = waiting;
     };
 
+    const inHeadset = () => !!env.isXr && env.isXr();
+
     /**
      * The microphone and its checkbox, where the brain can listen and the talk goes on.
      *
@@ -4440,6 +4442,10 @@ export const createCharacters = (THREE, env) => {
      * @param {boolean} ended Whether only Continue is left.
      */
     const keepFocus = (convo, ended) => {
+        if (inHeadset()) {
+            // A text box in focus would open the headset's own keyboard.
+            return;
+        }
         const now = document.activeElement;
         const was = convo.at;
         const lost = !convo.begun || !now || now === document.body || now === was;
@@ -4581,7 +4587,7 @@ export const createCharacters = (THREE, env) => {
         waits: () => convo.free.isBusy() || (!!env.voices && env.voices.sounds()),
         onChange: () => showStatus(),
         onKept: () => {
-            if (!autobox.checked) {
+            if (!autobox.checked && !inHeadset()) {
                 saybox.focus({preventScroll: true});
             }
         },
@@ -4623,6 +4629,7 @@ export const createCharacters = (THREE, env) => {
             config: brain.config || {},
             context: context,
             pointable: () => sent,
+            mustListen: inHeadset,
             writing: () => !!convo.held || saybox.value.trim() !== '',
             onBusy: (busy) => {
                 if (open === convo) {
@@ -4732,8 +4739,10 @@ export const createCharacters = (THREE, env) => {
      */
     const brainOpening = (person) => {
         const brain = person.data.brain;
-        // In a headset nobody can type: there the script talks, as where the AI doesn't answer.
-        if (!brain || typeof brain.module !== 'string' || typeof env.loadBrain !== 'function' || (env.isXr && env.isXr())) {
+        // In a headset nobody can type: whoever cannot be heard there either (speakready.js) has the script, as where the AI
+        // doesn't answer.
+        if (!brain || typeof brain.module !== 'string' || typeof env.loadBrain !== 'function'
+                || (inHeadset() && !(env.isHeard && env.isHeard(brain.module)))) {
             return null;
         }
         const opening = startLineOf(person.data.dialogue || null, typeof env.facts === 'function' ? env.facts() : {});

@@ -84,7 +84,9 @@ objectives and recorded statements under *Reports* and can delete attempts there
   preferences so they apply in every VR room and on every device: *Reverse left/right drag*,
   *Reverse up/down drag* and *Lock up/down drag* (the view stays level). *Ring in the middle* is saved the same way.
 - On a VR headset (and, as extras, AR on Android phones and mixed reality on passthrough headsets)
-  *Enter VR* / *Enter AR* / *Enter mixed reality* buttons appear. They need HTTPS.
+  *Enter VR* / *Enter AR* / *Enter mixed reality* buttons appear. They need HTTPS. In VR either
+  thumbstick walks (forwards, backwards) and turns (sideways), pressed in it is faster; the trigger jumps to the place pointed at.
+  Flying (B or Y), the left stick goes up, down and sideways, the right one forwards and backwards, and turns.
 
 ## What is included
 

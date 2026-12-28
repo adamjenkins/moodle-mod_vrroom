@@ -487,6 +487,7 @@ export const movementAllowed = (config) => {
  * after flight: back to the start); onMovement(state, pace) (the movement state or the pace changed); flyUp, flyDown
  * (HTMLElements: touch buttons that fly up and down while flying); retarget([x, y, z]) → a view (see
  * walkToView) when a clicked floor point is at a station, so the walk ends at its viewing spot, or null;
+ * covered(mesh) → whether the walk mesh keeps a walker clear of this large piece of the room (walkFrom());
  * walkclear() → metres the room's walk mesh is already cut back from its own geometry (paths then keep only the
  * rest of their clearance from it) and isRoom(mesh) → whether an obstacle mesh is the room's own;
  * people() → [[x, y, z, r?], ...] the feet of the other people in the room (live peers): the walker's own moves keep
@@ -581,7 +582,12 @@ export const attach = (camera, canvas, options = {}) => {
     // Of those, what one sees: the place round an exhibit hides no floor behind it from a click.
     const seen = () => (obstacles() || []).filter((mesh) => !mesh.userData.vrroomStand);
     // And what stops the walker: whoever stands within that place already, where it has just appeared, always walks out.
-    const around = () => (obstacles() || []).filter((mesh) => !mesh.userData.vrroomStand || !isOnStand(THREE, mesh, position));
+    // In a headset (walkFrom()) a large piece of the room whose walk mesh keeps clear of it is left out (options.covered): testing
+    // all its triangles in each frame would drop frames there.
+    let inheadset = false;
+    const isCovered = (mesh) => inheadset && typeof options.covered === 'function' && options.covered(mesh);
+    const around = () => (obstacles() || []).filter((mesh) => (!mesh.userData.vrroomStand || !isOnStand(THREE, mesh, position))
+        && !isCovered(mesh));
     // Those of them that a walker meets with the whole body, not with a line: what stands round a ride.
     const wide = typeof options.wide === 'function' ? options.wide : () => [];
     const posts = typeof options.posts === 'function' ? options.posts : () => [];
@@ -3909,6 +3915,31 @@ export const attach = (camera, canvas, options = {}) => {
             queued = null;
             apply();
         },
+
+        /**
+         * A step on foot from where a headset has the visitor: stopped by what stops the walker of the screen, and along it.
+         *
+         * @param {number[]} feet [x, y, z] where they stand.
+         * @param {number} dx Wanted move in x.
+         * @param {number} dz Wanted move in z.
+         * @returns {number[]} [x, y, z] where they stand then.
+         */
+        walkFrom(feet, dx, dz) {
+            position.set(feet[0], feet[1], feet[2]);
+            inheadset = true;
+            moveBy(dx, dz);
+            inheadset = false;
+            clamp(position);
+            return [position.x, position.y, position.z];
+        },
+
+        /**
+         * How fast one goes on foot, at the pace chosen (walking or running).
+         *
+         * @param {boolean} fast As with Shift.
+         * @returns {number} m/s
+         */
+        footSpeed: (fast) => WALK * (run ? RUN : 1) * (fast ? (run && RUNBOOST) || 2 : 1),
 
         /**
          * Back to where the feet were a moment ago, at the same pace and height: a flier goes on flying, a rider stays on.

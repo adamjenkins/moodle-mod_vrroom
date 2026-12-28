@@ -35,6 +35,8 @@ import * as THREE from 'vrroomruntime_builtin/three-lazy';
 import {GLTFLoader} from 'vrroomruntime_builtin/three-lazy';
 import {register as registerMozLightmap} from 'vrroomruntime_builtin/mozlightmap';
 import {register as mendingNormals} from 'vrroomruntime_builtin/normals';
+import ModalEvents from 'core/modal_events';
+import ModalSaveCancel from 'core/modal_save_cancel';
 import Log from 'core/log';
 import Pending from 'core/pending';
 import {getString, getStrings} from 'core/str';
@@ -87,6 +89,7 @@ import {createTourBar} from 'vrroomruntime_builtin/tourbar';
 import {inSight as isWorthDrawing} from 'vrroomruntime_builtin/rounds';
 import {createCharacters, attentionOf, placeSent, TALK_HINT} from 'vrroomruntime_builtin/characters';
 import {loadBrain} from 'vrroomruntime_builtin/freetalk';
+import {createSpeakReady} from 'vrroomruntime_builtin/speakready';
 import {createHouseRules, rulesOf, tapeLine} from 'vrroomruntime_builtin/houserules';
 import {createCutScene, registerScene} from 'vrroomruntime_builtin/cutscene';
 import {createCreatures} from 'vrroomruntime_builtin/creatures';
@@ -167,6 +170,8 @@ const SHOWN_CARRY = ['carryheld', 'carrysomeonehas', 'carrynothing', 'carryempty
     'carryhelpoff', 'carryputheavy', 'carrywaiting', 'carryfarend', 'carrymovedwith',
     'carrymovedwithsomeone', 'rideheld', 'ridenoroom'];
 
+/** @var {number} A mesh of the room with more corners than this (4,000 triangles) is a large piece: walls, not a door. */
+const LARGE_PIECE = 12000;
 /** How often the wrist panel is refreshed (s). */
 const WRIST_INTERVAL = 0.5;
 
@@ -2898,6 +2903,8 @@ const run = (p) => { // eslint-disable-line complexity
         // A pack room's walk mesh already cut back from the room's own geometry ('walkclear').
         walkclear: () => Number((current.doc.environment || {}).walkclear) || 0,
         isRoom: (mesh) => roomMeshes().has(mesh),
+        covered: (mesh) => Number((current.doc.environment || {}).walkclear) > 0 && roomMeshes().has(mesh)
+            && (mesh.geometry.index || mesh.geometry.attributes.position).count > LARGE_PIECE,
         bounds: current.handle.environment.bounds,
         eyeHeight: EYE,
         rig: rig,
@@ -3853,8 +3860,17 @@ const run = (p) => { // eslint-disable-line complexity
         // Character brains (vrroomcharacter_*): a character with a launch config talks through the brain's own module;
         // the ending it reaches is recorded by the server, so the room asks for the state afterwards.
         loadBrain: loadBrain,
+        isHeard: (module) => speakready.heard(module),
         brainContext: () => ({cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
-            preview: !!config.preview, sceneid: sceneid(), muted: isMuted}),
+            preview: !!config.preview, sceneid: sceneid(), muted: isMuted,
+            // The page's messages are not seen in a headset: the room says it there.
+            tell: (text) => {
+                if (!xrtalk) {
+                    return false;
+                }
+                xrtalk.say(text);
+                return true;
+            }}),
         voices: voices,
         // On until the visitor switches it off.
         autosend: !config.look || config.look.autosend !== false,
@@ -5175,6 +5191,11 @@ const run = (p) => { // eslint-disable-line complexity
             flight: () => roomFlight(current.doc.environment),
             reducedMotion: () => reducedMotion(),
             onFlyToggle: () => vrFlyToggle(),
+            // On foot with the sticks, as with the keys on a screen.
+            walkAllowed: () => !carriedAlong() && !incarriage && !cutscene.playing(),
+            walkSpeed: (fast) => controls.footSpeed(fast),
+            walkStep: (feet, dx, dz) => controls.walkFrom(feet, dx, dz),
+            onWalk: () => ownMoved(),
             onSelect: (object) => onXrSelect(object),
             // A button that is pointed at shows it, and so does the name of somebody.
             onPoint: (objects) => [xrtalk, xrpanels, xrbag, characters].forEach((shown) => shown && shown.point(objects)),
@@ -5413,9 +5434,27 @@ const run = (p) => { // eslint-disable-line complexity
         },
     });
 
+    // Who has a brain is talked to by voice in a headset: what must be asked for that is asked on the page, before it goes on.
+    const speakready = createSpeakReady({scenes: scenes, load: loadBrain, failed: (error) => Log.debug(error)});
+    /**
+     * Ask it, and wait for a press the browser still counts: reading a question may take longer than it lets one wait to go in.
+     *
+     * @returns {Promise<boolean>} Whether to go in.
+     */
+    const readyToSpeak = () => speakready.prepare().then(() => {
+        if (!navigator.userActivation || navigator.userActivation.isActive) {
+            return true;
+        }
+        return ModalSaveCancel.create({title: strings.entervr, body: '', buttons: {save: strings.entervr}, show: true,
+            removeOnClose: true}).then((modal) => new Promise((resolve) => {
+            modal.getRoot().on(ModalEvents.save, () => resolve(true));
+            modal.getRoot().on(ModalEvents.hidden, () => resolve(false));
+        }));
+    });
+
     let enteringxr = false;
     const enterXr = (mode) => {
-        if (xr.mode || switching) {
+        if (xr.mode || switching || enteringxr) {
             return;
         }
         const pending = new Pending('vrroomruntime_builtin/viewer:xr');
@@ -5425,7 +5464,9 @@ const run = (p) => { // eslint-disable-line complexity
             enteringxr = false;
             pending.resolve();
         };
-        xr.enter(mode).catch((error) => {
+        // Without anything to ask at once: some browsers count the press only this very moment.
+        const going = speakready.needed() ? readyToSpeak().then((go) => (go && !stopped ? xr.enter(mode) : null)) : xr.enter(mode);
+        going.catch((error) => {
             Log.debug(error);
             if (!stopped) {
                 showStageNotice(root, strings.xrfailed, {key: 'xrfailed', level: 'warning', closelabel: strings.closelabel});
@@ -6153,7 +6194,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
         }
         updateFade(dt);
-        rim.update(dt, !!xrmode && (incarriage || (!!xrinput && xrinput.isFast())));
+        rim.update(dt, !!xrmode && (incarriage || (!!xrinput && (xrinput.isFast() || xrinput.isRunning()))));
         director.update(dt);
         notes.update();
         look3d.update(dt);

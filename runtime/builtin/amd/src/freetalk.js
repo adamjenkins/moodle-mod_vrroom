@@ -370,6 +370,7 @@ export const cleanLine = (text) => Array.from(String(text === null || text === u
  *     pointable() (the ids of the places offered for this turn), onTurn(turn),
  *     onFail(error, stage ('start' or 'say')), onBusy(busy) (optional), onMoment() (optional: the student has
  *     waited MOMENT_AFTER because others are first; once for each line), timers (optional, {setTimeout, clearTimeout}),
+ *     mustListen() (optional: whether the student can only speak: a source that cannot listen fails then),
  *     timeout (optional ms), writing() (optional: whether the student has a line begun; they are not silent then)}
  * @returns {Object} {begin(), say(text) → bool (sent), close(), canListen(), listen(quiet) → Promise<string>, stopListening(),
  *     canHint() → bool, hint() → bool (asked: the character brings up what comes next), stir() (the student does something),
@@ -496,6 +497,9 @@ export const createFreeTalk = (options) => {
                     if (closed) {
                         closeSource();
                         return null;
+                    }
+                    if (typeof options.mustListen === 'function' && options.mustListen() && typeof source.listen !== 'function') {
+                        throw new Error('The brain cannot listen');
                     }
                     return ask(() => source.start());
                 })

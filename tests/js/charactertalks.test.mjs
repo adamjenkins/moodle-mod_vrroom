@@ -979,3 +979,18 @@ test('an AI that still writes its answer does not move its mouth; it does once t
     room.frames(100);
     assert.equal(room.talking.ada, true);
 });
+
+test('bug: in a headset a character with a brain talks freely with whoever can be heard, else from the script', async() => {
+    const brained = person('mika', [0, 0, -2], {brain: {name: 'x', module: 'x/y', config: {}}});
+    const talkOf = async(heard, listens) => {
+        const room = await roomOf([brained], {isXr: () => true, isHeard: () => heard, loadBrain: async() => ({createSource: () => ({
+            start: async() => ({text: 'I am listening.'}), say: async() => ({text: 'Well.'}), close: noop,
+            ...(listens ? {listen: async() => ''} : {})})})});
+        room.c.click(MIDDLE);
+        await settled();
+        return room.line();
+    };
+    assert.equal(await talkOf(true, true), 'I am listening.');
+    assert.equal(await talkOf(false, true), 'Yes?', 'no microphone');
+    assert.equal(await talkOf(true, false), 'Yes?', 'no speech service');
+});
