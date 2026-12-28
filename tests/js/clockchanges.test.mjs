@@ -30,7 +30,7 @@ globalThis.window = Object.assign(globalThis.window || {}, {setInterval: () => 0
     setTimeout: () => 0, clearTimeout: () => null, addEventListener: () => null, removeEventListener: () => null});
 globalThis.document = globalThis.document || {addEventListener: () => null, removeEventListener: () => null,
     visibilityState: 'visible'};
-const {createSession} = await import('../../runtime/builtin/amd/src/session.js');
+const {createSession, movedOn} = await import('../../runtime/builtin/amd/src/session.js');
 
 const T0 = 1_800_000_000;
 
@@ -149,4 +149,10 @@ test('in a live room the visitor\'s own timer shows at once, the room\'s meter o
     assert.deepEqual(view(session).items, []);
     at(21);
     assert.deepEqual(view(session).items, ['night_2']);
+});
+
+test('the room\'s own weather comes back when the clock starts the room again', () => {
+    const server = {items: [], hidden: [], weather: 'rain', people: [], objectives: []};
+    assert.equal(movedOn(server, {weather: 'rain'}, {weather: null}).weather, null);
+    assert.equal(movedOn(server, {weather: 'mist'}, {weather: 'mist'}).weather, 'rain');
 });

@@ -150,7 +150,7 @@ final class room_items_test extends \advanced_testcase {
     public function test_of_and_of_scenes(): void {
         $this->assertSame([
             ['id' => 'boarding_pass', 'name' => 'Boarding pass', 'text' => 'Flight VR 214, gate 7.', 'icon' => 'ticket'],
-            ['id' => 'passport', 'name' => 'Passport', 'text' => '', 'icon' => 'other'],
+            ['id' => 'passport', 'name' => 'Passport', 'text' => '', 'icon' => 'other', 'note' => true],
         ], room_items::of(self::scene()));
         $this->assertSame([], room_items::of(['items' => [['id' => 'Bad'], 'x', ['name' => 'No id']]]));
         $this->assertSame([], room_items::of([]));

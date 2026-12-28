@@ -1300,6 +1300,11 @@ final class checker {
      */
     private function fire_later(array $state, bool &$made): array {
         foreach (array_keys($state['later'] ?? []) as $index) {
+            $on = $this->rules[$index]['on'] ?? [];
+            if (($on['type'] ?? null) === 'object' && isset($state['hidden'][$on['id'] ?? ''])) {
+                // Hidden by now: not before it is shown again.
+                continue;
+            }
             if ($state['end'] === null && self::may_be($this->rules[$index]['when'], $this->facts($state))[0]) {
                 unset($state['later'][$index]);
                 $state = $this->run_rule($state, $this->rules[$index]);
