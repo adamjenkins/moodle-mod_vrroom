@@ -305,6 +305,46 @@ final class attempt_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A rule that starts the room again: the score and the required tasks done stay as they were, each task is recorded as
+     * completed once, and the state says which round it is and what was done before it.
+     *
+     * @return void
+     */
+    public function test_start_again_keeps_the_score(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $graph = ['schema' => 'vrroom-graph/1', 'objectives' => [
+            ['id' => 'o1', 'type' => 'visit_zone', 'title' => 'Vase', 'zone' => $fx->zones['Vase'], 'points' => 2,
+                'required' => true],
+        ], 'rules' => [[
+            'id' => 'r', 'on' => ['on' => 'event', 'verb' => 'entered', 'type' => 'zone', 'id' => $fx->zones['Portrait']],
+            'actions' => [['do' => 'start_again', 'target' => 's']],
+        ]]];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->vrroom->id,
+            'version' => $fx->vrroom->graphversion]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        foreach (['Vase', 'Portrait', 'Vase', 'Portrait'] as $zone) {
+            $this->enter($attempt, $fx, $zone);
+            attempt_manager::recompute($attempt);
+        }
+        $row = $DB->get_record('vrroom_attempts', ['id' => $attempt->id]);
+        $this->assertEqualsWithDelta(1.0, (float)$row->score, 1e-6);
+        $this->assertEquals(1, $row->requireddone);
+        $this->assertSame(1, $DB->count_records('vrroom_events', ['attemptid' => $attempt->id, 'verb' => 'completed',
+            'objecttype' => 'objective']));
+        $state = attempt_manager::get_state(attempt_manager::get_attempt((int)$attempt->id));
+        $this->assertSame(3, $state['round']);
+        $this->assertTrue($state['allrequiredcompleted']);
+        $this->assertSame('available', $state['objectives'][0]['status']);
+        $this->assertTrue($state['objectives'][0]['before']);
+        // The web services give both to the page.
+        $returns = \mod_vrroom\external\helper::attempt_state_structure();
+        $clean = \core_external\external_api::clean_returnvalue($returns, $state);
+        $this->assertSame(3, $clean['round']);
+        $this->assertTrue($clean['objectives'][0]['before']);
+    }
+
+    /**
      * Finishing closes the attempt, records server statements, grades and is refused twice.
      *
      * @return void

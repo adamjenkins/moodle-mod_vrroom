@@ -390,7 +390,8 @@ final class host {
             if ($on !== '') {
                 // Read again under the lock: another request may have recorded it meanwhile.
                 $events = \mod_vrroom\local\attempt\event_store::get_events((int)$attempt->id);
-                if (\mod_vrroom\local\scene\counted::is_repeat($events, $event)) {
+                $second = (float)max(0, time() - (int)$attempt->timestart);
+                if (\mod_vrroom\local\scene\counted::is_repeat($events, $event, $evaluator, $second)) {
                     return;
                 }
             }

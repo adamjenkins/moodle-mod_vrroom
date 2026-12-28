@@ -470,6 +470,48 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
+     * Once a rule has started the room again, a reply counts once more on its line, and a piece the room had used up can be
+     * taken again.
+     *
+     * @return void
+     */
+    public function test_after_a_start_again(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $pit = $fx->zones['Vase'];
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['props'][] = ['id' => 'wood', 'shape' => 'box', 'position' => [0, 0, 0],
+            'physics' => ['body' => 'dynamic', 'carry' => true]];
+        $scene['characters'] = [['id' => 'ann', 'name' => 'Ann', 'place' => ['position' => [1, 0, 1]], 'dialogue' => [
+            'start' => 'a', 'lines' => ['a' => ['text' => 'Hello.',
+                'replies' => [['text' => 'Slower, please.', 'next' => 'a', 'counts' => 'slower']]]]]]];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        $graph = ['schema' => 'vrroom-graph/1', 'objectives' => [], 'rules' => [
+            ['id' => 'burn', 'once' => false, 'on' => ['on' => 'carried_into', 'object' => 'wood', 'zone' => $pit],
+                'actions' => [['do' => 'remove_object', 'object' => 'carried']]],
+            ['id' => 'again', 'on' => ['on' => 'event', 'verb' => 'entered', 'type' => 'zone', 'id' => $fx->zones['Portrait']],
+                'actions' => [['do' => 'start_again', 'target' => 's']]],
+        ]];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->vrroom->id,
+            'version' => $fx->vrroom->graphversion]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $id = (int)$attempt->id;
+        $this->setUser($fx->student);
+        $object = fn(string $name): string => iri::for_object((int)$fx->cm->id, 'object', $fx->sceneid, $name);
+        $say = fn() => $this->statement($fx->student, 'interacted', $object('ann-slower'), $id, null, 'a');
+        $take = fn() => $this->statement($fx->student, 'took', $object('wood'), $id, null, 'wood');
+        $result = handler::create('mod_vrroom')->process_statements([
+            $say(), $say(), $take(),
+            $this->statement($fx->student, 'carried', $this->zone_iri($fx, 'Vase'), $id, null, 'wood'), $take(),
+            $this->statement($fx->student, 'entered', $this->zone_iri($fx, 'Portrait'), $id),
+            $take(), $say(), $say(),
+        ]);
+        $this->assertSame([true, true, true, true, false, true, true, true, true], $result);
+        $this->assertSame(2, $DB->count_records('vrroom_events', ['attemptid' => $id, 'objectid' => 'ann-slower']));
+    }
+
+    /**
      * Nobody talks to somebody without a conversation: a statement that says so is refused.
      *
      * @return void

@@ -19,7 +19,7 @@ namespace mod_vrroom\local\scene;
 /**
  * Conditions and the room clock (dev-docs mavr/moodle-mod_vrroom DESIGN-airport-round.md §1 and §2).
  *
- * A condition is one of these objects, each with exactly one key (time has the two keys time and is):
+ * A condition is one of these objects, each with exactly one key (time and round have a second one, is):
  *
  * - {"ending": "<charid>-<Ending>"}: the student reached that conversation ending (since the last house-rule reset);
  * - {"object": id}: the student used (interacted with) that thing;
@@ -30,6 +30,8 @@ namespace mod_vrroom\local\scene;
  * - {"has": "<item id>"}: the student holds that item now (DESIGN-carry-and-show §2: given and taken by rules);
  * - {"time": name, "is": "before"|"after"}: the room clock's time has not come yet / has come (a time that never comes
  *   is always "before");
+ * - {"round": 1 to MAX_ROUND, "is": "from"|"only"}: the room has started that many times (a house rule's reset and a rule's
+ *   start_again each start it once more): from that round on, or in that one only;
  * - {"not": C}, {"all": [C...]}, {"any": [C...]}: logic, all and any with 1 to MAX_LIST entries.
  *
  * Depth counts the logic objects (not, all, any) on the way from the outside down to an atom ({"ending"} is 0 deep,
@@ -40,7 +42,8 @@ namespace mod_vrroom\local\scene;
  * (completed ids), activities (course module ids), rules (cleared house-rule ids), cleared (role-play places that let
  * the student through; optional), items (ids of the items the student holds; optional), shown (ids of the items shown
  * since the last reset; server only, for a show reply's ending), times (name => seconds into the attempt when it comes,
- * or null = never) and now (seconds into the attempt). The browser's runtime/builtin/amd/src/conditions.js holds them
+ * or null = never), now (seconds into the attempt) and round (1 when it is missing). The browser's
+ * runtime/builtin/amd/src/conditions.js holds them
  * the same way; both are run against tests/fixtures/conditions/cases.json.
  *
  * The room clock (scene key clock): {"times": {name: minutes after the start}, "deadlines": [names]}. Its times are
@@ -65,7 +68,11 @@ final class conditions {
     /** @var float Latest time on a room clock, in minutes after the start. */
     public const MAX_MINUTES = 600.0;
     /** @var string[] The atoms every place a condition may stand allows. */
-    public const ATOMS = ['ending', 'object', 'objective', 'activity', 'time', 'has'];
+    public const ATOMS = ['ending', 'object', 'objective', 'activity', 'time', 'has', 'round'];
+    /** @var int The highest round a condition may ask for. */
+    public const MAX_ROUND = 50;
+    /** @var string[] Which rounds it means: that one and all after it, or that one only. */
+    public const ROUND_IS = ['from', 'only'];
 
     /** @var string Pattern of an item's id (a scene's items, the has condition, give and take). */
     public const ITEM_PATTERN = '/^[a-z][a-z0-9_]{0,31}$/';
@@ -133,6 +140,17 @@ final class conditions {
             }
             if (!in_array($node['is'] ?? null, ['before', 'after'], true)) {
                 $errors[] = get_string('condcheck_time_is', 'mod_vrroom', $where);
+            }
+            return;
+        }
+        if (array_key_exists('round', $node)) {
+            $atoms++;
+            $round = $node['round'];
+            if (
+                count($keys) !== 2 || !is_int($round) || $round < 1 || $round > self::MAX_ROUND
+                    || !in_array($node['is'] ?? null, self::ROUND_IS, true)
+            ) {
+                $errors[] = get_string('condcheck_round', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_ROUND]);
             }
             return;
         }
@@ -234,7 +252,8 @@ final class conditions {
      *
      * @param mixed $condition The condition (checked by check()).
      * @param array $facts ['used' => string[], 'objectives' => string[], 'activities' => int[], 'rules' => string[],
-     *     'cleared' => string[] (optional), 'times' => [name => float|null], 'now' => float]; a missing list is empty.
+     *     'cleared' => string[] (optional), 'times' => [name => float|null], 'now' => float, 'round' => int (which time
+     *     the room has started; the first when it is missing)]; a missing list is empty.
      * @return bool
      */
     public static function holds($condition, array $facts): bool {
@@ -251,6 +270,11 @@ final class conditions {
                 return $come;
             }
             return ($condition['is'] ?? null) === 'before' && !$come;
+        }
+        if (array_key_exists('round', $condition)) {
+            $round = (int)($facts['round'] ?? 1);
+            return is_int($condition['round']) && (($condition['is'] ?? null) === 'from' ? $round >= $condition['round']
+                : ($condition['is'] ?? null) === 'only' && $round === $condition['round']);
         }
         if (count($condition) !== 1) {
             return false;

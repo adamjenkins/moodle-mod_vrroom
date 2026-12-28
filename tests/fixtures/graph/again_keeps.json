@@ -1,0 +1,190 @@
+{
+  "name": "again_keeps",
+  "intent": "A rule starts the room again: the whole moment comes first (what is said after it in the rule too), then what the author lists stays, and all else is as at the start, whose rules run again. The marks of a task that opens again stay.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "garden",
+        "type": "visit_zone",
+        "title": "Visit z-garden",
+        "zone": "z-garden",
+        "points": 1,
+        "required": false
+      },
+      {
+        "id": "vase",
+        "type": "interact",
+        "title": "Use vase",
+        "target": "vase",
+        "points": 2,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-start",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "give",
+            "item": "lamp"
+          }
+        ]
+      },
+      {
+        "id": "r-wren",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "wren"
+        },
+        "actions": [
+          {
+            "do": "give",
+            "item": "n_wren"
+          },
+          {
+            "do": "give",
+            "item": "feather"
+          }
+        ]
+      },
+      {
+        "id": "r-door",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "door"
+        },
+        "actions": [
+          {
+            "do": "hide",
+            "target": "bridge"
+          }
+        ]
+      },
+      {
+        "id": "r-bell",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "bell"
+        },
+        "actions": [
+          {
+            "do": "start_again",
+            "target": "bench",
+            "keep": {
+              "items": [
+                "n_wren"
+              ],
+              "tasks": [
+                "garden"
+              ]
+            }
+          },
+          {
+            "do": "say",
+            "text": "Twelve."
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "z-garden",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "wren",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "vase",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "door",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "bell",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "applied",
+      "ignored",
+      "applied",
+      "ignored",
+      "ignored"
+    ],
+    "objectives": {
+      "garden": {
+        "status": "completed",
+        "earned": 1
+      },
+      "vase": {
+        "status": "available",
+        "earned": 2,
+        "before": true
+      }
+    },
+    "earnedpoints": 3,
+    "maxpoints": 3,
+    "score": 1,
+    "requireddone": 1,
+    "requiredtotal": 1,
+    "finished": false,
+    "allrequiredcompleted": true,
+    "hidden": [],
+    "items": [
+      "lamp",
+      "n_wren"
+    ],
+    "effects": [
+      {
+        "event": 4,
+        "rule": "r-bell",
+        "do": "say",
+        "target": "",
+        "text": "Twelve.",
+        "from": ""
+      },
+      {
+        "event": 4,
+        "rule": "r-bell",
+        "do": "start_again",
+        "target": "bench"
+      }
+    ],
+    "again": {
+      "round": 2,
+      "since": 5,
+      "target": "bench"
+    }
+  }
+}

@@ -53,6 +53,8 @@ final class evaluator_test extends \advanced_testcase {
     public function test_fixture_set_is_complete(): void {
         $this->resetAfterTest();
         $expected = [
+            'again_house_rule_round', 'again_keeps', 'again_marks_once', 'again_meter_days',
+            'again_meter_waits', 'again_rounds', 'again_sequence',
             'answer_while_locked', 'carry_deliveries', 'carry_forged_burst', 'collect_keys_lock', 'collect_n_of_set',
             'counted_replies', 'empty_graph', 'escape_chain',
             'finish_on_all_required', 'gallery_ordered', 'hide_keeps_done', 'hide_keeps_done_late', 'hint_locked_completed',

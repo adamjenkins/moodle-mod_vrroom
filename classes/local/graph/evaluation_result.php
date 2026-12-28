@@ -41,7 +41,8 @@ final class evaluation_result {
      * @param string[] $eventstatus status of each input event, in input order
      *     (evaluator::STATUS_APPLIED, STATUS_IGNORED or STATUS_LOCKED)
      * @param array $objectives objective id => ['status' => string, 'earned' => float,
-     *     'points' => float, 'required' => bool, 'hintsused' => int], in graph order
+     *     'points' => float, 'required' => bool, 'hintsused' => int], in graph order; and 'before' => true for one that was
+     *     done in a round that start_again ended (its earned is then the best of all rounds)
      * @param float $earnedpoints sum of earned points of completed objectives (rounded to 7 places)
      * @param float $maxpoints sum of points of all objectives (rounded to 7 places)
      * @param float $score attempt score 0..1 (rounded to 5 places)
@@ -68,6 +69,8 @@ final class evaluation_result {
      * @param array $people person id => the start point or zone a rule moved them to, in the order first moved
      * @param array $claims event index => ['verdict' => the event's status, 'reason' => why] of each role claim, for the
      *     server to store (not in to_array())
+     * @param array|null $again once start_again ran: ['round' => which round it is, 'since' => index of its first event,
+     *     'target' => the start point it began at]; null while none has
      */
     public function __construct(
         /** @var string[] status of each input event, in input order */
@@ -112,6 +115,8 @@ final class evaluation_result {
         public readonly array $people = [],
         /** @var array event index => ['verdict', 'reason'] of each role claim, for the server to store (not in to_array) */
         public readonly array $claims = [],
+        /** @var array|null round, since and target of the last start_again; null while none ran */
+        public readonly ?array $again = null,
     ) {
     }
 
@@ -155,6 +160,10 @@ final class evaluation_result {
         if ($this->people !== []) {
             $array['people'] = $this->people;
         }
+        // Only once a rule has started the room again, likewise.
+        if ($this->again !== null) {
+            $array['again'] = $this->again;
+        }
         return $array;
     }
 
@@ -171,5 +180,17 @@ final class evaluation_result {
             }
         }
         return $ids;
+    }
+
+    /**
+     * Ids of the objectives completed now or in a round that start_again ended, in graph order.
+     *
+     * @return string[]
+     */
+    public function done_ids(): array {
+        return array_map('strval', array_keys(array_filter(
+            $this->objectives,
+            fn(array $objective): bool => $objective['status'] === evaluator::OBJECTIVE_COMPLETED || !empty($objective['before'])
+        )));
     }
 }

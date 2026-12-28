@@ -135,6 +135,37 @@ final class evaluator_shared_test extends \basic_testcase {
     }
 
     /**
+     * A rule starts the room again for this student while they are in the live room: their own task opens again and keeps its
+     * marks, the room's meter and the room's task go on for everybody. Another student's bell starts nothing here.
+     */
+    public function test_start_again_leaves_the_rooms_own_alone(): void {
+        $graph = self::graph();
+        $graph['rules'][] = ['id' => 'bell', 'on' => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object', 'id' => 'bell'],
+            'actions' => [['do' => 'start_again', 'target' => 's']]];
+        $this->assertSame([], graph_validator::validate($graph));
+        $bell = ['id' => 'bell'] + self::wood(10);
+        $evaluate = function (array $own, array $others) use ($graph): array {
+            $shared = ['meters' => ['fire'], 'objectives' => ['build'], 'present' => [[0, 100]], 'sessions' => [[0, 100]],
+                'others' => $others, 'pressure' => []];
+            return (new evaluator($graph, ['timepressure' => 1.0, 'now' => 20.0, 'shared' => $shared]))->evaluate($own)->to_array();
+        };
+        // Two logs: the fire is built up (80), and the student touched the wood.
+        $wood = [self::wood(1), self::wood(2)];
+        $without = $evaluate($wood, []);
+        $with = $evaluate([...$wood, $bell], []);
+        $this->assertSame('completed', $without['objectives']['build']['status']);
+        $this->assertSame('completed', $with['objectives']['build']['status']);
+        $this->assertEqualsWithDelta($without['meters']['fire'], $with['meters']['fire'], 0.001);
+        $this->assertSame('available', $with['objectives']['touch']['status']);
+        $this->assertEqualsWithDelta(1.0, $with['objectives']['touch']['earned'], 0.001);
+        $this->assertEqualsWithDelta($without['score'], $with['score'], 0.001);
+        $this->assertSame(2, $with['again']['round']);
+        $theirs = $evaluate($wood, [['by' => 'a7'] + $bell]);
+        $this->assertArrayNotHasKey('again', $theirs);
+        $this->assertSame('completed', $theirs['objectives']['touch']['status']);
+    }
+
+    /**
      * Inert unless used: without the option, with an empty one, or with one naming no meter of the graph, every golden
      * meter fixture and a real attempt give exactly today's result (the same JSON, no 'shared' key).
      */

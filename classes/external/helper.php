@@ -61,6 +61,11 @@ final class helper {
                     'points' => new external_value(PARAM_FLOAT, 'Points available'),
                     'required' => new external_value(PARAM_BOOL, 'Whether the objective is required'),
                     'hintsused' => new external_value(PARAM_INT, 'Number of hints requested for the objective'),
+                    'before' => new external_value(
+                        PARAM_BOOL,
+                        'Whether it was completed before the room started again',
+                        VALUE_OPTIONAL
+                    ),
                 ]),
                 'Objectives in graph order'
             ),
@@ -101,6 +106,11 @@ final class helper {
             'weather' => new external_value(
                 PARAM_ALPHA,
                 'The weather the room rules set last (clear, a weather or a season), derived by the server; absent while none has',
+                VALUE_OPTIONAL
+            ),
+            'round' => new external_value(
+                PARAM_INT,
+                'Which time the room has started in this attempt; absent while no rule has started it again',
                 VALUE_OPTIONAL
             ),
             'people' => new external_multiple_structure(

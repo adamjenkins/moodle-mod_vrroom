@@ -1,0 +1,109 @@
+{
+  "name": "again_sequence",
+  "intent": "A sequence goes on after those of its first steps that are kept.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "a",
+        "type": "visit_zone",
+        "title": "Visit z-a",
+        "zone": "z-a",
+        "points": 0,
+        "required": false
+      },
+      {
+        "id": "b",
+        "type": "visit_zone",
+        "title": "Visit z-b",
+        "zone": "z-b",
+        "points": 0,
+        "required": false
+      },
+      {
+        "id": "s",
+        "type": "sequence",
+        "title": "A, then B",
+        "steps": [
+          "a",
+          "b"
+        ],
+        "points": 2,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-bell",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "bell"
+        },
+        "actions": [
+          {
+            "do": "start_again",
+            "target": "bench",
+            "keep": {
+              "tasks": [
+                "a"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "z-a",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "bell",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "z-b",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "applied",
+      "ignored",
+      "applied"
+    ],
+    "objectives": {
+      "a": {
+        "status": "completed",
+        "earned": 0
+      },
+      "b": {
+        "status": "completed",
+        "earned": 0
+      },
+      "s": {
+        "status": "completed",
+        "earned": 2
+      }
+    },
+    "score": 1,
+    "allrequiredcompleted": true,
+    "again": {
+      "round": 2,
+      "since": 2,
+      "target": "bench"
+    }
+  }
+}

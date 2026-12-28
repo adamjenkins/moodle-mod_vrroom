@@ -557,6 +557,103 @@
         ]
       },
       "holds": false
+    },
+    {
+      "name": "round from: before it",
+      "condition": {
+        "round": 2,
+        "is": "from"
+      },
+      "facts": {
+        "round": 1
+      },
+      "holds": false
+    },
+    {
+      "name": "round from: that one",
+      "condition": {
+        "round": 2,
+        "is": "from"
+      },
+      "facts": {
+        "round": 2
+      },
+      "holds": true
+    },
+    {
+      "name": "round from: after it",
+      "condition": {
+        "round": 2,
+        "is": "from"
+      },
+      "facts": {
+        "round": 9
+      },
+      "holds": true
+    },
+    {
+      "name": "round only: that one",
+      "condition": {
+        "round": 1,
+        "is": "only"
+      },
+      "facts": {
+        "round": 1
+      },
+      "holds": true
+    },
+    {
+      "name": "round only: after it",
+      "condition": {
+        "round": 1,
+        "is": "only"
+      },
+      "facts": {
+        "round": 2
+      },
+      "holds": false
+    },
+    {
+      "name": "round: the first when the facts do not say",
+      "condition": {
+        "round": 1,
+        "is": "only"
+      },
+      "holds": true
+    },
+    {
+      "name": "round of a text never holds",
+      "condition": {
+        "round": "2",
+        "is": "from"
+      },
+      "facts": {
+        "round": 2
+      },
+      "holds": false
+    },
+    {
+      "name": "round without is never holds",
+      "condition": {
+        "round": 2
+      },
+      "facts": {
+        "round": 2
+      },
+      "holds": false
+    },
+    {
+      "name": "not in the first round",
+      "condition": {
+        "not": {
+          "round": 1,
+          "is": "only"
+        }
+      },
+      "facts": {
+        "round": 2
+      },
+      "holds": true
     }
   ],
   "check": [
@@ -1069,6 +1166,70 @@
       "name": "has a number",
       "condition": {
         "has": 7
+      },
+      "valid": false
+    },
+    {
+      "name": "round from",
+      "condition": {
+        "round": 2,
+        "is": "from"
+      },
+      "valid": true
+    },
+    {
+      "name": "round only, the last one",
+      "condition": {
+        "round": 50,
+        "is": "only"
+      },
+      "valid": true
+    },
+    {
+      "name": "round nought",
+      "condition": {
+        "round": 0,
+        "is": "from"
+      },
+      "valid": false
+    },
+    {
+      "name": "round past the last one",
+      "condition": {
+        "round": 51,
+        "is": "from"
+      },
+      "valid": false
+    },
+    {
+      "name": "round without is",
+      "condition": {
+        "round": 2
+      },
+      "valid": false
+    },
+    {
+      "name": "round with another is",
+      "condition": {
+        "round": 2,
+        "is": "after"
+      },
+      "valid": false
+    },
+    {
+      "name": "round of a text",
+      "condition": {
+        "round": "2",
+        "is": "from"
+      },
+      "valid": false
+    },
+    {
+      "name": "round with something else",
+      "condition": {
+        "round": 2,
+        "is": "from",
+        "has": "cup"
       },
       "valid": false
     }

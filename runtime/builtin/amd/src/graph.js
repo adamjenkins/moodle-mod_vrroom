@@ -33,7 +33,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {holds, ofRule} from 'vrroomruntime_builtin/conditions';
+import {holds, ofRule, roundsOf} from 'vrroomruntime_builtin/conditions';
 
 /** Event statuses. */
 export const STATUS = Object.freeze({
@@ -90,6 +90,9 @@ export const MAX_ABSENCE_STEPS = 1000;
 /** @var {number} Thresholds passed after that share in which a stretch's repeat is looked for, before it settles. */
 export const MAX_LOOKS = 300;
 
+/** @var {number} How long (s) after the student's last event a meter that waits for them still runs (evaluator::AWAY_AFTER). */
+export const AWAY_AFTER = 900;
+
 /** @var {number} What two meter values may differ by and still be the same (values are kept to 7 decimals). */
 const SAME_VALUE = 2e-7;
 
@@ -114,7 +117,9 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
     'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take',
-    'weather', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw'];
+    'weather', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw', 'start_again'];
+/** What a start_again may keep: each 'all' or a list of ids (graph_validator KEEPS). */
+const KEEPS = ['items', 'tasks'];
 /** @var {RegExp} An item's id (conditions.php ITEM_PATTERN): a scene's items, give, take and the has condition. */
 const ITEM_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 /**
@@ -126,6 +131,8 @@ const ITEM_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 const isItemId = (id) => typeof id === 'string' && ITEM_PATTERN.test(id);
 const METER_SHOWN = ['none', 'bar', 'number'];
 const METER_SCOPES = ['personal', 'room', 'shared'];
+// What a meter does while its student is away (graph_validator METER_AWAY).
+const METER_AWAY = ['run', 'wait'];
 // Of all the worlds of an activity (common_meters.php): the same meter, or one for what they give together.
 const METER_COMMON = ['same', 'sum'];
 /** Whose a collect or meter_reached task is in a live room (graph_validator OBJECTIVE_SCOPES). */
@@ -222,12 +229,15 @@ export const MAX_HINT_TEXT = 1000;
  * sorted. The editor prefetches them, so a problem is never shown as its id while strings load.
  */
 export const PROBLEM_KEYS = Object.freeze([
-    'graphcheck_alldigits', 'graphcheck_andtasks', 'graphcheck_axis', 'graphcheck_carriedtrigger', 'graphcheck_colour',
+    'graphcheck_againshared', 'graphcheck_againstart',
+    'graphcheck_alldigits', 'graphcheck_andtasks', 'graphcheck_awayown', 'graphcheck_axis', 'graphcheck_carriedtrigger',
+    'graphcheck_colour',
     'graphcheck_counttargets', 'graphcheck_cycle', 'graphcheck_distinctids', 'graphcheck_duphint',
     'graphcheck_dupmeter', 'graphcheck_dupobjective', 'graphcheck_duprule', 'graphcheck_dupslot',
     'graphcheck_dupthreshold', 'graphcheck_frommintomax', 'graphcheck_hidden', 'graphcheck_hints',
     'graphcheck_hintssequence', 'graphcheck_idarray', 'graphcheck_integernonneg', 'graphcheck_integerpositive',
-    'graphcheck_itemid', 'graphcheck_meterorvalue', 'graphcheck_meterroom', 'graphcheck_meters', 'graphcheck_minmax',
+    'graphcheck_itemid', 'graphcheck_keep', 'graphcheck_meterorvalue', 'graphcheck_meterroom', 'graphcheck_meters',
+    'graphcheck_minmax',
     'graphcheck_movewhere', 'graphcheck_needsclip', 'graphcheck_nonemptyarray', 'graphcheck_notbool', 'graphcheck_notid',
     'graphcheck_notnegative',
     'graphcheck_notobject', 'graphcheck_notspot', 'graphcheck_notstring', 'graphcheck_notunique', 'graphcheck_number',
@@ -624,6 +634,7 @@ const compile = (graph) => {
             decay: Math.max(0, num(raw.decay, 0)),
             maxRate: num(raw.max_rate, 0) > 0 ? num(raw.max_rate, 0) : null,
             room: raw.scope === 'room' || raw.scope === 'shared',
+            waits: raw.away === 'wait' && raw.scope !== 'room' && raw.scope !== 'shared',
             thresholds: asList(raw.thresholds).filter((t) => isObject(t) && t.id !== undefined && t.id !== null)
                 .map((t) => ({id: str(t.id), at: num(t.at, 0), up: t.direction === 'up'}))});
     });
@@ -697,6 +708,15 @@ const normaliseShared = (raw, meters, objectives, hasRoles = false) => {
 };
 
 /**
+ * Whether a list of what a start_again keeps has an id.
+ *
+ * @param {*} list 'all', a list of ids, or nothing
+ * @param {string} id
+ * @returns {boolean}
+ */
+const keeps = (list, id) => list === 'all' || asList(list).map(str).includes(id);
+
+/**
  * One evaluation run over a compiled graph (mirrors the PHP evaluator's run state).
  */
 class Run {
@@ -747,6 +767,19 @@ class Run {
         this.byClock = false;
         this.beginStretch();
         this.resetMeters();
+        // How often the room has started, and the last start_again: {since: the first event after it, target}.
+        this.round = 1;
+        this.startedAgain = null;
+        // The start_again asked for in this moment (rule, target, keep), until the moment is over.
+        this.again = null;
+        this.nextOwn = 0;
+        /** @type {Map<number, number>} Tasks done in a round that start_again ended: position => the most they earned. */
+        this.banked = new Map();
+        // The student left the page (gone), or nothing has come from them for AWAY_AFTER seconds (quiet): some meters wait.
+        this.waiting = Array.from(this.meters.values()).some((meter) => meter.waits);
+        this.gone = false;
+        this.quiet = false;
+        this.lastOwn = 0;
         // Deliveries: piece => index of the event that last took it; "scope|piece|zone" => {i, t} last counted.
         this.tookAt = new Map();
         this.delivered = new Map();
@@ -764,6 +797,8 @@ class Run {
         this.rules = compiled.rules;
         // What a rule's when is held against besides this run's own state (ruleFacts()).
         this.hasWhen = this.rules.some((rule) => rule.when !== null);
+        // The highest round a rule asks for, and one more; 0 when none does.
+        this.roundCap = Math.max(0, ...this.rules.flatMap((rule) => roundsOf(rule.when)).map((round) => round + 1));
         this.clockTimes = options && isObject(options.times) ? options.times : {};
         this.activities = asList(options ? options.activities : null).filter(Number.isInteger);
         this.used = new Set();
@@ -830,6 +865,8 @@ class Run {
         if (event.t !== null) {
             this.advance(event.t, i);
         }
+        this.nextOwn = i + 1;
+        this.seenStudent(event);
         if (this.stopped()) {
             // The attempt failed or ended: nothing after that counts.
             this.eventStatus.push(STATUS.IGNORED);
@@ -1100,34 +1137,116 @@ class Run {
             rule.cleared = true;
         } else if (event.verb === 'reset') {
             rule.resets++;
-            this.restart(i);
+            this.restart();
+            this.processQueue(i);
         }
     }
 
     /**
-     * A house rule's reset: the room starts again within the same attempt, as if just entered.
+     * Whether the student is there, by an event of theirs: they left with a terminated and are back with anything else. What the
+     * server itself notes says nothing of that.
+     *
+     * @param {Object} event normalised event
+     */
+    seenStudent(event) {
+        if (!this.waiting || ['present', 'completed', 'passed', 'failed'].includes(event.verb)) {
+            return;
+        }
+        this.gone = event.verb === 'terminated' && event.type === 'activity';
+        this.quiet = false;
+        this.lastOwn = Math.max(this.lastOwn, event.t === null ? this.clock : event.t);
+    }
+
+    /**
+     * The start_again asked for in the moment that is over now: said to the page, then done.
+     *
+     * @param {number} i index of the event being processed
+     */
+    startAgain(i) {
+        const {rule, target, keep} = this.again;
+        this.again = null;
+        this.effects.push({event: i, rule, 'do': 'start_again', target});
+        this.startedAgain = {since: this.nextOwn, target};
+        this.restart(keep);
+        this.meterState.forEach((state, id) => this.noteValue(id, state.value, true));
+    }
+
+    /**
+     * Whether a task is the live room's while this visitor is in it: its count or its meter is everybody's.
+     *
+     * @param {number} pos objective position
+     * @returns {boolean}
+     */
+    isRoomsTask(pos) {
+        const {id, meter} = this.objectives[pos];
+        return !!this.shared && this.isPresent(this.clock) && (this.shared.cids.has(id) || this.shared.ids.has(meter));
+    }
+
+    /**
+     * A sequence goes on after those of its first steps that are still done, for they do not come again; one with all of them
+     * still done is done itself.
+     */
+    keepSteps() {
+        this.objectives.forEach((objective, pos) => {
+            if (objective.type !== 'sequence' || this.status[pos] === OBJECTIVE.COMPLETED) {
+                return;
+            }
+            const behind = objective.steps.slice(0, this.pointer[pos]);
+            const open = behind.findIndex((id) => this.status[this.index.get(id)] !== OBJECTIVE.COMPLETED);
+            this.pointer[pos] = open < 0 ? behind.length : open;
+            if (this.pointer[pos] > 0 && this.pointer[pos] === objective.steps.length) {
+                this.status[pos] = OBJECTIVE.COMPLETED;
+                this.earned[pos] = this.banked.get(pos) || 0;
+            }
+        });
+    }
+
+    /**
+     * The room starts again within the same attempt, as if just entered: a house rule's reset, or a start_again action. What the
+     * start does waits in the queue afterwards.
      *
      * Kept: questions already answered (an answer_question objective completed keeps its answer and mark, so a reset can
      * never be used to answer again for a better mark), hints already taken and what they cost, and a finish. Everything
      * else starts again: objectives, things collected, sequences, what is shown and hidden, rules that fired, and every
      * house rule's strikes and clearance.
      *
-     * @param {number} i index of the reset event
+     * A start_again also keeps what its author lists, and the marks of every task done: the best of all rounds counts, once.
+     *
+     * @param {Object|null} keep what a start_again keeps: items and tasks, each 'all' or ids; null for a house rule's reset
      */
-    restart(i) {
+    restart(keep = null) {
         this.objectives.forEach((objective, pos) => {
-            if (objective.type === 'answer_question' && this.status[pos] === OBJECTIVE.COMPLETED) {
+            const done = this.status[pos] === OBJECTIVE.COMPLETED;
+            if (objective.type === 'answer_question' && done) {
                 return;
+            }
+            if (keep) {
+                if ((done && keeps(keep.tasks, objective.id)) || this.isRoomsTask(pos)) {
+                    return;
+                }
+                if (done) {
+                    this.banked.set(pos, Math.max(this.banked.get(pos) || 0, this.earned[pos]));
+                }
+                this.collectBase.delete(pos);
+            } else {
+                this.pointer[pos] = 0;
             }
             this.status[pos] = OBJECTIVE.LOCKED;
             this.earned[pos] = 0;
             this.collected[pos] = new Set();
-            this.pointer[pos] = 0;
         });
+        if (keep) {
+            this.keepSteps();
+            // What was carried is back in its place: it counts as delivered once it is taken again.
+            this.tookAt = new Map();
+            this.delivered = new Map();
+            this.laidWrong = new Map();
+        }
+        this.round++;
         this.hidden = new Set(this.initialHidden);
         this.countedOn = new Set();
-        // The room starts again as just entered: no items, and a start rule gives its items again.
-        this.items = new Set();
+        // The room starts again as just entered: no items but those kept, and a start rule gives its items again.
+        this.items = new Set(keep ? Array.from(this.items).filter((id) => keeps(keep.items, id)) : []);
         this.used = new Set();
         // The weather goes back to the activity's own, as just entered, and everybody to their places.
         this.weather = null;
@@ -1142,7 +1261,6 @@ class Run {
         this.queue = [];
         this.unlockPass(false);
         this.queue.push({on: 'start'});
-        this.processQueue(i);
     }
 
     /**
@@ -1246,11 +1364,21 @@ class Run {
     earnedPoints() {
         let sum = 0;
         this.objectives.forEach((objective, pos) => {
-            if (this.status[pos] === OBJECTIVE.COMPLETED && this.mine(pos)) {
-                sum += this.earned[pos];
+            if (this.mine(pos)) {
+                sum += this.earnedOf(pos);
             }
         });
         return round7(sum);
+    }
+
+    /**
+     * What a task has earned: now, or in a round that start_again ended when that was more.
+     *
+     * @param {number} pos objective position
+     * @returns {number}
+     */
+    earnedOf(pos) {
+        return Math.max(this.status[pos] === OBJECTIVE.COMPLETED ? this.earned[pos] : 0, this.banked.get(pos) || 0);
     }
 
     /**
@@ -1296,15 +1424,16 @@ class Run {
     /**
      * Counts of required objectives.
      *
+     * @param {boolean} [ever] whether one done in a round that start_again ended counts too
      * @returns {{done: number, total: number}}
      */
-    requiredCounts() {
+    requiredCounts(ever = false) {
         let done = 0;
         let total = 0;
         this.objectives.forEach((objective, pos) => {
             if (objective.required && this.mine(pos)) {
                 total++;
-                if (this.status[pos] === OBJECTIVE.COMPLETED) {
+                if (this.status[pos] === OBJECTIVE.COMPLETED || (ever && this.banked.has(pos))) {
                     done++;
                 }
             }
@@ -1352,11 +1481,13 @@ class Run {
             items: new Set(this.items),
             times: this.clockTimes,
             now: this.clock,
+            round: this.round,
         };
     }
 
     /**
-     * Process the trigger queue FIFO, at most TRIGGER_CAP triggers; the rest are dropped.
+     * Process the trigger queue FIFO, at most TRIGGER_CAP triggers; the rest are dropped. Then the room starts again if one of
+     * the rules asked for it (start_again), once in one moment, and what its start does runs.
      *
      * @param {number} i index of the event being processed (-1 during initialisation)
      * @returns {number} how many actions ran
@@ -1364,7 +1495,16 @@ class Run {
     processQueue(i) {
         let processed = 0;
         const ran = {count: 0};
-        while (this.queue.length > 0 && processed < TRIGGER_CAP && !this.stopped()) {
+        let restarted = false;
+        while (!this.stopped()) {
+            if (!this.queue.length || processed >= TRIGGER_CAP) {
+                if (!this.again || restarted) {
+                    break;
+                }
+                restarted = true;
+                processed = 0;
+                this.startAgain(i);
+            }
             const trigger = this.queue.shift();
             processed++;
             // Every rule of one trigger sees the moment it came, not what a rule before it has done since.
@@ -1401,6 +1541,7 @@ class Run {
                 this.carriedPiece = null;
             });
         }
+        this.again = null;
         this.queue = [];
         return ran.count;
     }
@@ -1475,6 +1616,11 @@ class Run {
             }
             case 'finish':
                 this.finished = true;
+                break;
+            case 'start_again':
+                // Once the moment is over (processQueue()); the first asked for counts.
+                this.again = this.again || {rule: ruleId, target: str(action.target),
+                    keep: isObject(action.keep) ? action.keep : {}};
                 break;
             case 'end_attempt':
                 // Ended as complete: no later event, trigger, clock time or fail counts (evaluator.php).
@@ -1635,10 +1781,27 @@ class Run {
      * attempt; before a threshold passed at the same moment), all in time order. Never backwards; nothing after a fail.
      * However long the stretch, it ends in a bounded number of steps: see lookForRepeat().
      *
+     * A meter that waits for the student stands still from AWAY_AFTER seconds after their last event.
+     *
      * @param {number} to Seconds into the attempt.
      * @param {number} i Index of the event about to be processed (the number of events, after them).
      */
     advance(to, i) {
+        const still = this.lastOwn + AWAY_AFTER;
+        if (this.waiting && !this.quiet && !this.gone && to > still) {
+            this.advanceTo(Math.max(still, this.clock), i);
+            this.quiet = true;
+        }
+        this.advanceTo(to, i);
+    }
+
+    /**
+     * advance(), over a stretch in which the student is there or away all the time.
+     *
+     * @param {number} to Seconds into the attempt.
+     * @param {number} i Index of the event about to be processed (the number of events, after them).
+     */
+    advanceTo(to, i) {
         this.beginStretch(to - this.clock);
         if (this.shared) {
             this.advanceShared(to, i);
@@ -1758,7 +1921,8 @@ class Run {
         }
         this.looks++;
         const {values, buckets} = this.meterValues();
-        this.sightings.push({key, t: this.clock, state: this.roomAsText(), values, buckets, ranges: this.ranges});
+        this.sightings.push({key, t: this.clock, state: this.roomAsText(), values, buckets, ranges: this.ranges,
+            round: this.round});
         this.ranges = new Map(Array.from(values, ([id, value]) => [id, [value, value]]));
         const last = this.sightings.length - 1;
         for (let gap = 1; 2 * gap <= last; gap++) {
@@ -1841,6 +2005,7 @@ class Run {
             return;
         }
         const until = Math.min(horizon, this.clock + times * time);
+        this.round += (now.round - before.round) * times;
         this.meterState.forEach((state, id) => {
             state.value = round7(state.value + (moves.get(id) || 0) * times);
             state.filled += until - this.clock;
@@ -1868,7 +2033,8 @@ class Run {
     }
 
     /**
-     * Everything the clock's rules can change but the meters' values, as text to compare.
+     * Everything the clock's rules can change but the meters' values, as text to compare. Of the round only what a rule asks
+     * for: past the last one named, one round is like another.
      *
      * @returns {string}
      */
@@ -1878,6 +2044,7 @@ class Run {
             Array.from(this.people.keys()).sort().map((id) => [id, this.people.get(id)]),
             this.status, this.pointer, this.fired, this.finished, this.allReqFired, this.weather,
             Array.from(this.meterState, ([id, state]) => [state.rate, this.rateOf(id, state)]),
+            Math.min(this.round, this.roundCap),
         ]);
     }
 
@@ -1987,7 +2154,7 @@ class Run {
     /**
      * The decay a second of a meter now: in a live room while present, the room's (its track, time pressure already
      * the room's), else its own rate times this student's time pressure; nothing for one the clock's rules keep going, once
-     * the stretch has settled.
+     * the stretch has settled, and nothing for one that waits while the student is away.
      *
      * @param {string} id
      * @param {Object} state
@@ -1998,7 +2165,8 @@ class Run {
             const point = this.trackPoint(id, this.clock);
             return point ? point[2] : 0;
         }
-        return this.settled && this.keptGoing.has(id) ? 0 : state.rate * this.timePressure;
+        const still = (this.settled && this.keptGoing.has(id)) || (this.meters.get(id).waits && (this.gone || this.quiet));
+        return still ? 0 : state.rate * this.timePressure;
     }
 
     /**
@@ -2421,15 +2589,16 @@ class Run {
             }
             objectives[objective.id] = {
                 status: yours ? this.status[pos] : OBJECTIVE.LOCKED,
-                earned: this.status[pos] === OBJECTIVE.COMPLETED ? this.earned[pos] : 0,
+                earned: yours ? this.earnedOf(pos) : 0,
                 points: objective.points,
                 required: objective.required,
                 hintsused: this.hintsUsed[pos].size,
+                ...(yours && this.banked.has(pos) ? {before: true} : {}),
             };
         });
         maxPoints = round7(maxPoints);
         const earnedPoints = this.earnedPoints();
-        const {done, total} = this.requiredCounts();
+        const {done, total} = this.requiredCounts(true);
         let score = 0;
         if (maxPoints > 0) {
             score = round5(earnedPoints / maxPoints);
@@ -2466,6 +2635,7 @@ class Run {
             // Only once a rule has set the weather, so a result without one keeps today's shape (evaluation_result).
             ...(this.weather === null ? {} : {weather: this.weather}),
             ...(this.people.size ? {people: Object.fromEntries(this.people)} : {}),
+            ...(this.startedAgain ? {again: {round: this.round, ...this.startedAgain}} : {}),
         };
     }
 
@@ -3040,6 +3210,21 @@ const validateDecay = (meter, where, errors) => {
 };
 
 /**
+ * Validate what a meter does while its student is away: only their own can wait for them.
+ *
+ * @param {Object} meter the meter
+ * @param {string} where its path
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateAway = (meter, where, errors) => {
+    if (has(meter, 'away') && !METER_AWAY.includes(meter.away)) {
+        errors.push({key: 'graphcheck_unknown', a: `${where}.away`});
+    } else if (meter.away === 'wait' && (meter.scope === 'room' || meter.scope === 'shared')) {
+        errors.push({key: 'graphcheck_awayown', a: `${where}.away`});
+    }
+};
+
+/**
  * Validate one meter's fields after its id: name, range, start, decay, shown, scope, common, thresholds.
  *
  * @param {Object} meter the meter
@@ -3072,6 +3257,7 @@ const validateMeter = (meter, where, errors) => {
     if (has(meter, 'common') && !METER_COMMON.includes(meter.common)) {
         errors.push({key: 'graphcheck_unknown', a: `${where}.common`});
     }
+    validateAway(meter, where, errors);
     return validateThresholds(orDefault(meter.thresholds, []), where, range, min, max, errors);
 };
 
@@ -3416,8 +3602,56 @@ const validateMechanicsAction = (action, what, where, meters, errors) => {
 };
 
 /**
+ * Whether a rule starts the room again.
+ *
+ * @param {*} rule
+ * @returns {boolean}
+ */
+const restarts = (rule) => isObject(rule) && asList(rule.actions).some((action) => isObject(action) && action.do === 'start_again');
+
+/**
+ * Whether some rule of a graph starts the room again (graph_validator::starts_again()).
+ *
+ * @param {Object} graph
+ * @returns {boolean}
+ */
+export const startsAgain = (graph) => isObject(graph) && asList(graph.rules).some(restarts);
+
+/**
+ * Validate a start_again: where the student begins, and what is kept.
+ *
+ * @param {Object} action the action
+ * @param {string} where path of the action
+ * @param {Map} types objective id => type
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateStartAgain = (action, where, types, errors) => {
+    if (!isId(action.target)) {
+        errors.push({key: 'graphcheck_notid', a: `${where}.target`});
+    }
+    if (!has(action, 'keep')) {
+        return;
+    }
+    if (!isObject(action.keep)) {
+        errors.push({key: 'graphcheck_notobject', a: `${where}.keep`});
+        return;
+    }
+    Object.entries(action.keep).forEach(([what, list]) => {
+        if (!KEEPS.includes(what)) {
+            errors.push({key: 'graphcheck_unknown', a: `${where}.keep.${what}`});
+        } else if (list !== 'all' && !isIdList(list, true)) {
+            errors.push({key: 'graphcheck_keep', a: `${where}.keep.${what}`});
+        } else if (what === 'tasks' && Array.isArray(list)) {
+            list.filter((ref) => !types.has(ref)).forEach((ref) =>
+                errors.push({key: 'graphcheck_unknownobjective', a: {where: `${where}.keep.tasks`, ref}}));
+        }
+    });
+};
+
+/**
  * The rules that come round too fast: run every time their meter runs down to a threshold, they put it back up to where it
- * is down again in under MIN_REPEAT seconds, at the fastest it ever runs down.
+ * is down again in under MIN_REPEAT seconds, at the fastest it ever runs down. One that starts the room again puts it at its
+ * start, and runs every time.
  *
  * @param {*} list the graph's meters
  * @param {Array} rules the graph's rules
@@ -3438,7 +3672,8 @@ const fastRepeats = (list, rules) => {
         }
     });
     return Array.from(rules.keys()).filter((k) => {
-        const on = isObject(rules[k]) && rules[k].once === false && isObject(rules[k].on) ? rules[k].on : {};
+        const again = restarts(rules[k]);
+        const on = isObject(rules[k]) && (again || rules[k].once === false) && isObject(rules[k].on) ? rules[k].on : {};
         const found = on.on === 'meter' ? meters.get(on.meter) : undefined;
         const threshold = found && asList(found.meter.thresholds).find((t) => isObject(t) && t.id === on.threshold);
         if (!threshold || threshold.direction !== 'down' || !isFiniteNumber(threshold.at) || found.rate <= 0) {
@@ -3453,6 +3688,9 @@ const fastRepeats = (list, rules) => {
                 value = Math.min(max, value + action.amount);
             }
         });
+        if (again) {
+            value = isFiniteNumber(found.meter.start) ? found.meter.start : threshold.at;
+        }
         return value > threshold.at && (value - threshold.at) / found.rate < MIN_REPEAT;
     });
 };
@@ -3811,6 +4049,7 @@ export const validate = (graph) => {
 
     // Rules.
     const ruleIds = new Set();
+    const again = rules.some(restarts);
     rules.forEach((rule, k) => {
         const where = `rules[${k}]`;
         if (!isObject(rule)) {
@@ -3839,6 +4078,17 @@ export const validate = (graph) => {
             validateAction(action, `${where}.actions[${a}]`, types, slots, meters, errors);
             if (isObject(action) && action.do === 'remove_object') {
                 validateRemoveObject(action.object, `${where}.actions[${a}]`, carried, errors);
+            }
+            const onstart = isObject(rule.on) && rule.on.on === 'start';
+            if (again && (onstart || restarts(rule)) && isObject(action) && roomMeters.has(action.meter)
+                    && ['meter_add', 'meter_set', 'meter_decay'].includes(action.do)) {
+                errors.push({key: 'graphcheck_againshared', a: `${where}.actions[${a}].meter`});
+            }
+            if (isObject(action) && action.do === 'start_again') {
+                if (onstart) {
+                    errors.push({key: 'graphcheck_againstart', a: `${where}.actions[${a}]`});
+                }
+                validateStartAgain(action, `${where}.actions[${a}]`, types, errors);
             }
         });
     });

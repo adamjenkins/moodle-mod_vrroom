@@ -1,0 +1,109 @@
+{
+  "name": "again_meter_days",
+  "intent": "A meter that starts the room again each time it has run down goes round for ten days while nobody is there: the round is counted all the same, and a rule for the third round and later has run.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "meters": [
+      {
+        "id": "night",
+        "name": "The night",
+        "start": 100,
+        "min": 0,
+        "max": 100,
+        "decay": 1,
+        "shown": "bar",
+        "thresholds": [
+          {
+            "id": "strikes",
+            "at": 0,
+            "direction": "down"
+          }
+        ]
+      }
+    ],
+    "objectives": [
+      {
+        "id": "garden",
+        "type": "visit_zone",
+        "title": "Visit z-garden",
+        "zone": "z-garden",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-late",
+        "once": false,
+        "on": {
+          "on": "meter",
+          "meter": "night",
+          "threshold": "strikes"
+        },
+        "when": {
+          "round": 3,
+          "is": "from"
+        },
+        "actions": [
+          {
+            "do": "give",
+            "item": "n_late"
+          }
+        ]
+      },
+      {
+        "id": "r-midnight",
+        "once": false,
+        "on": {
+          "on": "meter",
+          "meter": "night",
+          "threshold": "strikes"
+        },
+        "actions": [
+          {
+            "do": "start_again",
+            "target": "bench",
+            "keep": {
+              "items": "all"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "options": {
+    "now": 864050
+  },
+  "events": [
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "z-garden",
+      "scene": null,
+      "fraction": null,
+      "t": 864050
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "applied"
+    ],
+    "objectives": {
+      "garden": {
+        "status": "completed",
+        "earned": 1
+      }
+    },
+    "items": [
+      "n_late"
+    ],
+    "meters": {
+      "night": 50
+    },
+    "again": {
+      "round": 8641,
+      "since": 0,
+      "target": "bench"
+    }
+  }
+}

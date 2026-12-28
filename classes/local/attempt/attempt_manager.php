@@ -411,7 +411,7 @@ final class attempt_manager {
             ['attemptid' => $attempt->id, 'verb' => 'completed', 'type' => 'objective']
         );
         $recorded = array_flip(array_map('strval', $recorded));
-        foreach ($result->completed_ids() as $objectiveid) {
+        foreach ($result->done_ids() as $objectiveid) {
             $objectiveid = (string)$objectiveid;
             if (isset($recorded[$objectiveid])) {
                 continue;
@@ -568,7 +568,7 @@ final class attempt_manager {
                 'points' => (float)$objective['points'],
                 'required' => (bool)$objective['required'],
                 'hintsused' => (int)($objective['hintsused'] ?? 0),
-            ];
+            ] + (empty($objective['before']) ? [] : ['before' => true]);
         }
         $built = [
             'attemptid' => $attemptid,
@@ -600,6 +600,10 @@ final class attempt_manager {
         // has set it, so a state without one keeps today's shape.
         if ($result->weather !== null) {
             $built['weather'] = $result->weather;
+        }
+        // Which time the room has started, once a rule has started it again: the page tells an older answer by it.
+        if ($result->again !== null) {
+            $built['round'] = (int)$result->again['round'];
         }
         // Where the people stand whom a rule moved (only once one has), as with what is hidden.
         foreach ($result->people as $id => $place) {

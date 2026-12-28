@@ -1,0 +1,63 @@
+{
+  "name": "again_house_rule_round",
+  "intent": "A house rule's reset begins a new round too, for the conditions that ask for one.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [],
+    "rules": [
+      {
+        "id": "r-later",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "bird"
+        },
+        "when": {
+          "round": 2,
+          "is": "from"
+        },
+        "actions": [
+          {
+            "do": "hide",
+            "target": "gate"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "bird",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "reset",
+      "type": "rule",
+      "id": "hr1",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "bird",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "ignored",
+      "ignored",
+      "ignored"
+    ],
+    "hidden": [
+      "gate"
+    ],
+    "effects": []
+  }
+}

@@ -93,7 +93,8 @@ final class story {
             $about = array_filter($objectives, fn($o) => self::where($scenes, $people, $o)[2] === $me['sceneid']);
             $known = array_filter($people, fn($p) => $p['sceneid'] === $me['sceneid']);
         }
-        [$met, $ending] = self::met($events, $known, $characterid);
+        // Whom the student talked with before the room started again, nobody remembers.
+        [$met, $ending] = self::met(array_slice($events, $result->again['since'] ?? 0), $known, $characterid);
         $next = $guide ? self::next($scenes, $people, $about, $status, $result->hidden, $me) : null;
         return [
             'guide' => $guide,

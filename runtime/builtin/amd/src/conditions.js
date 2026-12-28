@@ -17,10 +17,11 @@
  * Conditions and the room clock in the built-in viewer (dev-docs mavr DESIGN-airport-round §1, §2).
  *
  * A condition is one of {ending}, {object}, {objective}, {activity}, {cleared} (house-rule until only), {rule},
- * {time, is: before|after}, {not}, {all}, {any}. holds() says whether one holds for some facts:
+ * {time, is: before|after}, {round, is: from|only}, {not}, {all}, {any}. holds() says whether one holds for some facts:
  * {used (ids interacted with: endings '<charid>-<End>' and things), objectives (completed ids), activities (course
  * module ids), rules (cleared house-rule ids), times (name → seconds into the attempt, or null: never), now (seconds
- * into the attempt)}. Twin of \mod_vrroom\local\scene\conditions (PHP): same results for the same facts (the shared
+ * into the attempt), round (which time the room has started, 1 the first)}. Twin of \mod_vrroom\local\scene\conditions (PHP):
+ * same results for the same facts (the shared
  * fixture tests/fixtures/conditions/cases.json).
  *
  * The room clock: a scene's clock {times: {name: minutes}, deadlines: [name]} gives each time its second in the
@@ -46,6 +47,12 @@ export const MAX_MINUTES = 600;
 
 /** @var {Object} How large a condition may be (conditions.php MAX_DEPTH, MAX_ATOMS, MAX_LIST). */
 const MOST = {depth: 4, atoms: 16, list: 8};
+
+/** @var {number} The highest round a condition may ask for (conditions.php MAX_ROUND). */
+export const MAX_ROUND = 50;
+
+/** @var {string[]} Which rounds it means: that one and all after it, or that one only (conditions.php ROUND_IS). */
+export const ROUND_IS = ['from', 'only'];
 
 /** @var {RegExp} The id of a thing, an ending or a task (scene_validator.php ID_PATTERN). */
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -148,6 +155,37 @@ const timeHolds = (c, facts) => {
 };
 
 /**
+ * Whether a round condition holds: in that round, or in that one and every one after it.
+ *
+ * @param {Object} c The condition {round, is}.
+ * @param {Object} facts The facts (round; the first when it is missing).
+ * @returns {boolean}
+ */
+const roundHolds = (c, facts) => {
+    const round = Number.isInteger(facts.round) ? facts.round : 1;
+    if (!Number.isInteger(c.round)) {
+        return false;
+    }
+    return c.is === 'from' ? round >= c.round : c.is === 'only' && round === c.round;
+};
+
+/**
+ * The rounds a condition asks for.
+ *
+ * @param {*} c The condition.
+ * @returns {number[]}
+ */
+export const roundsOf = (c) => {
+    if (!isObject(c)) {
+        return [];
+    }
+    if (Number.isInteger(c.round)) {
+        return [c.round];
+    }
+    return [c.not].concat(c.all, c.any).flatMap(roundsOf);
+};
+
+/**
  * How many atoms a condition has, or Infinity when it is none.
  *
  * @param {*} c The condition.
@@ -159,6 +197,10 @@ const atomsOf = (c, depth) => {
     if (keys.includes('time')) {
         return keys.length === 2 && typeof c.time === 'string' && TIME_NAME.test(c.time) && ['before', 'after'].includes(c.is)
             ? 1 : Infinity;
+    }
+    if (keys.includes('round')) {
+        return keys.length === 2 && Number.isInteger(c.round) && c.round >= 1 && c.round <= MAX_ROUND
+            && ROUND_IS.includes(c.is) ? 1 : Infinity;
     }
     if (keys.length !== 1) {
         return Infinity;
@@ -199,8 +241,8 @@ export const ofRule = (c) => (isCondition(c) ? c : {any: []});
  * condition never holds; a logic or atom object has exactly one key (a time: time and is).
  *
  * @param {Object} c The condition.
- * @param {Object} facts {used, objectives, activities, rules, cleared, items, times, now} (Sets or arrays; any may be left
- *     out).
+ * @param {Object} facts {used, objectives, activities, rules, cleared, items, times, now, round} (Sets or arrays; any may be
+ *     left out).
  * @returns {boolean}
  */
 export const holds = (c, facts) => {
@@ -210,6 +252,9 @@ export const holds = (c, facts) => {
     const f = isObject(facts) ? facts : {};
     if (Object.prototype.hasOwnProperty.call(c, 'time')) {
         return timeHolds(c, f);
+    }
+    if (Object.prototype.hasOwnProperty.call(c, 'round')) {
+        return roundHolds(c, f);
     }
     if (Object.keys(c).length !== 1) {
         return false;

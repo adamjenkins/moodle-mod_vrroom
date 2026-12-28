@@ -1,0 +1,117 @@
+{
+  "name": "again_rounds",
+  "intent": "A rule for the first round only and one for the second and later: each runs in its own.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [],
+    "rules": [
+      {
+        "id": "r-first",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "bird"
+        },
+        "when": {
+          "round": 1,
+          "is": "only"
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "Good evening."
+          }
+        ]
+      },
+      {
+        "id": "r-later",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "bird"
+        },
+        "when": {
+          "round": 2,
+          "is": "from"
+        },
+        "actions": [
+          {
+            "do": "hide",
+            "target": "gate"
+          }
+        ]
+      },
+      {
+        "id": "r-bell",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "bell"
+        },
+        "actions": [
+          {
+            "do": "start_again",
+            "target": "bench"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "bird",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "bell",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "bird",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "ignored",
+      "ignored",
+      "ignored"
+    ],
+    "hidden": [
+      "gate"
+    ],
+    "effects": [
+      {
+        "event": 0,
+        "rule": "r-first",
+        "do": "say",
+        "target": "",
+        "text": "Good evening.",
+        "from": ""
+      },
+      {
+        "event": 1,
+        "rule": "r-bell",
+        "do": "start_again",
+        "target": "bench"
+      }
+    ],
+    "again": {
+      "round": 2,
+      "since": 2,
+      "target": "bench"
+    }
+  }
+}

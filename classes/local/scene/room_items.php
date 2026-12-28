@@ -46,7 +46,7 @@ final class room_items {
     public const DEFAULT_ICON = 'other';
 
     /**
-     * Check a scene's items: a list of at most MAX_ITEMS objects {id, name, text?, icon?}, each id once.
+     * Check a scene's items: a list of at most MAX_ITEMS objects {id, name, text?, icon?, note?}, each id once.
      *
      * @param mixed $items The scene's items.
      * @param array $errors Errors, appended to.
@@ -63,7 +63,7 @@ final class room_items {
                 $errors[] = get_string('itemcheck_object', 'mod_vrroom', $where);
                 continue;
             }
-            $unknown = array_diff(array_keys($item), ['id', 'name', 'text', 'icon']);
+            $unknown = array_diff(array_keys($item), ['id', 'name', 'text', 'icon', 'note']);
             if ($unknown) {
                 $errors[] = get_string(
                     'itemcheck_unknown_keys',
@@ -104,6 +104,9 @@ final class room_items {
                     (object)['where' => $where, 'list' => implode(', ', self::ICONS)]
                 );
             }
+            if (array_key_exists('note', $item) && !is_bool($item['note'])) {
+                $errors[] = get_string('itemcheck_note', 'mod_vrroom', $where);
+            }
         }
     }
 
@@ -111,7 +114,7 @@ final class room_items {
      * A scene's items (none when it has no list), each with its icon filled in; malformed entries left out.
      *
      * @param array $scene The scene document.
-     * @return array[] [{id, name, text, icon}]
+     * @return array[] [{id, name, text, icon, note (true, only on one the bag shows among the notes)}]
      */
     public static function of(array $scene): array {
         $out = [];
@@ -127,7 +130,7 @@ final class room_items {
                 'name' => $item['name'],
                 'text' => is_string($item['text'] ?? null) ? $item['text'] : '',
                 'icon' => in_array($item['icon'] ?? null, self::ICONS, true) ? $item['icon'] : self::DEFAULT_ICON,
-            ];
+            ] + (($item['note'] ?? null) === true ? ['note' => true] : []);
         }
         return $out;
     }

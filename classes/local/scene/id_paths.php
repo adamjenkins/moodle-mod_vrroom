@@ -55,7 +55,7 @@ final class id_paths {
     /** @var string The kind of a place that holds a condition tree. */
     public const CONDITION = 'condition';
 
-    /** @var array The kind of id each condition atom names (atoms not listed, such as time and cleared, name none). */
+    /** @var array The kind of id each condition atom names (atoms not listed, such as time, round and cleared, name none). */
     public const ATOM_KINDS = [
         'ending' => 'ending',
         'object' => 'object',
@@ -195,6 +195,9 @@ final class id_paths {
             ['rules[].actions[].after', 'character'],
             ['rules[].actions[].media', 'object'],
             ['rules[].actions[].item', 'item'],
+            // What a start_again keeps, where it lists it one by one.
+            ['rules[].actions[].keep.items[]', 'item'],
+            ['rules[].actions[].keep.tasks[]', 'objective'],
         ];
     }
 

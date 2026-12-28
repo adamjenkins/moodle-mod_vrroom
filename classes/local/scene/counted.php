@@ -16,6 +16,8 @@
 
 namespace mod_vrroom\local\scene;
 
+use mod_vrroom\local\graph\evaluator;
+
 /**
  * Replies that count (a reply's "counts"): the talk goes on, and "interacted" is recorded on '<character id>-<name>' with
  * the line it was said on as its related id, so a rule can move a meter. The same one on the same line counts once
@@ -79,11 +81,27 @@ final class counted {
     /**
      * Whether an event was counted already, on the same line, since the room last started again.
      *
+     * The attempt is only replayed when it seems a repeat.
+     *
      * @param array $events the attempt's events in order
+     * @param array $event the new one, with its related id
+     * @param evaluator $evaluator the attempt's evaluator, which knows when a rule started the room again
+     * @param float $t the second of the attempt now
+     * @return bool
+     */
+    public static function is_repeat(array $events, array $event, evaluator $evaluator, float $t): bool {
+        return self::is_among($events, $event)
+            && self::is_among(array_slice($events, $evaluator->round_start($events, $t)), $event);
+    }
+
+    /**
+     * Whether some events hold one on the same line, since the last reset among them.
+     *
+     * @param array $events in order
      * @param array $event the new one, with its related id
      * @return bool
      */
-    public static function is_repeat(array $events, array $event): bool {
+    private static function is_among(array $events, array $event): bool {
         foreach (array_reverse($events) as $had) {
             if ($had['type'] === 'rule' && $had['verb'] === 'reset') {
                 return false;

@@ -1,0 +1,146 @@
+{
+  "name": "again_marks_once",
+  "intent": "However often the room starts again, a task counts once with the best of its marks, and an answered question keeps its answer: a second one changes nothing.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "vase",
+        "type": "interact",
+        "title": "Use vase",
+        "target": "vase",
+        "points": 2,
+        "required": true
+      },
+      {
+        "id": "q1",
+        "type": "answer_question",
+        "title": "Answer",
+        "slot": 1,
+        "points": 2,
+        "required": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-bell",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "bell"
+        },
+        "actions": [
+          {
+            "do": "start_again",
+            "target": "bench"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "vase",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "answered",
+      "type": "question",
+      "id": "1",
+      "scene": null,
+      "fraction": 0.5
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "bell",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "vase",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "answered",
+      "type": "question",
+      "id": "1",
+      "scene": null,
+      "fraction": 1
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "bell",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "bell",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "applied",
+      "applied",
+      "ignored",
+      "applied",
+      "applied",
+      "ignored",
+      "ignored"
+    ],
+    "objectives": {
+      "vase": {
+        "status": "available",
+        "earned": 2,
+        "before": true
+      },
+      "q1": {
+        "status": "completed",
+        "earned": 1
+      }
+    },
+    "earnedpoints": 3,
+    "maxpoints": 4,
+    "score": 0.75,
+    "requireddone": 2,
+    "requiredtotal": 2,
+    "allrequiredcompleted": true,
+    "effects": [
+      {
+        "event": 2,
+        "rule": "r-bell",
+        "do": "start_again",
+        "target": "bench"
+      },
+      {
+        "event": 5,
+        "rule": "r-bell",
+        "do": "start_again",
+        "target": "bench"
+      },
+      {
+        "event": 6,
+        "rule": "r-bell",
+        "do": "start_again",
+        "target": "bench"
+      }
+    ],
+    "again": {
+      "round": 4,
+      "since": 7,
+      "target": "bench"
+    }
+  }
+}

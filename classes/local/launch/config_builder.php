@@ -118,7 +118,7 @@ final class config_builder {
             // Meters run down until now (time pressure applied), as the attempt's evaluation does.
             // A rule's condition may hang on the room clock or an activity: the hints are counted as the attempt is.
             $attemptoptions = attempt_manager::evaluator_options($attempt, $graph);
-            $hintoptions = graph_validator::rule_conditions($graph) ? $attemptoptions : [];
+            $hintoptions = graph_validator::rule_conditions($graph) || graph_validator::starts_again($graph) ? $attemptoptions : [];
             $result = (new evaluator($graph, $attemptoptions))->evaluate($events);
             $state = attempt_manager::build_state(
                 (int)$attempt->id,

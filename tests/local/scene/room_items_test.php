@@ -44,7 +44,7 @@ final class room_items_test extends \advanced_testcase {
         $scene = scene_validator_test::valid_scene();
         $scene['items'] = [
             ['id' => 'boarding_pass', 'name' => 'Boarding pass', 'text' => 'Flight VR 214, gate 7.', 'icon' => 'ticket'],
-            ['id' => 'passport', 'name' => 'Passport'],
+            ['id' => 'passport', 'name' => 'Passport', 'note' => true],
         ];
         $person = fn(string $id, array $dialogue) => ['id' => $id, 'name' => $id, 'look' => ['costume' => 'groundstaff'],
             'place' => ['position' => [0, 0, 5], 'yaw' => 180], 'routine' => ['kind' => 'stand'], 'dialogue' => $dialogue];
@@ -88,6 +88,8 @@ final class room_items_test extends \advanced_testcase {
             'no name' => [fn(array &$s) => $s['items'][1]['name'] = ' ', 'items[1].name must be 1 to 60 characters'],
             'an unknown icon' => [fn(array &$s) => $s['items'][1]['icon'] = 'rocket',
                 'items[1].icon must be one of ' . implode(', ', room_items::ICONS)],
+            'a note that is not yes or no' => [fn(array &$s) => $s['items'][1]['note'] = 'yes',
+                get_string('itemcheck_note', 'mod_vrroom', 'items[1]')],
             'an unknown key' => [fn(array &$s) => $s['items'][1]['count'] = 2, 'items[1]: unknown keys count'],
             'a start naming an item the room lacks' => [
                 fn(array &$s) => $s['characters'][0]['dialogue']['start'][0]['when'] = ['has' => 'room_key'],
@@ -180,5 +182,29 @@ final class room_items_test extends \advanced_testcase {
             ['rules[0].actions[2].item "room_key" is not an item of any room'],
             $items(editor_manager::cross_check([self::scene()], $graph, []))
         );
+    }
+
+    /**
+     * What a rule keeps when it starts the room again are items of the rooms, and it begins at a start point.
+     */
+    public function test_start_again_cross_checked(): void {
+        $this->resetAfterTest();
+        $scene = self::scene();
+        $again = fn(string $target, $items): array => ['schema' => 'vrroom-graph/1', 'objectives' => [], 'rules' => [
+            ['id' => 'r1', 'on' => ['on' => 'event', 'id' => 'bell'],
+                'actions' => [['do' => 'start_again', 'target' => $target, 'keep' => ['items' => $items]]]],
+        ]];
+        $found = fn(array $graph) => array_values(array_filter(
+            editor_manager::cross_check([$scene], $graph, []),
+            fn($p) => str_contains($p, 'rules[0].actions[0]')
+        ));
+        $spawn = $scene['spawn'][0]['id'];
+        $this->assertSame([], $found($again($spawn, ['passport', 'boarding_pass'])));
+        $this->assertSame([], $found($again($spawn, 'all')));
+        $this->assertSame(
+            ['rules[0].actions[0].keep.items "room_key" is not an item of any room'],
+            $found($again($spawn, ['passport', 'room_key']))
+        );
+        $this->assertCount(1, $found($again('nowhere', 'all')));
     }
 }

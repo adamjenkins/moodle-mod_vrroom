@@ -105,6 +105,12 @@ final class evaluator {
     /** @var float The smallest repeat, in seconds, and what two repeats may differ by and still be the same. */
     private const SAME_TIME = 1e-6;
 
+    /**
+     * @var float How long (s) after the student's last event a meter that waits for them (away) still runs: a page that died
+     *     without a word, or a device asleep, is somebody away.
+     */
+    public const AWAY_AFTER = 900.0;
+
     /** @var array[] Normalised objectives, in graph order. */
     private array $objectives = [];
 
@@ -381,6 +387,36 @@ final class evaluator {
     /** @var array Run state (shared): room collect position => true once the attempt contributed to it while present. */
     private array $contributedtask = [];
 
+    /** @var int Run state: how often the room has started, the first time included (a reset or start_again adds one). */
+    private int $round = 1;
+
+    /** @var array Run state: objective position => the most it earned in a round that start_again ended; done in one. */
+    private array $banked = [];
+
+    /** @var array|null Run state: the start_again asked for in this moment (rule, target, keep), until the moment is over. */
+    private ?array $again = null;
+
+    /** @var array|null Run state: the last start_again: since (the first event after it) and target; null while none ran. */
+    private ?array $startedagain = null;
+
+    /** @var int Run state: the index the attempt's next own event has now. */
+    private int $nextown = 0;
+
+    /** @var int The highest round a rule's condition asks for, and one more; 0 when none does. */
+    private int $roundcap = 0;
+
+    /** @var bool Whether some meter waits while the student is away. */
+    private bool $waiting = false;
+
+    /** @var bool Run state: the student has left the page, and nothing of theirs came since. */
+    private bool $gone = false;
+
+    /** @var bool Run state: nothing has come from the student for AWAY_AFTER seconds. */
+    private bool $quiet = false;
+
+    /** @var float Run state: the second of the student's last event. */
+    private float $lastown = 0.0;
+
     /**
      * Constructor.
      *
@@ -429,7 +465,9 @@ final class evaluator {
             $this->meters[self::str($raw['id'])] = ['min' => $min, 'max' => $max,
                 'start' => max($min, min($max, self::num($raw['start'] ?? $min, $min))),
                 'decay' => max(0.0, self::num($raw['decay'] ?? 0, 0.0)), 'thresholds' => $thresholds,
-                'max_rate' => self::num($raw['max_rate'] ?? 0, 0.0) > 0 ? self::num($raw['max_rate'], 0.0) : null];
+                'max_rate' => self::num($raw['max_rate'] ?? 0, 0.0) > 0 ? self::num($raw['max_rate'], 0.0) : null,
+                'waits' => ($raw['away'] ?? null) === 'wait' && !in_array($raw['scope'] ?? null, ['room', 'shared'], true)];
+            $this->waiting = $this->waiting || $this->meters[self::str($raw['id'])]['waits'];
         }
         $this->retry = !empty($options['retry']);
         $penalty = $options['retrypenalty'] ?? 0;
@@ -465,6 +503,9 @@ final class evaluator {
             }
             $when = isset($raw['when']) ? conditions::of_rule($raw['when']) : null;
             $this->haswhen = $this->haswhen || $when !== null;
+            foreach ($when === null ? [] : self::rounds_of($when) as $round) {
+                $this->roundcap = max($this->roundcap, $round + 1);
+            }
             $this->rules[] = [
                 'id' => self::str($raw['id'] ?? ''),
                 'on' => $on,
@@ -564,6 +605,24 @@ final class evaluator {
             }
         }
         return ['meters' => $meters, 'counts' => $counts];
+    }
+
+    /**
+     * The index of the first event of the round the attempt is in, by a start_again (a house rule's reset is an event itself).
+     *
+     * @param array[] $events §4.4.1 events in order
+     * @param float|null $t the second to look at; null: that of the last event
+     * @return int
+     */
+    public function round_start(array $events, ?float $t = null): int {
+        if (!array_filter($this->rules, [graph_validator::class, 'restarts'])) {
+            return 0;
+        }
+        $now = $this->now;
+        $this->now = $t;
+        $result = $this->evaluate($events);
+        $this->now = $now;
+        return $result->again['since'] ?? 0;
     }
 
     /**
@@ -1022,6 +1081,14 @@ final class evaluator {
         $this->timesfired = [];
         $this->claimed = null;
         $this->rolecontributed = false;
+        $this->round = 1;
+        $this->banked = [];
+        $this->again = null;
+        $this->startedagain = null;
+        $this->nextown = 0;
+        $this->gone = false;
+        $this->quiet = false;
+        $this->lastown = 0.0;
         if ($this->shared !== null) {
             $this->owncount = array_fill_keys(array_keys($this->roomtasks), 0);
             $this->reset_shared();
@@ -1062,6 +1129,10 @@ final class evaluator {
         }
         if ($event['t'] !== null) {
             $this->advance($event['t'], $i);
+        }
+        $this->nextown = $i + 1;
+        if ($this->waiting) {
+            $this->seen_student($event);
         }
         // Room meter actions from here on are this attempt's own (credit, DESIGN-shared-state §5).
         $this->owncontext = $this->shared !== null;
@@ -1337,8 +1408,24 @@ final class evaluator {
             $this->houserules[$id]['cleared'] = true;
         } else if ($event['verb'] === 'reset') {
             $this->houserules[$id]['resets']++;
-            $this->restart($i);
+            $this->restart();
+            $this->process_queue($i);
         }
+    }
+
+    /**
+     * Whether the student is there, by an event of theirs: they left with a terminated and are back with anything else. What the
+     * server itself notes says nothing of that.
+     *
+     * @param array $event normalised event
+     */
+    private function seen_student(array $event): void {
+        if (in_array($event['verb'], ['completed', 'passed', 'failed'], true)) {
+            return;
+        }
+        $this->gone = $event['verb'] === 'terminated' && $event['type'] === 'activity';
+        $this->quiet = false;
+        $this->lastown = max($this->lastown, $event['t'] ?? $this->clock);
     }
 
     /**
@@ -1403,6 +1490,7 @@ final class evaluator {
             'items' => array_map('strval', array_keys($this->items)),
             'shown' => array_map('strval', array_keys($this->shown)),
             'answered' => array_map('strval', array_keys($this->answered)),
+            'round' => $this->round,
         ];
         foreach ($this->roomrules as $id => $rule) {
             $id = (string)$id;
@@ -1433,7 +1521,25 @@ final class evaluator {
             'items' => array_map('strval', array_keys($this->items)),
             'times' => $this->times,
             'now' => $this->clock,
+            'round' => $this->round,
         ];
+    }
+
+    /**
+     * The rounds a condition asks for.
+     *
+     * @param array $condition a condition
+     * @return int[]
+     */
+    private static function rounds_of(array $condition): array {
+        $rounds = [];
+        scene_conditions::map_tree($condition, function (array $atom) use (&$rounds): array {
+            if (is_int($atom['round'] ?? null)) {
+                $rounds[] = $atom['round'];
+            }
+            return $atom;
+        });
+        return $rounds;
     }
 
     /**
@@ -1452,28 +1558,122 @@ final class evaluator {
     }
 
     /**
-     * A house rule's reset: the room starts again within the same attempt, as if just entered.
+     * The start_again asked for in the moment that is over now: said to the page, then done.
+     *
+     * @param int $i index of the event being processed
+     */
+    private function start_again(int $i): void {
+        ['rule' => $rule, 'target' => $target, 'keep' => $keep] = $this->again;
+        $this->again = null;
+        $this->effects[] = ['event' => $i, 'rule' => $rule, 'do' => 'start_again', 'target' => $target];
+        $this->startedagain = ['since' => $this->nextown, 'target' => $target];
+        $this->restart($keep);
+        foreach ($this->meterstate as $id => $state) {
+            $this->note_value('m' . $id, (float)$state['value'], true);
+        }
+    }
+
+    /**
+     * Whether a list of what start_again keeps has an id.
+     *
+     * @param mixed $list 'all', a list of ids, or nothing
+     * @param string $id
+     * @return bool
+     */
+    private static function keeps(mixed $list, string $id): bool {
+        return $list === 'all' || (is_array($list) && in_array($id, array_map([self::class, 'str'], $list), true));
+    }
+
+    /**
+     * Whether a task is the live room's while the attempt is in it: its count or its meter is everybody's.
+     *
+     * @param int $pos objective position
+     * @return bool
+     */
+    private function is_rooms_task(int $pos): bool {
+        return $this->shared !== null && $this->active
+            && (isset($this->roomtasks[$pos]) || isset($this->roomids[$this->objectives[$pos]['meter']]));
+    }
+
+    /**
+     * How many of the steps a sequence had behind it are still done, from its first on.
+     *
+     * @param int $pos position of the sequence
+     * @return int
+     */
+    private function steps_kept(int $pos): int {
+        $steps = $this->objectives[$pos]['steps'];
+        $kept = 0;
+        while (
+            $kept < $this->pointer[$pos] && $this->status[$this->index[$steps[$kept]]] === self::OBJECTIVE_COMPLETED
+        ) {
+            $kept++;
+        }
+        return $kept;
+    }
+
+    /**
+     * A sequence goes on after those of its first steps that are still done, for they do not come again; one with all of them
+     * still done is done itself.
+     */
+    private function keep_steps(): void {
+        foreach ($this->objectives as $pos => $objective) {
+            if ($objective['type'] !== 'sequence' || $this->status[$pos] === self::OBJECTIVE_COMPLETED) {
+                continue;
+            }
+            $this->pointer[$pos] = $this->steps_kept($pos);
+            if ($this->pointer[$pos] > 0 && $this->pointer[$pos] === count($objective['steps'])) {
+                $this->status[$pos] = self::OBJECTIVE_COMPLETED;
+                $this->earned[$pos] = $this->banked[$pos] ?? 0.0;
+            }
+        }
+    }
+
+    /**
+     * The room starts again within the same attempt, as if just entered: a house rule's reset, or a start_again action. What the
+     * start does waits in the queue afterwards.
      *
      * Kept: questions already answered (an answer_question objective completed keeps its answer and mark, so a reset can
      * never be used to answer again for a better mark), hints already taken and what they cost, and a finish. Everything
      * else starts again: objectives, things collected, sequences, what is shown and hidden, rules that fired, and every
      * house rule's strikes and clearance.
      *
-     * @param int $i index of the reset event
+     * A start_again also keeps what its author lists, and the marks of every task done: the best of all rounds counts, once.
+     *
+     * @param array|null $keep what a start_again keeps: 'items' and 'tasks', each 'all' or ids; null for a house rule's reset
      */
-    private function restart(int $i): void {
+    private function restart(?array $keep = null): void {
         foreach ($this->objectives as $pos => $objective) {
-            if ($objective['type'] === 'answer_question' && $this->status[$pos] === self::OBJECTIVE_COMPLETED) {
+            $done = $this->status[$pos] === self::OBJECTIVE_COMPLETED;
+            if ($objective['type'] === 'answer_question' && $done) {
                 continue;
+            }
+            if ($keep !== null) {
+                if (($done && self::keeps($keep['tasks'] ?? null, $objective['id'])) || $this->is_rooms_task($pos)) {
+                    continue;
+                }
+                if ($done) {
+                    $this->banked[$pos] = max($this->banked[$pos] ?? 0.0, $this->earned[$pos]);
+                }
             }
             $this->status[$pos] = self::OBJECTIVE_LOCKED;
             $this->earned[$pos] = 0.0;
             $this->collected[$pos] = [];
-            $this->pointer[$pos] = 0;
+            if ($keep === null) {
+                $this->pointer[$pos] = 0;
+            }
             if (isset($this->owncount[$pos])) {
                 $this->owncount[$pos] = 0;
             }
         }
+        if ($keep !== null) {
+            $this->keep_steps();
+            // What was carried is back in its place: it counts as delivered once it is taken again.
+            $this->tookat = [];
+            $this->delivered = [];
+            $this->laidwrong = [];
+        }
+        $this->round++;
         $this->hidden = [];
         foreach ($this->initialhidden as $hiddenid) {
             $this->hidden[$hiddenid] = true;
@@ -1489,7 +1689,11 @@ final class evaluator {
         $this->people = [];
         $this->countedon = [];
         // Items too: the room starts again as just entered, and a start rule gives its items again.
-        $this->items = [];
+        $this->items = array_filter(
+            $this->items,
+            fn($id): bool => $keep !== null && self::keeps($keep['items'] ?? null, (string)$id),
+            ARRAY_FILTER_USE_KEY
+        );
         $this->shown = [];
         // The weather goes back to the activity's own, as just entered.
         $this->weather = null;
@@ -1497,7 +1701,6 @@ final class evaluator {
         $this->queue = [];
         $this->unlock_pass(false);
         $this->queue[] = ['on' => 'start'];
-        $this->process_queue($i);
     }
 
     /**
@@ -1951,11 +2154,22 @@ final class evaluator {
     private function earned_points(): float {
         $sum = 0.0;
         foreach ($this->objectives as $pos => $objective) {
-            if ($this->status[$pos] === self::OBJECTIVE_COMPLETED && $this->mine($pos)) {
-                $sum += $this->earned[$pos];
+            if ($this->mine($pos)) {
+                $sum += $this->earned_of($pos);
             }
         }
         return self::round7($sum);
+    }
+
+    /**
+     * What a task has earned: now, or in a round that start_again ended when that was more.
+     *
+     * @param int $pos objective position
+     * @return float
+     */
+    private function earned_of(int $pos): float {
+        $now = $this->status[$pos] === self::OBJECTIVE_COMPLETED ? (float)$this->earned[$pos] : 0.0;
+        return max($now, $this->banked[$pos] ?? 0.0);
     }
 
     /**
@@ -2002,15 +2216,16 @@ final class evaluator {
     /**
      * Counts of required objectives: [done, total].
      *
+     * @param bool $ever whether one done in a round that start_again ended counts too
      * @return int[]
      */
-    private function required_counts(): array {
+    private function required_counts(bool $ever = false): array {
         $done = 0;
         $total = 0;
         foreach ($this->objectives as $pos => $objective) {
             if ($objective['required'] && $this->mine($pos)) {
                 $total++;
-                if ($this->status[$pos] === self::OBJECTIVE_COMPLETED) {
+                if ($this->status[$pos] === self::OBJECTIVE_COMPLETED || ($ever && isset($this->banked[$pos]))) {
                     $done++;
                 }
             }
@@ -2029,7 +2244,8 @@ final class evaluator {
     }
 
     /**
-     * Process the trigger queue FIFO, at most TRIGGER_CAP triggers; the rest are dropped.
+     * Process the trigger queue FIFO, at most TRIGGER_CAP triggers; the rest are dropped. Then the room starts again if one of
+     * the rules asked for it (start_again), once in one moment, and what its start does runs.
      *
      * @param int $i index of the event being processed (-1 during initialisation)
      * @return int how many actions ran
@@ -2037,7 +2253,16 @@ final class evaluator {
     private function process_queue(int $i): int {
         $processed = 0;
         $ran = 0;
-        while ($this->queue && $processed < self::TRIGGER_CAP && !$this->stopped()) {
+        $restarted = false;
+        while (!$this->stopped()) {
+            if (!$this->queue || $processed >= self::TRIGGER_CAP) {
+                if ($this->again === null || $restarted) {
+                    break;
+                }
+                $restarted = true;
+                $processed = 0;
+                $this->start_again($i);
+            }
             $trigger = array_shift($this->queue);
             $processed++;
             // Every rule of one trigger sees the moment it came, not what a rule before it has done since.
@@ -2074,6 +2299,7 @@ final class evaluator {
                 $this->carriedpiece = null;
             }
         }
+        $this->again = null;
         $this->queue = [];
         return $ran;
     }
@@ -2258,6 +2484,11 @@ final class evaluator {
             case 'finish':
                 $this->finished = true;
                 break;
+            case 'start_again':
+                // Once the moment is over (process_queue()); the first asked for counts.
+                $this->again ??= ['rule' => $ruleid, 'target' => self::str($action['target'] ?? ''),
+                    'keep' => is_array($action['keep'] ?? null) ? $action['keep'] : []];
+                break;
             case 'end_attempt':
                 // Ended as complete: no later event, trigger, clock time or fail counts (a "missed" deadline after
                 // boarding fails nothing).
@@ -2430,10 +2661,27 @@ final class evaluator {
      *
      * However long the stretch, it ends in a bounded number of steps: see look_for_repeat().
      *
+     * A meter that waits for the student stands still from AWAY_AFTER seconds after their last event.
+     *
      * @param float $to Seconds into the attempt.
      * @param int $i Index of the event about to be processed (the number of events, after them).
      */
     private function advance(float $to, int $i): void {
+        $still = $this->lastown + self::AWAY_AFTER;
+        if ($this->waiting && !$this->quiet && !$this->gone && $to > $still) {
+            $this->advance_to(max($still, $this->clock), $i);
+            $this->quiet = true;
+        }
+        $this->advance_to($to, $i);
+    }
+
+    /**
+     * advance(), over a stretch in which the student is there or away all the time.
+     *
+     * @param float $to Seconds into the attempt.
+     * @param int $i Index of the event about to be processed (the number of events, after them).
+     */
+    private function advance_to(float $to, int $i): void {
         $this->begin_stretch($to - $this->clock);
         if ($this->shared !== null) {
             $this->advance_shared($to, $i);
@@ -2562,7 +2810,7 @@ final class evaluator {
         $this->looks++;
         [$values, $buckets] = $this->meter_values();
         $this->sightings[] = ['key' => $key, 't' => $this->clock, 'state' => $this->room_as_text(), 'values' => $values,
-            'buckets' => $buckets, 'ranges' => $this->ranges];
+            'buckets' => $buckets, 'ranges' => $this->ranges, 'round' => $this->round];
         $this->ranges = array_map(fn(float $value): array => [$value, $value], $values);
         $last = count($this->sightings) - 1;
         for ($gap = 1; 2 * $gap <= $last; $gap++) {
@@ -2651,6 +2899,7 @@ final class evaluator {
             return;
         }
         $until = min($horizon, $this->clock + $times * $time);
+        $this->round += ($now['round'] - $before['round']) * (int)$times;
         foreach (['m' => &$this->meterstate, 'r' => &$this->roomstate] as $whose => &$states) {
             foreach ($states as $id => &$state) {
                 $state['value'] = self::round7($state['value'] + ($moves[$whose . $id] ?? 0.0) * $times);
@@ -2685,7 +2934,8 @@ final class evaluator {
     }
 
     /**
-     * Everything the clock's rules can change but the meters' values, as text to compare.
+     * Everything the clock's rules can change but the meters' values, as text to compare. Of the round only what a rule asks
+     * for: past the last one named, one round is like another.
      *
      * @return string
      */
@@ -2697,7 +2947,7 @@ final class evaluator {
         unset($set);
         return serialize([$sets, $this->status, $this->pointer, $this->fired, $this->finished, $this->allreqfired,
             $this->weather, $this->session, $this->active, array_column($this->meterstate, 'rate'),
-            array_column($this->roomstate, 'rate')]);
+            array_column($this->roomstate, 'rate'), min($this->round, $this->roundcap)]);
     }
 
     /**
@@ -2718,12 +2968,15 @@ final class evaluator {
 
     /**
      * What the attempt's own meter loses a second now, time pressure applied: nothing for one the clock's rules keep going,
-     * once the stretch has settled.
+     * once the stretch has settled, and nothing for one that waits while the student is away.
      *
      * @param string|int $id The meter.
      * @return float
      */
     private function own_rate(string|int $id): float {
+        if ($this->meters[$id]['waits'] && ($this->gone || $this->quiet)) {
+            return 0.0;
+        }
         return $this->settled && isset($this->keptgoing['m' . $id]) ? 0.0
             : $this->meterstate[$id]['rate'] * $this->timepressure;
     }
@@ -3648,15 +3901,15 @@ final class evaluator {
             $maxpoints += $objective['points'];
             $objectives[$objective['id']] = [
                 'status' => $this->status[$pos],
-                'earned' => $this->status[$pos] === self::OBJECTIVE_COMPLETED ? (float) $this->earned[$pos] : 0.0,
+                'earned' => $this->earned_of($pos),
                 'points' => $objective['points'],
                 'required' => $objective['required'],
                 'hintsused' => count($this->hintsused[$pos]),
-            ];
+            ] + (isset($this->banked[$pos]) ? ['before' => true] : []);
         }
         $maxpoints = self::round7($maxpoints);
         $earnedpoints = $this->earned_points();
-        [$done, $total] = $this->required_counts();
+        [$done, $total] = $this->required_counts(true);
         if ($maxpoints > 0) {
             $score = self::round5($earnedpoints / $maxpoints);
         } else if ($total > 0) {
@@ -3734,6 +3987,7 @@ final class evaluator {
             weather: $this->weather,
             people: $this->people,
             claims: $this->claims,
+            again: $this->startedagain === null ? null : ['round' => $this->round] + $this->startedagain,
         );
     }
 

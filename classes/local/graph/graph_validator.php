@@ -70,7 +70,10 @@ final class graph_validator {
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
         'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give',
-        'take', 'weather', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw'];
+        'take', 'weather', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw', 'start_again'];
+
+    /** @var string[] What a start_again may keep: each 'all' or a list of ids. */
+    public const KEEPS = ['items', 'tasks'];
 
     /** @var string[] What a weather action may turn the room's weather to: clear, or a weather of contract C5. */
     public const WEATHER_TO = ['clear', 'rain', 'snow', 'autumn', 'winter', 'spring', 'summer', 'storm', 'mist',
@@ -151,6 +154,9 @@ final class graph_validator {
      *     'room', DESIGN-shared-state §3).
      */
     public const METER_SCOPES = ['personal', 'room', 'shared'];
+
+    /** @var string[] What a meter does while its student is away: it runs on (the default), or waits for them. */
+    public const METER_AWAY = ['run', 'wait'];
 
     /** @var string[] Whose a collect or meter_reached task is in a live room: each student's own, or the room's. */
     public const OBJECTIVE_SCOPES = ['personal', 'room'];
@@ -495,6 +501,8 @@ final class graph_validator {
 
         // Rules.
         $ruleids = [];
+        $again = self::starts_again($graph);
+        $shared = $again ? self::room_meters($graph) : [];
         foreach ($rules as $k => $rule) {
             $where = "rules[{$k}]";
             if (!self::is_object($rule)) {
@@ -530,6 +538,19 @@ final class graph_validator {
                         $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.actions[{$a}].object");
                     }
                 }
+                if (
+                    self::is_object($action) && in_array($action['do'] ?? null, ['meter_add', 'meter_set', 'meter_decay'], true)
+                        && in_array($action['meter'] ?? null, $shared, true)
+                        && (self::restarts($rule) || ($rule['on']['on'] ?? null) === 'start')
+                ) {
+                    $errors[] = get_string('graphcheck_againshared', 'mod_vrroom', "{$where}.actions[{$a}].meter");
+                }
+                if (self::is_object($action) && ($action['do'] ?? null) === 'start_again') {
+                    if (($rule['on']['on'] ?? null) === 'start') {
+                        $errors[] = get_string('graphcheck_againstart', 'mod_vrroom', "{$where}.actions[{$a}]");
+                    }
+                    self::validate_start_again($action, "{$where}.actions[{$a}]", $types, $errors);
+                }
             }
         }
         foreach ($edited ? self::fast_repeats($graph['meters'] ?? null, $rules) : [] as $k) {
@@ -541,6 +562,66 @@ final class graph_validator {
         }
 
         return $errors;
+    }
+
+    /**
+     * Whether a rule starts the room again.
+     *
+     * @param mixed $rule decoded rule
+     * @return bool
+     */
+    public static function restarts(mixed $rule): bool {
+        $actions = is_array($rule) && is_array($rule['actions'] ?? null) ? $rule['actions'] : [];
+        return (bool)array_filter($actions, fn($action) => is_array($action) && ($action['do'] ?? null) === 'start_again');
+    }
+
+    /**
+     * Whether some rule of a graph starts the room again.
+     *
+     * @param array $graph decoded graph
+     * @return bool
+     */
+    public static function starts_again(array $graph): bool {
+        return (bool)array_filter(is_array($graph['rules'] ?? null) ? $graph['rules'] : [], [self::class, 'restarts']);
+    }
+
+    /**
+     * Validate a start_again: where the student begins, and what is kept.
+     *
+     * @param array $action the action
+     * @param string $where path for messages
+     * @param array $types objective id => type
+     * @param string[] $errors errors, appended to
+     */
+    private static function validate_start_again(array $action, string $where, array $types, array &$errors): void {
+        if (!self::is_id($action['target'] ?? null)) {
+            $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.target");
+        }
+        if (!array_key_exists('keep', $action)) {
+            return;
+        }
+        $keep = $action['keep'];
+        if (!self::is_object($keep)) {
+            $errors[] = get_string('graphcheck_notobject', 'mod_vrroom', "{$where}.keep");
+            return;
+        }
+        foreach ($keep as $what => $list) {
+            if (!in_array($what, self::KEEPS, true)) {
+                $errors[] = get_string('graphcheck_unknown', 'mod_vrroom', "{$where}.keep.{$what}");
+            } else if ($list !== 'all' && !self::is_id_list($list, true)) {
+                $errors[] = get_string('graphcheck_keep', 'mod_vrroom', "{$where}.keep.{$what}");
+            } else if ($what === 'tasks' && is_array($list)) {
+                foreach ($list as $ref) {
+                    if (!array_key_exists($ref, $types)) {
+                        $errors[] = get_string(
+                            'graphcheck_unknownobjective',
+                            'mod_vrroom',
+                            (object)['where' => "{$where}.keep.tasks", 'ref' => $ref]
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -556,7 +637,8 @@ final class graph_validator {
 
     /**
      * The rules that come round too fast: run every time their meter runs down to a threshold, they put it back up to where
-     * it is down again in under MIN_REPEAT seconds, at the fastest it ever runs down.
+     * it is down again in under MIN_REPEAT seconds, at the fastest it ever runs down. One that starts the room again puts it at
+     * its start, and runs every time.
      *
      * @param mixed $list the graph's meters
      * @param array $rules the graph's rules
@@ -583,7 +665,9 @@ final class graph_validator {
         }
         $fast = [];
         foreach ($rules as $k => $rule) {
-            $on = is_array($rule) && ($rule['once'] ?? null) === false && is_array($rule['on'] ?? null) ? $rule['on'] : [];
+            $again = self::restarts($rule);
+            $on = is_array($rule) && ($again || ($rule['once'] ?? null) === false) && is_array($rule['on'] ?? null)
+                ? $rule['on'] : [];
             $id = $on['meter'] ?? null;
             if (($on['on'] ?? null) !== 'meter' || !self::is_id($id) || !isset($meters[$id]) || $rates[$id] <= 0) {
                 continue;
@@ -605,6 +689,9 @@ final class graph_validator {
                 } else if (($action['do'] ?? null) === 'meter_add' && self::is_number($action['amount'] ?? null)) {
                     $value = min($max, $value + $action['amount']);
                 }
+            }
+            if ($again) {
+                $value = self::is_number($meters[$id]['start'] ?? null) ? $meters[$id]['start'] : $threshold['at'];
             }
             if ($value > $threshold['at'] && ($value - $threshold['at']) / $rates[$id] < self::MIN_REPEAT) {
                 $fast[] = $k;
@@ -957,6 +1044,11 @@ final class graph_validator {
             }
             if (array_key_exists('common', $meter) && !in_array($meter['common'], common_meters::KINDS, true)) {
                 $errors[] = get_string('graphcheck_unknown', 'mod_vrroom', "{$where}.common");
+            }
+            if (array_key_exists('away', $meter) && !in_array($meter['away'], self::METER_AWAY, true)) {
+                $errors[] = get_string('graphcheck_unknown', 'mod_vrroom', "{$where}.away");
+            } else if (($meter['away'] ?? null) === 'wait' && in_array($meter['scope'] ?? null, ['room', 'shared'], true)) {
+                $errors[] = get_string('graphcheck_awayown', 'mod_vrroom', "{$where}.away");
             }
             $list = $meter['thresholds'] ?? [];
             if (!self::is_list($list) || count($list) > self::MAX_THRESHOLDS) {

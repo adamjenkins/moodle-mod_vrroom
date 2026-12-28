@@ -1,0 +1,171 @@
+{
+  "name": "again_invalid",
+  "intent": "start_again: not on the start, a start point, what is kept, never with a meter of the whole room; and away on meters.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "meters": [
+      {
+        "id": "night",
+        "name": "night",
+        "start": 50,
+        "min": 0,
+        "max": 100,
+        "decay": 1,
+        "shown": "bar",
+        "away": "wait",
+        "thresholds": [
+          {
+            "id": "strikes",
+            "at": 0,
+            "direction": "down"
+          }
+        ]
+      },
+      {
+        "id": "fire",
+        "name": "fire",
+        "start": 50,
+        "min": 0,
+        "max": 100,
+        "decay": 1,
+        "shown": "bar",
+        "scope": "room",
+        "away": "wait"
+      },
+      {
+        "id": "sand",
+        "name": "sand",
+        "start": 50,
+        "min": 0,
+        "max": 100,
+        "decay": 1,
+        "shown": "bar",
+        "away": "stop"
+      }
+    ],
+    "objectives": [
+      {
+        "id": "o1",
+        "type": "interact",
+        "title": "Use vase",
+        "target": "vase",
+        "points": 1,
+        "required": false
+      }
+    ],
+    "rules": [
+      {
+        "id": "r0",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "start_again",
+            "target": "bench"
+          }
+        ]
+      },
+      {
+        "id": "r1",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "bell"
+        },
+        "actions": [
+          {
+            "do": "start_again",
+            "target": ""
+          },
+          {
+            "do": "start_again",
+            "target": "bench",
+            "keep": "all"
+          },
+          {
+            "do": "start_again",
+            "target": "bench",
+            "keep": {
+              "items": [
+                "a",
+                "a"
+              ],
+              "tasks": [
+                "o1",
+                "nope"
+              ],
+              "marks": "all"
+            }
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "bell"
+        },
+        "actions": [
+          {
+            "do": "meter_add",
+            "meter": "fire",
+            "amount": 5
+          },
+          {
+            "do": "start_again",
+            "target": "bench"
+          }
+        ]
+      },
+      {
+        "id": "r3",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "meter_set",
+            "meter": "fire",
+            "value": 10
+          }
+        ]
+      },
+      {
+        "id": "r4",
+        "on": {
+          "on": "meter",
+          "meter": "night",
+          "threshold": "strikes"
+        },
+        "actions": [
+          {
+            "do": "start_again",
+            "target": "bench",
+            "keep": {
+              "items": "all",
+              "tasks": [
+                "o1"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "errors": [
+    "meters[1].away is only for a student's own meter, not for one the whole room shares",
+    "meters[2].away is unknown",
+    "rules[0].actions[0] cannot start the room again: this rule runs on every start",
+    "rules[1].actions[0].target is not a valid id",
+    "rules[1].actions[1].keep must be an object",
+    "rules[1].actions[2].keep.items must be all or an array of distinct ids",
+    "rules[1].actions[2].keep.tasks refers to unknown objective \"nope\"",
+    "rules[1].actions[2].keep.marks is unknown",
+    "rules[2].actions[0].meter is a meter the whole room shares: a rule that starts the room again for one student, or a rule on the start of such a room, cannot change it",
+    "rules[3].actions[0].meter is a meter the whole room shares: a rule that starts the room again for one student, or a rule on the start of such a room, cannot change it"
+  ]
+}

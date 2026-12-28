@@ -1,0 +1,79 @@
+{
+  "name": "again_meter_waits",
+  "intent": "A meter that waits stands still from the moment the student leaves the page until they are back, and once nothing has come from them for 15 minutes; the one beside it runs on.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "meters": [
+      {
+        "id": "candle",
+        "name": "The candle",
+        "start": 1000,
+        "min": 0,
+        "max": 1000,
+        "decay": 1,
+        "shown": "bar",
+        "away": "wait"
+      },
+      {
+        "id": "sand",
+        "name": "The sand",
+        "start": 8000,
+        "min": 0,
+        "max": 8000,
+        "decay": 1,
+        "shown": "bar"
+      }
+    ],
+    "objectives": [
+      {
+        "id": "garden",
+        "type": "visit_zone",
+        "title": "Visit z-garden",
+        "zone": "z-garden",
+        "points": 1,
+        "required": false
+      }
+    ],
+    "rules": []
+  },
+  "options": {
+    "now": 7000
+  },
+  "events": [
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "z-garden",
+      "scene": null,
+      "fraction": null,
+      "t": 10
+    },
+    {
+      "verb": "terminated",
+      "type": "activity",
+      "id": "",
+      "scene": null,
+      "fraction": null,
+      "t": 20
+    },
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "z-garden",
+      "scene": null,
+      "fraction": null,
+      "t": 5000
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "applied",
+      "ignored",
+      "applied"
+    ],
+    "meters": {
+      "candle": 80,
+      "sand": 1000
+    }
+  }
+}

@@ -89,6 +89,8 @@ const assertMatches = (expected, actual, where, subset = false) => {
 
 test('the fixture set is complete', () => {
     assert.deepEqual(files.map((f) => f.replace(/\.json$/, '')), [
+        'again_house_rule_round', 'again_keeps', 'again_marks_once', 'again_meter_days',
+        'again_meter_waits', 'again_rounds', 'again_sequence',
         'answer_while_locked', 'carry_deliveries', 'carry_forged_burst', 'collect_keys_lock', 'collect_n_of_set',
         'counted_replies', 'empty_graph', 'escape_chain',
         'finish_on_all_required', 'gallery_ordered', 'hide_keeps_done', 'hide_keeps_done_late', 'hint_locked_completed',
@@ -110,6 +112,7 @@ test('the fixture set is complete', () => {
 
 test('the validator fixture set is complete', () => {
     assert.deepEqual(validatefiles.map((f) => f.replace(/\.json$/, '')), [
+        'again_invalid',
         'carry_invalid', 'carry_valid', 'digit_objective_id', 'duplicate_hint_id', 'effects_invalid', 'effects_valid',
         'hide_locked_invalid', 'hints_invalid', 'hints_on_sequence', 'items_invalid', 'laid_wrong', 'lightning_invalid',
          'meters_invalid', 'meters_valid', 'move_invalid', 'pass_fraction_invalid', 'people_accompany_invalid',

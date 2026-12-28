@@ -286,11 +286,12 @@ class handler extends \core_xapi\handler {
         if (!isset($this->events[$attemptid])) {
             $this->events[$attemptid] = event_store::get_events($attemptid);
         }
-        if ($counts !== null && counted::is_repeat($this->events[$attemptid], $event)) {
+        $evaluator = $this->get_evaluator($attempt);
+        $second = (float)max(0, time() - (int)$attempt->timestart);
+        if ($counts !== null && counted::is_repeat($this->events[$attemptid], $event, $evaluator, $second)) {
             // Accepted, and not stored a second time: it counts once on each line.
             return true;
         }
-        $evaluator = $this->get_evaluator($attempt);
         if ($evaluator->classify($this->events[$attemptid], $event) === evaluator::STATUS_LOCKED) {
             return false;
         }
@@ -308,7 +309,7 @@ class handler extends \core_xapi\handler {
             return false;
         }
         try {
-            if ($counts !== null && counted::is_repeat(event_store::get_events($attemptid), $event)) {
+            if ($counts !== null && counted::is_repeat(event_store::get_events($attemptid), $event, $evaluator, $second)) {
                 // A parallel request counted it first.
                 return true;
             }
@@ -573,6 +574,10 @@ class handler extends \core_xapi\handler {
         $result = $evaluator->evaluate($events);
         $removed = null;
         foreach ($result->effects as $effect) {
+            if ($effect['do'] === 'start_again') {
+                // Every piece is back in its place.
+                $removed = null;
+            }
             // The effect names the one piece used up (a thing's own id is its first piece).
             if ($effect['do'] === 'remove_object' && $effect['target'] === $piece) {
                 $removed = (float)($events[$effect['event']]['t'] ?? 0);

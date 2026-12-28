@@ -219,6 +219,11 @@
         {
           "do": "sound",
           "media": "box"
+        },
+        {
+          "do": "start_again",
+          "target": "box",
+          "keep": {"items": ["boarding_pass"], "tasks": ["o-when"]}
         }
       ]
     }
