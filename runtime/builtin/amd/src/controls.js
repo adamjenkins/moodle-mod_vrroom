@@ -34,7 +34,7 @@
  *
  * Movement states (any 3D room, not a 360° photo): 'walk'; 'fly' (W/S along the view, pitch included,
  * Q/E sideways, Space up, C down; walls, ceilings and floors stop the flier); 'noclip' (flying with no
- * collisions, inside the room's bounds grown by NOCLIP_GROW on x and z and NOCLIP_Y in y). G cycles
+ * collisions, inside the room's bounds grown on x and z, between two heights: flight.js). G cycles
  * the states the activity allows (setAllowedMovement), Home asks for the start point (onHome).
  * Leaving flight settles the walker onto the walkable surface below (the walk mesh, else y = 0) at
  * a spot a person fits, else onHome. The position is always the feet (eye height below the eye).
@@ -70,6 +70,7 @@ import * as THREE from 'vrroomruntime_builtin/three-lazy';
 import {findSpot, insideBounds} from 'vrroomruntime_builtin/spawn';
 import {WALK_STEP} from 'vrroomruntime_builtin/environment';
 import {isOnStand} from 'vrroomruntime_builtin/exhibitstand';
+import {FLIGHT, SPEEDUP, USUAL, createThrottle, flightHeights, topSpeed} from 'vrroomruntime_builtin/flight';
 import {createNav} from 'vrroomruntime_builtin/nav';
 import {oneTap} from 'vrroomruntime_builtin/onetap';
 import {playThud} from 'vrroomruntime_builtin/sound';
@@ -250,10 +251,6 @@ const LAND_WITHIN = 1;
 const NEAR_MESH = 1;
 /** @var {string[]} Movement states, in G's cycle order. */
 const MOVEMENTS = ['walk', 'fly', 'noclip'];
-/** @var {number} Flying speed (m/s); Shift multiplies it by FLYBOOST (stays under the live snap speed of 8 m/s). */
-const FLY = 5;
-/** @var {number} Shift's flying speed factor. */
-const FLYBOOST = 1.5;
 /** @var {number} Running: walking speed times this (5 m/s), with or without Shift. */
 const RUN = 2;
 /** @var {number} Shift while running: a further factor (7.5 m/s, under the live snap speed of 8 m/s). */
@@ -263,12 +260,6 @@ const PACES = ['walk', 'run', 'fly', 'noclip'];
 /** @var {Object} For each pace, the paces to try when the activity does not allow it, nearest first. */
 const NEAREST = {walk: ['walk'], run: ['run', 'walk'], fly: ['fly', 'noclip', 'run', 'walk'],
     noclip: ['noclip', 'fly', 'run', 'walk']};
-/** @var {number} How far no-clip flight may leave the room's bounds on x and z (m). */
-const NOCLIP_GROW = 50;
-/** @var {number[]} Lowest and highest feet height of no-clip flight (m). */
-const NOCLIP_Y = [-5, 100];
-/** @var {number} How far plain flight may rise above the top of the room's bounds (m). */
-const FLY_TOP = 50;
 /** @var {number} Height of the flier's body from the feet, kept clear of ceilings (m). */
 const BODY = 1.7;
 /** @var {number} Seconds of the settling move when flight ends. */
@@ -492,7 +483,7 @@ export const movementAllowed = (config) => {
  * onZoom(factor) (wheel or pinch while walking is off: multiply the field of view by factor);
  * walkmesh() → the current room's walk API or null (flat floor at y = 0); onJump([x, y, z], yaw|null)
  * (a click on a walk-mesh floor that cannot be walked to: the caller fades and calls teleport, facing
- * yaw degrees when given; without it the walker is moved at once); onHome() (Home, or nowhere to land
+ * yaw degrees when given; without it the walker is moved at once); onHome(landing) (Home, or, true, nowhere to land
  * after flight: back to the start); onMovement(state, pace) (the movement state or the pace changed); flyUp, flyDown
  * (HTMLElements: touch buttons that fly up and down while flying); retarget([x, y, z]) → a view (see
  * walkToView) when a clicked floor point is at a station, so the walk ends at its viewing spot, or null;
@@ -669,6 +660,9 @@ export const attach = (camera, canvas, options = {}) => {
     let flyonly = false;
     // The room's keep-out spheres (keepout): a flier is pushed softly out of them.
     let keepout = [];
+    // How one flies in this room (flight.js roomFlight(): its speed, whether at all, how high), and how fast one does now.
+    let flight = USUAL;
+    const throttle = createThrottle(SPEEDUP.screen);
     // Paths round the furniture (made lazily, in idle time, per room).
     const nav = createNav(THREE, {
         obstacles: obstacles,
@@ -710,8 +704,8 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
-     * Keep a flier inside the flight box: no-clip, the bounds grown by NOCLIP_GROW and NOCLIP_Y in y;
-     * plain flight, the bounds less the margin on x and z, from 2 m under to FLY_TOP over them in y.
+     * Keep a flier inside the flight box: no-clip, the bounds grown on x and z; plain flight, the bounds less the margin;
+     * in y between flightHeights().
      *
      * @param {Object} p THREE.Vector3 (changed).
      * @returns {Object} p
@@ -719,7 +713,7 @@ export const attach = (camera, canvas, options = {}) => {
     const clampFly = (p) => {
         const noclip = movement === 'noclip';
         if (bounds) {
-            const grow = noclip ? NOCLIP_GROW : -MARGIN;
+            const grow = noclip ? FLIGHT.walls : -MARGIN;
             [0, 2].forEach((axis) => {
                 const key = axis === 0 ? 'x' : 'z';
                 const min = bounds.min[axis] - grow;
@@ -727,8 +721,7 @@ export const attach = (camera, canvas, options = {}) => {
                 p[key] = min <= max ? Math.min(max, Math.max(min, p[key])) : (bounds.min[axis] + bounds.max[axis]) / 2;
             });
         }
-        const low = noclip ? NOCLIP_Y[0] : (bounds ? bounds.min[1] : 0) - 2;
-        const high = noclip ? NOCLIP_Y[1] : (bounds ? bounds.max[1] : 0) + FLY_TOP;
+        const [low, high] = flightHeights(noclip, bounds, flight);
         p.y = Math.min(high, Math.max(low, p.y));
         return p;
     };
@@ -1606,7 +1599,7 @@ export const attach = (camera, canvas, options = {}) => {
      */
     const fly = (step, forward, right, rise) => {
         const length = Math.max(1, Math.hypot(forward, right, rise));
-        const speed = FLY * (shift ? FLYBOOST : 1) * step / length;
+        const speed = throttle.now() * step / length;
         const sin = Math.sin(yaw);
         const cos = Math.cos(yaw);
         const cp = Math.cos(pitch);
@@ -1658,7 +1651,7 @@ export const attach = (camera, canvas, options = {}) => {
         const yawdeg = yaw * 180 / Math.PI;
         const spot = findStart([position.x, level, position.z], yawdeg, {maxradius: 3});
         if (!spot.free && typeof options.onHome === 'function') {
-            options.onHome();
+            options.onHome(true);
             return;
         }
         settle = {from: position.clone(), to: new THREE.Vector3(spot.position[0], spot.position[1], spot.position[2]), time: 0};
@@ -1672,7 +1665,7 @@ export const attach = (camera, canvas, options = {}) => {
      * @returns {string} the state now
      */
     const setMovement = (mode, landing = true) => {
-        let next = allowed.includes(mode) && walk ? mode : 'walk';
+        let next = allowed.includes(mode) && walk && (mode === 'walk' || flight.allowed) ? mode : 'walk';
         if (flyonly) {
             next = 'fly';
         }
@@ -1716,14 +1709,14 @@ export const attach = (camera, canvas, options = {}) => {
     const getPace = () => (movement === 'walk' ? groundPace() : movement);
 
     /**
-     * Whether the activity allows a pace here: walk always; run when allowed; a flight when allowed and walking is on
-     * (not a 360° photo).
+     * Whether the activity allows a pace here: walk always; run when allowed; a flight when allowed, in this room too, and
+     * walking is on (not a 360° photo).
      *
      * @param {string} pace
      * @returns {boolean}
      */
     const paceAllowed = (pace) => (flyonly ? pace === 'fly' : pace === 'walk' || (pace === 'run' && runallowed)
-        || ((pace === 'fly' || pace === 'noclip') && allowed.includes(pace) && walk));
+        || ((pace === 'fly' || pace === 'noclip') && allowed.includes(pace) && flight.allowed && walk));
 
     /**
      * The nearest pace the activity allows: the pace itself, else the other flight, else running, else walking.
@@ -1810,7 +1803,7 @@ export const attach = (camera, canvas, options = {}) => {
         if (flyonly) {
             return 'fly';
         }
-        const list = MOVEMENTS.filter((m) => allowed.includes(m));
+        const list = MOVEMENTS.filter((m) => allowed.includes(m) && (m === 'walk' || flight.allowed));
         const at = list.indexOf(movement);
         return list[(at + 1) % list.length] || 'walk';
     };
@@ -1948,7 +1941,9 @@ export const attach = (camera, canvas, options = {}) => {
                 rise += RISES[code];
             }
         });
-        if (forward !== 0 || right !== 0 || rise !== 0) {
+        const moving = forward !== 0 || right !== 0 || rise !== 0;
+        throttle.step(step, moving, topSpeed(flight, shift));
+        if (moving) {
             fly(step, forward, right, Math.max(-1, Math.min(1, rise)));
         }
     };
@@ -2240,7 +2235,7 @@ export const attach = (camera, canvas, options = {}) => {
             const fromz = position.z;
             flyStep(step, forward, right);
             if (movement === 'fly' && (forward !== 0 || right !== 0)) {
-                const speed = FLY * (shift ? FLYBOOST : 1) * step;
+                const speed = throttle.now() * step;
                 const sin = Math.sin(yaw);
                 const cos = Math.cos(yaw);
                 const length = Math.max(1, Math.hypot(forward, right));
@@ -4876,6 +4871,47 @@ export const attach = (camera, canvas, options = {}) => {
         },
 
         /**
+         * How one flies in this room (flight.js roomFlight()). A flier in a room that does not allow it is on foot again,
+         * where the caller places them.
+         *
+         * @param {Object} next {speed, allowed, bounded}
+         */
+        setFlight(next) {
+            const was = flight.allowed;
+            flight = next || USUAL;
+            if (movement !== 'walk' && !paceAllowed(movement)) {
+                setMovement('walk', false);
+            } else if (was !== flight.allowed) {
+                tell();
+            }
+        },
+
+        /**
+         * Begin in the air (flight.js airPlace()): flying, with the feet at a place, looking a way.
+         *
+         * @param {Object|null} place {position, yaw, pitch (degrees)}
+         * @returns {boolean} Whether they fly there: not where the activity or the room allows no flying
+         */
+        startInAir(place) {
+            const pace = nearestPace('fly');
+            if (!place || (pace !== 'fly' && pace !== 'noclip')) {
+                return false;
+            }
+            // As any other start point: whatever carried or seated them, and their walk, ends.
+            this.teleport(place.position, place.yaw);
+            if (setMovement(pace) === 'walk') {
+                return false;
+            }
+            position.set(place.position[0], place.position[1], place.position[2]);
+            clamp(position);
+            keepOut();
+            showny = position.y;
+            pitch = Math.max(-pitchlimit, Math.min(pitchlimit, place.pitch * Math.PI / 180));
+            apply();
+            return true;
+        },
+
+        /**
          * The room's keep-out spheres (keepout: [{position, radius}]): a flier is pushed softly out of them.
          *
          * @param {Object[]} spheres The spheres, or none.
@@ -4929,7 +4965,7 @@ export const attach = (camera, canvas, options = {}) => {
          * @returns {string[]}
          */
         getAllowedMovement() {
-            return allowed.slice();
+            return allowed.filter((state) => state === 'walk' || flight.allowed);
         },
 
         /** Remove every listener. */

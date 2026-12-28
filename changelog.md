@@ -15,9 +15,23 @@ All notable changes to this plugin are documented here. The format follows
   there were and which tasks were completed in an earlier one.
 - Items marked as notes (`"note": true`) have a heading of their own in the bag, in 3D, in a headset and in the list view.
 - Meters that wait while the student is away (`"away": "wait"`).
+- A room can say how one flies in it: the new room key `flight`, `{speed, allow, ceiling, start}`, each optional (Makers' guide, section 7).
+  `speed` is 1 to 100 m/s (5 without it); above 5 the speed grows over a second on a screen and three in a headset, where the edge of the
+  view goes dark as on a ride, and for somebody who asks for less movement a headset keeps to 5 m/s until the thumbstick is pressed in.
+  `allow: false` is a room without flying; the activity's setting stays the upper limit. `ceiling: "bounds"` lets flight through walls go
+  from 5 m under the room's bounds to 50 m over them, not from -5 m to 100 m. `start` puts the visitor in the air, at the room's opening
+  view (`"view"`) or at a height over its start point. A room without the key is as it was.
+
+### Changed
+
+- Somebody who flies high sees far things without flicker: the camera's near limit, 5 cm, grows to as much as 80 cm (10 cm in a headset)
+  while nothing is near, and is 5 cm again close to things and on foot.
+- In a live room the others are seen gliding, not jumping, at the speeds the room allows.
 
 ### Fixed
 
+- What a rule gives, takes, shows, hides or moves, the weather it brings and the tasks it opens, when only the clock set it off, appears at
+  once, in the 3D view and in the list view. It appeared with the student's next action.
 - In a room with meters but no clock, a meter that a rule sets ran on the page from the room's last whole second and not from the
   moment of the student's action, so that it differed from the server's until the next answer.
 - What a rule said or did because a meter ran down was lost on the page when it happened just before the server's answer arrived.

@@ -113,11 +113,19 @@ final class environment_registry {
     public const FLOOR_KEYS = ['walk', 'levels', 'links'];
     /** @var string[] Every optional key a room keeps working without: a bad one is dropped, never the room. */
     public const OPTIONAL_KEYS = ['walk', 'levels', 'links', 'view', 'ambient', 'thunder', 'env', 'roleplay', 'slides', 'slots',
-        'seats', 'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs', 'audience', 'movement', 'keepout', 'spawns',
-        'zones', 'spots', 'cameras', 'doors', 'exhibits', 'moods', 'parts', 'props', 'figures', 'screens',
+        'seats', 'lecterns', 'walkclear', 'stages', 'creatures', 'floor', 'stairs', 'audience', 'flight', 'movement', 'keepout',
+        'spawns', 'zones', 'spots', 'cameras', 'doors', 'exhibits', 'moods', 'parts', 'props', 'figures', 'screens',
         'weathers', 'disc'];
     /** @var string[] A room's movement: "fly" makes flying the only pace (no walking, no landing, no floor). */
     public const MOVEMENTS = ['fly'];
+    /** @var string[] What a room's flight may say (check_flight()). */
+    public const FLIGHT_KEYS = ['speed', 'allow', 'ceiling', 'start'];
+    /** @var string[] A room's flight.ceiling: "bounds" lets flight through walls rise as far over the bounds as plain flight. */
+    public const FLIGHT_CEILINGS = ['bounds'];
+    /** @var float[] Least and greatest flight.speed, in metres per second (rooms without one: 5). */
+    public const FLIGHT_SPEED = [1.0, 100.0];
+    /** @var float[] Least and greatest flight.start as a height over the start point, in metres. */
+    public const FLIGHT_START = [1.0, 1000.0];
     /** @var string[] The room keys of named places for house rules and cut scenes (VRRoom, 2026-12-13). */
     public const PLACE_KEYS = ['spawns', 'zones', 'spots', 'cameras', 'doors'];
     /** @var float Largest keep-out sphere's radius, in metres. */
@@ -1164,6 +1172,7 @@ final class environment_registry {
         self::check_lecterns($room, $errors);
         self::check_stages($room, $errors);
         self::check_creatures($room, $errors);
+        self::check_flight($room, $errors);
         self::check_places($room, $errors);
         self::check_stairs($room, $errors);
         self::check_exhibits($room, $errors);
@@ -1416,6 +1425,78 @@ final class environment_registry {
         if (self::is_box($bounds) && !self::in_bounds($eye, $bounds)) {
             $errors[] = get_string('roomcheck_outside', 'mod_vrroom', 'view.position');
         }
+    }
+
+    /**
+     * Check how one flies in a room: flight an object of speed (FLIGHT_SPEED), allow (a boolean), ceiling (FLIGHT_CEILINGS)
+     * and start ("view", which needs a valid view, or a height, FLIGHT_START), each optional. A room where one only flies
+     * or that begins in the air cannot forbid flying.
+     *
+     * @param array $room manifest room
+     * @param string[] $errors errors, appended to
+     */
+    private static function check_flight(array $room, array &$errors): void {
+        if (!array_key_exists('flight', $room)) {
+            return;
+        }
+        $flight = $room['flight'];
+        if (
+            !is_array($flight) || ($flight !== [] && array_is_list($flight))
+                || array_diff(array_keys($flight), self::FLIGHT_KEYS)
+        ) {
+            $errors[] = get_string('roomcheck_flight', 'mod_vrroom', implode(', ', self::FLIGHT_KEYS));
+            return;
+        }
+        $within = fn($value, array $range): bool => self::is_number($value) && $value >= $range[0] && $value <= $range[1];
+        if (array_key_exists('speed', $flight) && !$within($flight['speed'], self::FLIGHT_SPEED)) {
+            $errors[] = get_string(
+                'roomcheck_range',
+                'mod_vrroom',
+                (object)['where' => 'flight.speed', 'least' => self::FLIGHT_SPEED[0], 'most' => self::FLIGHT_SPEED[1]]
+            );
+        }
+        if (array_key_exists('allow', $flight) && !is_bool($flight['allow'])) {
+            $errors[] = get_string('roomcheck_oneof', 'mod_vrroom', (object)['where' => 'flight.allow', 'list' => 'true, false']);
+        }
+        if (array_key_exists('ceiling', $flight) && !in_array($flight['ceiling'], self::FLIGHT_CEILINGS, true)) {
+            $errors[] = get_string(
+                'roomcheck_oneof',
+                'mod_vrroom',
+                (object)['where' => 'flight.ceiling', 'list' => implode(', ', self::FLIGHT_CEILINGS)]
+            );
+        }
+        if (array_key_exists('start', $flight)) {
+            // A view that is not valid is dropped from the room: the start in it goes too.
+            $viewerrors = [];
+            self::check_view($room, $viewerrors);
+            $hasview = isset($room['view']) && !$viewerrors;
+            if (!($flight['start'] === 'view' && $hasview) && !$within($flight['start'], self::FLIGHT_START)) {
+                $errors[] = get_string(
+                    'roomcheck_flightstart',
+                    'mod_vrroom',
+                    (object)['least' => self::FLIGHT_START[0], 'most' => self::FLIGHT_START[1]]
+                );
+            }
+        }
+        if (($flight['allow'] ?? true) === false && (array_key_exists('start', $flight) || ($room['movement'] ?? '') === 'fly')) {
+            $errors[] = get_string('roomcheck_flightallow', 'mod_vrroom');
+        }
+    }
+
+    /**
+     * How one flies in a room, as the viewer reads it (flight.js roomFlight()): only what the room says.
+     *
+     * @param array $raw manifest room (already checked)
+     * @return array empty when it says nothing
+     */
+    private static function def_flight(array $raw): array {
+        $flight = $raw['flight'] ?? [];
+        foreach (['speed', 'start'] as $key) {
+            if (isset($flight[$key]) && $flight[$key] !== 'view') {
+                $flight[$key] = (float)$flight[$key];
+            }
+        }
+        return $flight;
     }
 
     /**
@@ -2695,6 +2776,7 @@ final class environment_registry {
             // A fly-only room (the Space room), the spheres a flier is kept out of, and the named places house rules
             // and cut scenes use (landing start points, zones, character spots, cut-scene cameras, doors that open).
             'movement' => (string)($raw['movement'] ?? ''),
+            'flight' => self::def_flight($raw),
             'keepout' => array_map(fn($k) => ['position' => array_map('floatval', $k['position']),
                 'radius' => (float)$k['radius']], $raw['keepout'] ?? []),
             'places' => array_intersect_key($raw, array_flip(self::PLACE_KEYS)),

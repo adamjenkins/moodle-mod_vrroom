@@ -83,6 +83,51 @@ const sinceAgain = (effects) => effects.slice(effects.map((effect) => effect.do)
 /** Order of objective states, used to merge server and local state. */
 const RANK = {locked: 0, available: 1, completed: 2};
 
+/**
+ * @var {number} The server's answer says whole seconds, and its replay may have ended up to this long before (s): what the clock
+ *     did in that second is counted as after it, which changes nothing the answer already has.
+ */
+const ANSWER_SECOND = 1;
+
+/**
+ * The server's answer as the room's clock has moved it on since: what the page's own replay does between the moment of the
+ * answer and now, with no event, is put on top of it, and everything else in it stays the server's word (what a group did,
+ * what it refused, the roles).
+ *
+ * @param {Object} server The server's attempt state.
+ * @param {Object} then This page's evaluation at the moment of the answer.
+ * @param {Object} now This page's evaluation now, of the same events.
+ * @returns {Object} The state, a copy where something changed
+ */
+export const movedOn = (server, then, now) => {
+    const list = (value) => (Array.isArray(value) ? value : []);
+    const moved = (key) => {
+        const before = new Set(list(then[key]));
+        const after = new Set(list(now[key]));
+        return list(server[key]).filter((id) => after.has(id) || !before.has(id))
+            .concat(list(now[key]).filter((id) => !before.has(id) && !list(server[key]).includes(id)));
+    };
+    const out = {...server, hidden: moved('hidden'), items: moved('items')};
+    if (now.weather !== then.weather) {
+        // Null too: a room that starts again has its own weather back.
+        out.weather = now.weather;
+    }
+    const was = then.people || {};
+    const is = now.people || {};
+    const stays = (id) => was[id] === is[id];
+    out.people = list(server.people).filter((p) => stays(String(p.id)))
+        .concat(Object.keys(is).filter((id) => !stays(id)).map((id) => ({id: id, place: is[id]})));
+    out.objectives = list(server.objectives).map((o) => {
+        const before = then.objectives && then.objectives[o.id];
+        const after = now.objectives && now.objectives[o.id];
+        // One the clock took further is never put back behind the server's word.
+        const same = !before || !after || before.status === after.status
+            || (RANK[after.status] > RANK[before.status] && RANK[o.status] >= RANK[after.status]);
+        return same ? o : {...o, status: after.status, earned: after.earned};
+    });
+    return out;
+};
+
 /** Resume position is saved this often (ms), and also when the page is hidden or left. */
 const RESUME_INTERVAL = 10000;
 
@@ -609,16 +654,40 @@ class Session {
     }
 
     /**
+     * The server's state now: its last answer, moved on by what the room's clock did since (movedOn()) while no event is
+     * newer than it. In a live room the room's own meters and counts stand still for this: they are the server's to say
+     * (recheckRoom()).
+     *
+     * @returns {Object|null}
+     */
+    serverNow() {
+        const server = this.serverstate;
+        const answered = Number(server && server.servertime) || 0;
+        if (!server || !this.serverfresh || !answered || !this.hasClockWork()) {
+            return server;
+        }
+        const options = this.optionsNow();
+        const then = Math.max(0, answered - this.startSeconds() - ANSWER_SECOND);
+        if (options.now <= then) {
+            return server;
+        }
+        const shared = options.shared ? {shared: {...options.shared, track: {}, hold: true}} : {};
+        const events = this.allEvents();
+        const now = options.shared ? evaluate(this.graph, events, {...options, ...shared}) : this.local;
+        return movedOn(server, evaluate(this.graph, events, {...options, ...shared, now: then}), now);
+    }
+
+    /**
      * Merge the local evaluation with the server state into what the UI shows.
      *
-     * While no local event is newer than the server state, the server state wins; otherwise an
-     * objective takes whichever of the two states is further along.
+     * While no local event is newer than the server state, the server state wins, moved on by the room's clock
+     * (serverNow()); otherwise an objective takes whichever of the two states is further along.
      *
      * @returns {Object}
      */
     buildView() {
         const local = this.local;
-        const server = this.serverstate;
+        const server = this.serverNow();
         const serverobjectives = {};
         if (server && Array.isArray(server.objectives)) {
             server.objectives.forEach((o) => {
@@ -1121,10 +1190,12 @@ class Session {
             this.recheckRoom();
         }
         const local = this.evaluateLocal();
-        // A task the room completed (a room count or a room meter reached by the others) is a change too.
-        const statuses = (r) => JSON.stringify(Object.entries((r && r.objectives) || {}).map(([id, o]) => [id, o.status]));
+        // A task the room completed (a room count or a room meter reached by the others) is a change too, and so is what a rule
+        // shows, hides, gives or takes at once: it has no effect of its own (graph.js runTimed()).
+        const standing = (r) => JSON.stringify([Object.entries((r && r.objectives) || {}).map(([id, o]) => [id, o.status]),
+            r && r.hidden, r && r.items]);
         if (local.effects.length > this.effectsseen || local.failed !== this.local.failed
-                || statuses(local) !== statuses(this.local)) {
+                || standing(local) !== standing(this.local)) {
             this.update(true);
         } else {
             this.local = local;

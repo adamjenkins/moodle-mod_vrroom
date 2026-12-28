@@ -112,6 +112,32 @@ export const boxesOf = (geometry) => {
     return boxes;
 };
 
+/** @var {WeakMap} The boxes made, by geometry: {state, boxes, changes}. */
+const kept = new WeakMap();
+
+/**
+ * The boxes of a large geometry's runs, made once for whoever asks (quicken(), the near limit). One that changes again and again
+ * has none.
+ *
+ * @param {Object} geometry THREE.BufferGeometry
+ * @returns {Float32Array|null} boxesOf(), or null for a small or a changing shape
+ */
+export const runBoxes = (geometry) => {
+    const {index, attributes} = geometry;
+    if ((index ? index.count : attributes.position.count) < LEAST * 3) {
+        return null;
+    }
+    const known = kept.get(geometry);
+    const state = stateOf(geometry);
+    if (known && state.every((x, i) => x === known.state[i])) {
+        return known.boxes;
+    }
+    const changes = known ? known.changes + 1 : 0;
+    const boxes = changes > 1 ? null : boxesOf(geometry);
+    kept.set(geometry, {state: state, boxes: boxes, changes: changes});
+    return boxes;
+};
+
 /**
  * How far along a ray it enters a box.
  *
@@ -191,7 +217,7 @@ export const quicken = (object) => {
         const whole = mesh._computeIntersections;
         let geometry = mesh.geometry;
         let state = stateOf(geometry);
-        let boxes = boxesOf(geometry);
+        let boxes = runBoxes(geometry);
         let changes = 0;
         mesh._computeIntersections = function(raycaster, found, ray) {
             const now = this.geometry;

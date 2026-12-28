@@ -48,6 +48,7 @@
  */
 
 import Log from 'core/log';
+import {snapSpeed} from 'vrroomruntime_builtin/flight';
 import {createInterpolator} from 'vrroomruntime_builtin/live/interpolation';
 import {createPoseSource} from 'vrroomruntime_builtin/live/posesource';
 import {HELD, holdPoints, heldItems, gripInRoom, createAvatar, parseAppearance, parseAssets, cleanPictureUrl, hasLiveVideo,
@@ -301,7 +302,8 @@ export const pointChanged = (a, b) => {
  * getOverlay() → HTMLElement|null for the self view (optional), isPanorama() → bool (the current
  * room is a 360° photo: the others stand on a ring around its centre; optional), getPointing() → [x, y, z]|null (the
  * point the visitor shows with the pointer, sent with the pose as pt; optional), beside(peerid, [x, y, z] of the head) →
- * [dx, 0, dz]|null (how far from there they are shown; optional).
+ * [dx, 0, dz]|null (how far from there they are shown; optional), flight() → how one flies in the room (flight.js
+ * roomFlight(); optional).
  *
  * Hands ("hands1"): the own gestures g go with the pose in an immersive mode (the live controller
  * leaves them out where the transport lacks the feature); the others' hands take the shape of their
@@ -393,7 +395,8 @@ export const createAvatarLayer = (THREE, options) => {
                 shown: false,
                 flash: null,
                 flashstart: null,
-                interpolator: createInterpolator({delay: DELAY, maxsamples: 20, holdafter: 1000}),
+                interpolator: createInterpolator({delay: DELAY, maxsamples: 20, holdafter: 1000,
+                    snapspeed: () => snapSpeed(!!entry.flymode, typeof options.flight === 'function' ? options.flight() : null)}),
                 scene: '',
                 mode: '',
                 mic: 'off',

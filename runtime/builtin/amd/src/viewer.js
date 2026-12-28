@@ -103,6 +103,8 @@ import {stairTarget} from 'vrroomruntime_builtin/stairs';
 import {createSelfView} from 'vrroomruntime_builtin/selfview';
 import {createPointer} from 'vrroomruntime_builtin/pointer';
 import {createStations} from 'vrroomruntime_builtin/stations';
+import {airPlace, roomFlight} from 'vrroomruntime_builtin/flight';
+import {createNearLimit} from 'vrroomruntime_builtin/nearlimit';
 import {layoutKey, spreadOffset} from 'vrroomruntime_builtin/spawn';
 import {createUnderfoot} from 'vrroomruntime_builtin/underfoot';
 import {region, plainText, announce, clearMessage, startScene, showStageNotice, closeStageNotice, zoneContains, isDecal}
@@ -1048,6 +1050,7 @@ const run = (p) => { // eslint-disable-line complexity
     // The other people in a live room, as avatars in the current room.
     const avatarOptions = (live) => ({
         live: live,
+        flight: () => roomFlight(current.doc.environment),
         camera: camera,
         // How solid an avatar flying through walls looks, in percent (the site's setting; VR avatar's ghost).
         ghostopacity: Number(p.config && p.config.ghostopacity) || 50,
@@ -1707,8 +1710,47 @@ const run = (p) => { // eslint-disable-line complexity
     // Put the player (or, in mixed reality, the room) at a start point of the current room.
     // Back to the visitor's chosen pace after arriving at a start point (set once the controls exist).
     let resumePace = null;
-    const placeAtSpawn = (spawnid) => {
-        if (xrmode === 'vr' && xrinput) {
+    let chosenPace = () => 'walk';
+    /**
+     * Begin in the air, in a room that says so, at its first start point; the others are on the ground, and so is this one where
+     * flying is not allowed.
+     *
+     * @param {string|null} spawnid The start point.
+     * @returns {boolean} Whether the visitor flies there now.
+     */
+    const placeInAir = (spawnid) => {
+        const env = current.doc.environment || {};
+        const flight = roomFlight(env);
+        const first = firstSpawn(current.doc, null);
+        if (flight.start === null || isPanorama() || (spawnid && spawnid !== first.id)) {
+            return false;
+        }
+        const place = airPlace(flight, env.view || null, safeSpawn(null), EYE);
+        if (place && flight.start === 'view' && p.live && p.live.isJoined()) {
+            // Not inside somebody else who has just come.
+            const offset = spreadOffset(String((p.config && p.config.userid) || ''));
+            place.position[0] += offset[0];
+            place.position[2] += offset[1];
+        }
+        if (!controls.startInAir(place)) {
+            return false;
+        }
+        // Nothing stands there: neither the others nor a model that loads later moves them down to the ground.
+        atstart = null;
+        placedat = null;
+        return true;
+    };
+    const placeAtSpawn = (spawnid, landing = false) => {
+        const inair = !landing && (!xrmode || (xrmode === 'vr' && !!xrinput)) && placeInAir(spawnid);
+        if (inair && xrmode) {
+            xrinput.moveHeadTo(controls.getPosition(), controls.getYaw());
+            markPlaced(controls.getPosition());
+        } else if (inair) {
+            // One who chose to fly through walls does.
+            if (resumePace && controls.nearestPace(chosenPace()) === 'noclip') {
+                resumePace();
+            }
+        } else if (xrmode === 'vr' && xrinput) {
             const spot = safeSpawn(spawnid);
             xrinput.moveHeadTo(spot.position, spot.yaw);
             markPlaced(spot.position);
@@ -2950,7 +2992,7 @@ const run = (p) => { // eslint-disable-line complexity
         },
         onTouch: () => stage.classList.add('vrroom-touch'),
         onZoom: (factor) => zoomBy(factor),
-        onHome: () => goHome(),
+        onHome: (landing) => goHome(landing === true),
         onMovement: (state, pace) => showMovement(state, pace),
         onPaceChosen: (pace) => rememberPace(pace),
         flyUp: stage.querySelector('[data-action="vrroom-fly-up"]'),
@@ -3032,6 +3074,7 @@ const run = (p) => { // eslint-disable-line complexity
         chosenpace = pace;
         Promise.resolve(setUserPreference('mod_vrroom_movement', pace)).catch((error) => Log.debug(error));
     };
+    chosenPace = () => chosenpace;
     /** After arriving at a start point on the screen: back to the chosen pace (taking off again for fly). */
     resumePace = () => {
         if (!isPanorama() && controls.getPace() !== controls.nearestPace(chosenpace)) {
@@ -3130,8 +3173,12 @@ const run = (p) => { // eslint-disable-line complexity
             canvas.focus({preventScroll: true});
         }, {signal: pagelisteners.signal});
     }
-    /** Back to the start point of the room, walking (Home, the API, or nowhere to land after flight). */
-    const goHome = () => {
+    /**
+     * Back to the start point of the room (Home, the API, or nowhere to land after flight).
+     *
+     * @param {boolean} [landing] To its ground, where a room begins in the air: they wanted to land.
+     */
+    const goHome = (landing = false) => {
         if (switching || (xrmode && xrmode !== 'vr') || !characters.tour.stepOff()) {
             return;
         }
@@ -3141,10 +3188,10 @@ const run = (p) => { // eslint-disable-line complexity
         if (!xrmode) {
             // On the screen the camera glides back to the start when the way is clear on one floor, else
             // it fades out and in (arrival.js travel); in a headset it fades.
-            director.travel(() => placeAtSpawn(null), travelOptions);
+            director.travel(() => placeAtSpawn(null, landing), travelOptions);
             return;
         }
-        fadeAround(() => placeAtSpawn(null));
+        fadeAround(() => placeAtSpawn(null, landing));
     };
     /**
      * VR: the B / Y button goes round the flights the activity allows as F does (fly, then fly through walls), then lands,
@@ -3173,7 +3220,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (spot.free) {
             jumpTo(spot.position, null);
         } else {
-            goHome();
+            goHome(true);
         }
     };
     // The chosen pace from the start: running at once; flying once the visitor is at a start point.
@@ -4885,6 +4932,13 @@ const run = (p) => { // eslint-disable-line complexity
             rememberSpawn(null, place);
             return;
         }
+        // A room that begins in the air (a fly-only one is so from here on).
+        if (roomFlight(current.doc.environment).start !== null) {
+            controls.setFlyOnly(current.doc.environment.movement === 'fly');
+        }
+        if (placeInAir(null)) {
+            return;
+        }
         // A room with an authored opening view starts there, after a short establishing sweep (arrival.js).
         const view = current.doc.environment ? current.doc.environment.view : null;
         if (view && startAtView(THREE, view, {controls: controls, director: director, eye: EYE, walk: currentWalk(),
@@ -4902,6 +4956,7 @@ const run = (p) => { // eslint-disable-line complexity
     // After the look and the hidden objects are applied: hidden objects are no obstacles.
     applyLook();
     applyState();
+    controls.setFlight(roomFlight(current.doc.environment));
     placeFirst(resume);
     director.arrive();
     // A visitor who chose to fly takes off once the opening sweep (if any) is over.
@@ -5117,6 +5172,8 @@ const run = (p) => { // eslint-disable-line complexity
             getWalls: () => walkMeshes(),
             walk: () => currentWalk(),
             movement: () => controls.getMovement(),
+            flight: () => roomFlight(current.doc.environment),
+            reducedMotion: () => reducedMotion(),
             onFlyToggle: () => vrFlyToggle(),
             onSelect: (object) => onXrSelect(object),
             // A button that is pointed at shows it, and so does the name of somebody.
@@ -5870,6 +5927,7 @@ const run = (p) => { // eslint-disable-line complexity
         controls.setWalk(!panorama);
         // A fly-only room (the Space room) and the spheres a flier is kept out of (the room's movement and keepout).
         const roomenv = current.doc.environment || {};
+        controls.setFlight(roomFlight(roomenv));
         controls.setFlyOnly(!panorama && roomenv.movement === 'fly');
         controls.setKeepout(panorama ? [] : roomenv.keepout);
         controls.setPitchLimit(panorama ? PANORAMA_PITCH : ROOM_PITCH);
@@ -6095,7 +6153,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
         }
         updateFade(dt);
-        rim.update(dt, incarriage && !!xrmode);
+        rim.update(dt, !!xrmode && (incarriage || (!!xrinput && xrinput.isFast())));
         director.update(dt);
         notes.update();
         look3d.update(dt);
@@ -6177,6 +6235,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
     };
     let updatefailed = false;
+    const nearlimit = createNearLimit(THREE, {root: scene3, skip: rig});
     renderer.setAnimationLoop((time, frame) => {
         timer.update(time);
         const dt = timer.getDelta();
@@ -6212,8 +6271,19 @@ const run = (p) => { // eslint-disable-line complexity
                 drawfrom = cutscene.camera();
             }
             veil.drawFrom(drawfrom);
+            // High up the camera's near limit grows (not in a cut scene, nor while an exhibit is seen without perspective).
+            try {
+                nearlimit.before(drawfrom, time, {flying: controls.getMovement() !== 'walk' && !cutscene.playing()
+                    && !drawfrom.userData.perspective, headset: !!xrmode, close: drawfrom !== camera});
+            } catch (error) {
+                if (!updatefailed) {
+                    updatefailed = true;
+                    Log.warn(error);
+                }
+            }
             look3d.render(scene3, drawfrom);
         } finally {
+            nearlimit.after();
             director.afterRender();
         }
         tickNextRoom(dt);
