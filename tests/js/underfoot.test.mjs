@@ -55,10 +55,10 @@ const viewer = (o = {}) => {
     const underfoot = createUnderfoot ? createUnderfoot({say: (title) => view.said.push(title), hush: () => view.hushed.push(true)}) : null;
     const given = {inside, underfoot, enteredrecorded: new Set(), awaiting: new Set(), current: {doc: {}}, session: {record: () => ''},
         zonePoint: () => view.at, zonesOf: () => [FRAME], zoneContains: util.zoneContains, sceneid: () => 's',
-        stations: {isStationZone: () => !!o.station}, isPanorama: () => !!o.panorama, arriveInZone: (zone) => view.entered.push(zone.id)};
+        stations: {isStationZone: () => !!o.station}, isPanorama: () => !!o.panorama, restarting: false, arriveInZone: (zone) => view.entered.push(zone.id)};
     const names = Object.keys(given);
     const make = (code) => new Function(...names, 'message', code);
-    const opened = make(cut('const point = zonePoint();\n        message.unlocked.forEach', 'deliveries.effects(message.effects);'));
+    const opened = make(cut('const point = zonePoint();\n        message.unlocked.forEach', 'if (!again) {'));
     const frame = make(cut('const testZones = () => {', '// A tap on a zone box in AR') + '\ntestZones();');
     const run = (fn, message) => fn(...names.map((n) => given[n]), message);
     view.open = (tasks) => run(opened, {unlocked: tasks});
