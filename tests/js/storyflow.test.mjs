@@ -130,6 +130,8 @@ test('conditions in words, from the story\'s own names', () => {
     assert.equal(describeCondition({time: 'boarding', is: 'before'}, names, chars, t), 'storycondbefore{"time":"boarding"}');
     assert.match(describeCondition({ending: 'c-airport-checkin-agent-Checked_in'}, names, chars, t), /Checked in/);
     assert.match(describeCondition({not: {objective: 'board'}}, names, chars, t), /storycondnot/);
+    assert.equal(describeCondition({round: 2, is: 'from'}, names, chars, t), 'storycondround_from{"round":2}');
+    assert.equal(describeCondition({round: 1, is: 'only'}, names, chars, t), 'storycondround_only{"round":1}');
 });
 
 test('the picker\'s rows: an atom, a not, all/any of atoms; anything deeper is left as it is', () => {
@@ -139,6 +141,8 @@ test('the picker\'s rows: an atom, a not, all/any of atoms; anything deeper is l
         {time: 'boarding', is: 'before'},
         {all: [{ending: 'c-x-Done'}, {not: {time: 'departure', is: 'after'}}]},
         {any: [{objective: 'a'}, {objective: 'b'}]},
+        {round: 2, is: 'from'},
+        {all: [{not: {round: 1, is: 'only'}}, {objective: 'a'}]},
     ];
     cases.forEach((c) => assert.deepEqual(toCondition(fromCondition(c)), c, JSON.stringify(c)));
     assert.equal(fromCondition({all: [{any: [{objective: 'a'}]}]}), null);

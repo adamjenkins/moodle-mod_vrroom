@@ -45,7 +45,7 @@ const ATOMS = new Map();
  * Add an atom to the picker.
  *
  * @param {Object} atom {key, label (lang string key of mod_vrroom, or text), options(story) → [{value, label}],
- *     hasIs (a time's before/after)}
+ *     hasIs (a time's before/after), is ([[value, words key]]: a second choice of another kind, the first by default)}
  */
 export const registerAtom = (atom) => {
     if (atom && typeof atom.key === 'string' && typeof atom.options === 'function') {
@@ -114,6 +114,12 @@ registerAtom({key: 'cleared', label: 'storyatomcleared',
     options: (story) => (story.spots || []).filter((s) => /^roleplay:/.test(String(s.spot)))
         .map((s) => ({value: s.spot, label: s.label || s.spot}))});
 
+/** @var {number} The highest round a condition may ask for (conditions.php MAX_ROUND). */
+const MAX_ROUND = 50;
+// How often the room has started: from that round on, or in that one only.
+registerAtom({key: 'round', label: 'storyatomround', is: [['from', 'storypickfrom'], ['only', 'storypickonly']],
+    options: () => Array.from({length: MAX_ROUND}, (_, i) => ({value: i + 1, label: String(i + 1)}))});
+
 /**
  * One atom (possibly under a not) as a row, or null.
  *
@@ -136,6 +142,10 @@ const rowOf = (node) => {
     if (Object.prototype.hasOwnProperty.call(atom, 'time')) {
         return Object.keys(atom).length === 2 && (atom.is === 'before' || atom.is === 'after')
             ? {negate: negate, key: 'time', value: atom.time, is: atom.is} : null;
+    }
+    if (Object.prototype.hasOwnProperty.call(atom, 'round')) {
+        return Object.keys(atom).length === 2 && (atom.is === 'from' || atom.is === 'only')
+            ? {negate: negate, key: 'round', value: atom.round, is: atom.is} : null;
     }
     const keys = Object.keys(atom);
     if (keys.length !== 1 || ['not', 'all', 'any'].includes(keys[0])) {
@@ -175,9 +185,10 @@ export const fromCondition = (condition) => {
  * @returns {Object|null}
  */
 export const toCondition = (picked) => {
+    const plainOf = (row) => (row.key === 'round' ? {round: row.value, is: row.is === 'only' ? 'only' : 'from'}
+        : {[row.key]: row.value});
     const atomOf = (row) => {
-        const atom = row.key === 'time' ? {time: row.value, is: row.is === 'before' ? 'before' : 'after'}
-            : {[row.key]: row.value};
+        const atom = row.key === 'time' ? {time: row.value, is: row.is === 'before' ? 'before' : 'after'} : plainOf(row);
         return row.negate ? {not: atom} : atom;
     };
     const rows = (picked && picked.rows ? picked.rows : []).filter((r) => r && r.key && r.value !== '' &&
@@ -339,6 +350,13 @@ export const picker = (container, options) => {
                         emit();
                     }));
             }
+            if (atom && atom.is) {
+                line.append(select(w('storypickround'), atom.is.map(([value, key]) => [value, w(key)]),
+                    atom.is.some(([value]) => value === row.is) ? row.is : atom.is[0][0], (v) => {
+                        row.is = v;
+                        emit();
+                    }));
+            }
             const remove = make('button', 'btn btn-sm btn-outline-danger', w('storypickremove'));
             remove.type = 'button';
             remove.addEventListener('click', () => {
@@ -378,11 +396,12 @@ export const picker = (container, options) => {
  * a getter that has the words once that module has loaded them); a label that is none of these words is shown as it is.
  */
 const PICKER_WORDS = ['storyatomactivity', 'storyatomcleared', 'storyatomending', 'storyatomobject', 'storyatomobjective',
-    'storyatomrule', 'storyatomtime', 'storycondactivity', 'storycondafter', 'storycondand', 'storycondbefore',
+    'storyatomround', 'storyatomrule', 'storyatomtime', 'storycondactivity', 'storycondafter', 'storycondand', 'storycondbefore',
     'storycondcleared', 'storycondending', 'storycondnot', 'storycondobject', 'storycondobjective', 'storycondor',
-    'storycondrule', 'storypickadd', 'storypickafter', 'storypickall', 'storypickany', 'storypickbefore',
-    'storypickchoose', 'storypickis', 'storypickkind', 'storypickmode', 'storypicknegate', 'storypicknot',
-    'storypickremove', 'storypickreplace', 'storypicktimeis', 'storypickvalue'];
+    'storycondround_from', 'storycondround_only', 'storycondrule', 'storypickadd', 'storypickafter', 'storypickall',
+    'storypickany', 'storypickbefore',
+    'storypickchoose', 'storypickfrom', 'storypickis', 'storypickkind', 'storypickmode', 'storypicknegate', 'storypicknot',
+    'storypickonly', 'storypickremove', 'storypickreplace', 'storypickround', 'storypicktimeis', 'storypickvalue'];
 
 /** @var {Object} The words loaded so far, by key. */
 const loadedWords = {};

@@ -48,7 +48,7 @@ export const WALLSLACK = 1;
 export const SINK = 0.5;
 
 /** Rule actions whose target is a thing or a start point. */
-const TARGETACTIONS = ['show', 'hide', 'play_media', 'teleport'];
+const TARGETACTIONS = ['show', 'hide', 'play_media', 'teleport', 'start_again'];
 
 /**
  * Round to 3 decimals.

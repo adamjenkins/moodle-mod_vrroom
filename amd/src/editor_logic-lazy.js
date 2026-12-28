@@ -57,14 +57,14 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 /** Rule actions, in menu order. */
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
     'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take', 'show_item',
-    'weather', 'turn', 'move', 'ride', 'strike', 'draw'];
+    'start_again', 'weather', 'turn', 'move', 'ride', 'strike', 'draw'];
 
 /** The actions of a room's mechanics, edited with fields (mechanicsFields()) rather than one target. */
 const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say',
     'sound', 'give', 'take', 'show_item', 'weather', 'turn', 'move', 'ride', 'strike', 'draw'];
 
-/** The actions with one target and a field besides: how long somebody or something takes to come or go; who is moved. */
-const TARGET_FIELDS = ['show', 'hide', 'teleport'];
+/** The actions with one target and a field besides: how long somebody or something takes; who is moved; what is kept. */
+const TARGET_FIELDS = ['show', 'hide', 'teleport', 'start_again'];
 
 // What a rule can do some seconds later (graph_validator::DELAYED): what a student sees, hears or is told.
 export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
@@ -112,7 +112,7 @@ const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weat
     'editorrotationx', 'editorrotationy', 'editorrotationz',
     'logicturnpart', 'logicturnclip', 'logicturnaxis', 'logicturnspeed', 'logicclipspeed', 'logicturnonce',
     'logicturnstill',
-    'logicfor_everyone', 'logicfor_roles', 'logicforrole', ...WALK_STRINGS];
+    'logicfor_everyone', 'logicfor_roles', 'logicforrole', 'logickeepall', 'logickeepitems', 'logickeeptasks', ...WALK_STRINGS];
 
 // The story editor (DESIGN-story-editor.md stage 3) ---------------------------------------------------------------
 // A rule may start when a time of the room clock comes (time_reached {time}), and an announcement may come from a
@@ -316,7 +316,7 @@ export const removeSlot = (draft, slot) => {
 };
 
 /** @var {string[]} What a rule's "when" may ask: what a conversation may (conditions.js); the rest nobody knows there. */
-export const RULE_ATOMS = Object.freeze(['objective', 'object', 'ending', 'has', 'time', 'activity']);
+export const RULE_ATOMS = Object.freeze(['objective', 'object', 'ending', 'has', 'time', 'activity', 'round']);
 
 /**
  * A condition without what asks for a task that is being removed: what is left of an "all" or "any" still counts.
@@ -359,6 +359,33 @@ export const ruleStory = (doc, activities) => {
         items: scenes.flatMap((s) => list(s.items)),
         clock: {times: Object.assign({}, ...scenes.map((s) => (isObject(s.clock) && s.clock.times) || {}))},
     }};
+};
+
+/** The key prefix of what a start_again keeps ("keep.items", "keep.tasks"), and the choice of everything. */
+const KEEP = 'keep.';
+const KEEP_ALL = '*';
+
+/**
+ * Set what a start_again keeps of the things carried or the tasks: everything, some, or nothing (no list stored).
+ *
+ * @param {Object} action The action (changed in place).
+ * @param {string} key keep.items or keep.tasks
+ * @param {string[]} values The ids, or KEEP_ALL among them.
+ */
+export const setKeep = (action, key, values) => {
+    const what = key.slice(KEEP.length);
+    const keep = Object.assign({}, isObject(action.keep) ? action.keep : {});
+    delete keep[what];
+    if (values.includes(KEEP_ALL)) {
+        keep[what] = 'all';
+    } else if (values.length) {
+        keep[what] = values;
+    }
+    if (Object.keys(keep).length) {
+        action.keep = keep;
+    } else {
+        delete action.keep;
+    }
 };
 
 /**
@@ -416,6 +443,8 @@ export const removeObjectiveRefs = (graph, id, things = new Set()) => {
         const kept = actions.filter((a) => !(isObject(a) && ((a.do === 'unlock' && a.objective === id)
             || ((a.do === 'show' || a.do === 'hide') && a.target === id && !things.has(id)))));
         rule.actions = kept;
+        kept.filter((a) => isObject(a) && a.do === 'start_again' && isObject(a.keep) && Array.isArray(a.keep.tasks))
+            .forEach((a) => setKeep(a, `${KEEP}tasks`, a.keep.tasks.filter((ref) => ref !== id)));
         return kept.length > 0 || actions.length === 0;
     });
 };
@@ -784,6 +813,19 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 return [f('character', str.logicwho, {select: [{label: '', options: [{value: '', label: str.logicstudent,
                     selected: !v('character')}]}].concat(groups(doc, peopleOptionsOf, v('character') || null, false))})]
                     .concat(walkFields(doc, node, str).map((one) => f(one.key, one.label, one.spec)));
+            case 'start_again': {
+                // What the student keeps in the next round: everything, or some of it.
+                const keep = isObject(node.keep) ? node.keep : {};
+                const all = (what) => ({label: '', options: [{value: KEEP_ALL, label: str.logickeepall,
+                    selected: keep[what] === 'all'}]});
+                const kept = (what) => new Set(list(keep[what]).map(String));
+                const tasks = objectivesOf(doc).map((o, i) => ({value: String(o.id), label: objectiveLabel(o, i),
+                    selected: kept('tasks').has(String(o.id))}));
+                return [f(`${KEEP}items`, str.logickeepitems, {select: [all('items')]
+                        .concat(groups(doc, itemsOfScene, kept('items'), false)), multiple: true, col: 'col-12 col-md-6'}),
+                    f(`${KEEP}tasks`, str.logickeeptasks, {select: [all('tasks'), {label: str.logicobjectives, options: tasks}],
+                        multiple: true, col: 'col-12 col-md-6'})];
+            }
             case 'say': {
                 // Story editor: an announcement from the room's PA (a named spot), else a person or a notice.
                 const from = v('from');
@@ -1072,6 +1114,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 if (action.character) {
                     ctx.targetgroups.unshift(personSpecials(str, action.target));
                 }
+                break;
+            case 'start_again':
+                ctx.targetgroups = groups(doc, spawnsOf, action.target ? String(action.target) : null, true);
                 break;
             case 'play_media':
                 ctx.targetgroups = groups(doc, mediaOf, action.target ? String(action.target) : null, true);
@@ -1497,7 +1542,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         }
         if (kind === 'multiselect') {
             const values = selectedValues(target);
-            if (values.length) {
+            if (key.startsWith(KEEP)) {
+                setKeep(node, key, values);
+            } else if (values.length) {
                 node[key] = values;
             } else {
                 delete node[key];
@@ -1759,6 +1806,7 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 action.target = firstOf(doc, hideablesOf);
                 break;
             case 'teleport':
+            case 'start_again':
                 action.target = firstOf(doc, spawnsOf);
                 break;
             case 'play_media':

@@ -41,7 +41,9 @@ use mod_vrroom\local\scene\scene_validator;
  *
  * Not modelled, so never the reason for an alarm: the walk itself (only whether a place lies inside a zone closed by
  * a house rule in force), role-play clearances (they need a partner), meters, questions and other course activities
- * (assumed not done). Each problem: ['code', 'severity' (error|warning|notice), 'message', 'refs' => [[kind, id]]].
+ * (assumed not done). A room that a rule starts again is walked once more with all that may be kept by then, until that brings
+ * nothing new; nothing is claimed there about what one round alone can no longer do. Each problem: ['code', 'severity'
+ * (error|warning|notice), 'message', 'refs' => [[kind, id]]].
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -55,7 +57,7 @@ final class checker {
     private const AI_EFFORT = 'effort';
 
     /** @var string The checker's version: a change of what it reports changes this (cached results are keyed by it). */
-    const VERSION = '2026122501';
+    const VERSION = '2026122801';
 
     /** @var int Most story states walked before the checker stops and says so. */
     const MAX_STATES = 20000;
@@ -64,7 +66,10 @@ final class checker {
     const REACH = 1.5;
 
     /** @var string[] Graph actions after which a fact is not only enabling (it closes or ends something). */
-    const CLOSING = ['hide', 'remove_object', 'finish', 'end_attempt', 'fail_attempt', 'teleport'];
+    const CLOSING = ['hide', 'remove_object', 'finish', 'end_attempt', 'fail_attempt', 'teleport', 'start_again'];
+
+    /** @var int Most rounds walked after the first, of a room that a rule starts again. */
+    const MAX_ROUNDS = 5;
 
     /** @var array[] Problems found so far. */
     private array $problems = [];
@@ -112,6 +117,14 @@ final class checker {
     private array $hidden = [];
     /** @var int Most story states to walk. */
     private int $maxstates = self::MAX_STATES;
+    /** @var bool Whether a rule starts the room again (start_again). */
+    private bool $startsagain = false;
+    /** @var bool Whether the room may start again at all: by such a rule, or by a house rule. */
+    private bool $loops = false;
+    /** @var array What a later round begins with: ['facts' => [...], 'items' => [...]]; empty in the first. */
+    private array $carried = [];
+    /** @var array What may be held or done in some state of the last walk, and the starts that held: facts, items, starts. */
+    private array $met = ['facts' => [], 'items' => [], 'starts' => []];
     /** @var bool Whether the action "finish" ends the visit (in an escape room; elsewhere it opens Finish and one may go on). */
     private bool $finishends = false;
     /** @var bool Whether a clock time that fails or ends the attempt is ignored (to tell a deadline from a dead end). */
@@ -158,6 +171,8 @@ final class checker {
         $checker->until = $seconds > 0 ? microtime(true) + $seconds : 0.0;
         $checker->mostmemory = self::memory_to_use(memory_get_usage(), (string)ini_get('memory_limit'));
         $checker->read(array_values(array_filter($scenes, 'is_array')), $graph);
+        $checker->startsagain = graph_validator::starts_again($graph);
+        $checker->loops = $checker->startsagain || $checker->houserules;
         $checker->check_places();
         $checker->check_labels();
         $checker->check_endings();
@@ -994,8 +1009,8 @@ final class checker {
      * when its time or memory is used up, and says so.
      */
     private function walk(): void {
-        $start = $this->settle(['facts' => [], 'hidden' => $this->initial_hidden(), 'people' => [], 'items' => [], 'clock' => 0,
-            'end' => null], null);
+        $start = $this->settle(['facts' => $this->carried['facts'] ?? [], 'hidden' => $this->initial_hidden(), 'people' => [],
+            'items' => $this->carried['items'] ?? [], 'clock' => 0, 'end' => null], null);
         // The states by number, in the order they are found, which is the order they are walked in.
         $states = [$start];
         $numbers = [self::key($start) => 0];
@@ -1036,8 +1051,71 @@ final class checker {
             $this->too_big(count($states), count($states) - $key);
         }
         unset($numbers);
+        if ($this->startsagain) {
+            $this->met = ['facts' => [], 'items' => [], 'starts' => $starts];
+            foreach ($states as $state) {
+                $this->met['facts'] += $state['facts'];
+                $this->met['items'] += $state['items'];
+            }
+            if ($this->carried) {
+                // A later round: what it found is for the first one to say.
+                return;
+            }
+            $cut = $this->cut;
+            $this->walk_rounds();
+            if ($this->cut && !$cut) {
+                $this->too_big(count($states), 1);
+            }
+            $starts += $this->met['starts'];
+        }
         $this->report_starts($starts, $this->cut);
         $this->report_ends($states, $parent, $children, $this->cut);
+    }
+
+    /**
+     * Walk the later rounds of a room that a rule starts again: each begins with all that may be kept from those before it.
+     */
+    private function walk_rounds(): void {
+        $keepitems = [];
+        $keeptasks = [];
+        foreach ($this->rules as $rule) {
+            foreach (graph_validator::restarts($rule) ? $rule['actions'] : [] as $action) {
+                if (($action['do'] ?? null) === 'start_again') {
+                    $keepitems[] = $action['keep']['items'] ?? [];
+                    $keeptasks[] = $action['keep']['tasks'] ?? [];
+                }
+            }
+        }
+        $kept = fn(string $id, array $lists): bool => (bool)array_filter(
+            $lists,
+            fn($list) => $list === 'all' || (is_array($list) && in_array($id, $list, true))
+        );
+        $carried = null;
+        for ($round = 0; $round < self::MAX_ROUNDS && !$this->cut; $round++) {
+            $next = [
+                'facts' => array_filter(
+                    $this->met['facts'],
+                    fn($fact) => str_starts_with($fact, 'o:') && $kept(substr($fact, 2), $keeptasks),
+                    ARRAY_FILTER_USE_KEY
+                ),
+                'items' => array_filter($this->met['items'], fn($id) => $kept((string)$id, $keepitems), ARRAY_FILTER_USE_KEY),
+            ];
+            ksort($next['facts']);
+            ksort($next['items']);
+            if ($next === ($carried ?? ['facts' => [], 'items' => []])) {
+                // No round begins otherwise than one already walked.
+                return;
+            }
+            $carried = $next;
+            $again = clone $this;
+            $again->problems = [];
+            $again->carried = $carried;
+            $again->walk();
+            $this->cut = $again->cut;
+            foreach (array_keys($this->met) as $what) {
+                $this->met[$what] += $again->met[$what];
+            }
+        }
     }
 
     /**
@@ -1268,6 +1346,9 @@ final class checker {
                 $state['end'] = $state['end'] ?? 'failed';
             } else if ($do === 'end_attempt' || ($do === 'finish' && $this->finishends)) {
                 $state['end'] = $state['end'] ?? 'ended';
+            } else if ($do === 'start_again') {
+                // This round is over; the ones after it are walked by themselves (walk_rounds()).
+                $state['end'] = $state['end'] ?? 'again';
             }
         }
         return $state;
@@ -1496,6 +1577,10 @@ final class checker {
         if (isset($condition['activity']) || isset($condition['cleared'])) {
             return [true, true];
         }
+        if (isset($condition['round']) && !empty($facts['loops'])) {
+            // Any round may be the one; the first and all after it are every round.
+            return [true, $condition['round'] !== 1 || ($condition['is'] ?? null) !== 'from'];
+        }
         if (isset($condition['not'])) {
             return array_reverse(self::may_be($condition['not'], $facts));
         }
@@ -1517,7 +1602,7 @@ final class checker {
      * @return array
      */
     private function facts(array $state): array {
-        $facts = ['used' => [], 'objectives' => [], 'activities' => [], 'cleared' => [], 'rules' => [],
+        $facts = ['used' => [], 'objectives' => [], 'activities' => [], 'cleared' => [], 'rules' => [], 'loops' => $this->loops,
             'items' => array_keys($state['items'] ?? []),
             'times' => $this->times + array_fill_keys($this->deadlines, null), 'now' => 0.0];
         foreach (array_keys($state['facts']) as $fact) {
@@ -1535,11 +1620,35 @@ final class checker {
             $facts['now'] = (float)array_values($this->times)[$state['clock'] - 1];
         }
         foreach ($this->houserules as $id => $rule) {
-            if (conditions::any_holds($rule['until'] ?? [], $facts)) {
+            if (conditions::any_holds($rule['until'] ?? [], $facts) || $this->in_some_round($rule['until'] ?? [], $facts)[0]) {
                 $facts['rules'][] = (string)$id;
             }
         }
         return $facts;
+    }
+
+    /**
+     * What a house rule's conditions may come to in some round, where the room may start again and one of them asks for it.
+     *
+     * @param mixed $conditions the rule's from or until
+     * @param array $facts
+     * @return bool[] [whether one that asks for the round may hold, whether each that holds now asks for it and may fail]
+     */
+    private function in_some_round($conditions, array $facts): array {
+        $asks = fn($condition): bool => (bool)array_filter([$condition], function ($one) {
+            $found = false;
+            array_walk_recursive($one, function ($value, $key) use (&$found) {
+                $found = $found || $key === 'round';
+            });
+            return $found;
+        });
+        $list = $this->loops ? array_filter(self::listof($conditions), 'is_array') : [];
+        $asking = array_filter($list, $asks);
+        $now = array_filter($list, fn($condition) => conditions::holds($condition, $facts));
+        return [
+            (bool)array_filter($asking, fn($condition) => self::may_be($condition, $facts)[0]),
+            $now && !array_filter($now, fn($condition) => !$asks($condition) || !self::may_be($condition, $facts)[1]),
+        ];
     }
 
     /**
@@ -1552,7 +1661,10 @@ final class checker {
         $ids = [];
         foreach ($this->houserules as $id => $rule) {
             $from = self::listof($rule['from'] ?? []);
-            if (!in_array((string)$id, $facts['rules'], true) && (!$from || conditions::any_holds($from, $facts))) {
+            if (in_array((string)$id, $facts['rules'], true) || $this->in_some_round($from, $facts)[1]) {
+                continue;
+            }
+            if (!$from || conditions::any_holds($from, $facts)) {
                 $ids[] = (string)$id;
             }
         }
@@ -1868,7 +1980,7 @@ final class checker {
      */
     private function not_followed($condition): bool {
         foreach (is_array($condition) ? $condition : [] as $key => $value) {
-            if ($key === 'activity' || $key === 'cleared') {
+            if ($key === 'activity' || $key === 'cleared' || ($key === 'round' && $this->loops)) {
                 return true;
             }
             if ($key === 'objective' && is_string($value)) {
@@ -1931,6 +2043,12 @@ final class checker {
                 $ever[$id] = true;
             }
         }
+        foreach (array_keys($this->startsagain ? $this->met['facts'] : []) as $fact) {
+            // Done in one round or another.
+            if (str_starts_with($fact, 'o:')) {
+                $ever[substr($fact, 2)] = true;
+            }
+        }
         $this->ever = array_keys($ever);
         $missing = array_values(array_filter($this->required, fn($id) => empty($ever[$id])));
         if ($missing && !$capped) {
@@ -1965,7 +2083,8 @@ final class checker {
             }
             return;
         }
-        if ($capped) {
+        if ($capped || $this->startsagain) {
+            // What one round can no longer do, the next one can.
             return;
         }
         // Good: all required tasks done, or a state from which such a state can be reached.

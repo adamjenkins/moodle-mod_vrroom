@@ -570,6 +570,42 @@ final class checker_test extends \basic_testcase {
     }
 
     /**
+     * A room that a rule starts again: what one round makes impossible the next one can do, what is kept opens what waits for
+     * it, and an opening for a later round is used. Without the rule the same story is refused, and what no round can do still is.
+     */
+    public function test_a_room_that_starts_again(): void {
+        $click = fn(string $id): array => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object', 'id' => $id];
+        $thing = fn(string $id, float $x): array => ['id' => $id, 'kind' => 'exhibit', 'title' => $id, 'position' => [$x, 0, 1]];
+        $line = fn(string $text): array => ['text' => $text];
+        $scene = ['schema' => 'vrroom-scene/1', 'spawn' => [['id' => 's', 'position' => [0, 0, 0], 'yaw' => 0]],
+            'items' => [['id' => 'key', 'name' => 'Key']],
+            'interactables' => [$thing('left', 1), $thing('right', 2), $thing('garden', 3), $thing('door', 4)],
+            'characters' => [['id' => 'ama', 'name' => 'Ama', 'place' => ['position' => [3, 0, 1]], 'dialogue' => ['start' => [
+                ['when' => ['round' => 2, 'is' => 'from'], 'line' => 'back'], ['line' => 'hello'],
+            ], 'lines' => ['hello' => $line('Hi.'), 'back' => $line('You again!')]]]]];
+        // Whoever goes left cannot go right any more; the key from the left opens the door on the right.
+        $rules = [
+            ['id' => 'r-left', 'on' => $click('left'), 'actions' => [['do' => 'give', 'item' => 'key'],
+                ['do' => 'hide', 'target' => 'right'], ['do' => 'hide', 'target' => 'door']]],
+            ['id' => 'r-door', 'on' => $click('door'), 'when' => ['has' => 'key'],
+                'actions' => [['do' => 'show', 'target' => 'garden']]],
+        ];
+        $night = ['id' => 'r-night', 'on' => ['on' => 'meter', 'meter' => 'night', 'threshold' => 'strikes'],
+            'actions' => [['do' => 'start_again', 'target' => 's', 'keep' => ['items' => ['key']]]]];
+        $task = fn(string $id): array => ['id' => 'o-' . $id, 'type' => 'interact', 'title' => $id, 'target' => $id,
+            'required' => true];
+        $story = fn(array $rules): array => ['scenes' => [$scene], 'graph' => ['schema' => 'vrroom-graph/1',
+            'hidden' => ['garden'], 'meters' => [['id' => 'night', 'name' => 'Night', 'start' => 100, 'min' => 0, 'max' => 100,
+                'decay' => 1, 'thresholds' => [['id' => 'strikes', 'at' => 0, 'direction' => 'down']]]],
+            'objectives' => [$task('left'), $task('right'), $task('garden')], 'rules' => $rules]];
+        $this->assertSame([], self::found($story([...$rules, $night])));
+        $this->assertNotSame([], self::found($story($rules)));
+        // Without the key kept the garden stays shut in every round.
+        $night['actions'][0]['keep'] = ['tasks' => 'all'];
+        $this->assertSame(['error task_unreachable objective:o-garden'], self::found($story([...$rules, $night])));
+    }
+
+    /**
      * An AI character whose conversation opens by condition reaches its goal only from the start that leads to it, as
      * the evaluator counts it (evaluator::refused_ending()). The airport's security officer made an AI character, its
      * "let through" ending the AI's goal: the officer talks only after check-in. Before, the checker took the goal as

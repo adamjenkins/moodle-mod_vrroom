@@ -43,6 +43,7 @@ const KEYS = [
     'storyclocknewname', 'storyclockremove', 'storyclockrename', 'storyclockset', 'storyclockused',
     'storycolhouserule', 'storycolobjective', 'storycolperson', 'storycolrule', 'storycolscreen', 'storycoltime',
     'storycondactivity', 'storycondafter', 'storycondand', 'storycondbefore', 'storycondcleared', 'storycondending',
+    'storycondround_from', 'storycondround_only',
     'storycondnot', 'storycondobject', 'storycondobjective', 'storycondor', 'storycondrule', 'storydiagram',
     'storydiagramhelp', 'storydismiss', 'storydismissed', 'storydismissedhelp', 'storydo_end_attempt',
     'storydo_fail_attempt', 'storydo_finish', 'storydo_hide',

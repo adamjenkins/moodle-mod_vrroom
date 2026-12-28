@@ -38,7 +38,7 @@ export const MAX_TEXT = 80;
 /** @var {number} Most lines of a sheet (room_screens::MAX_LINES). */
 export const MAX_LINES = 6;
 /** @var {string[]} The condition kinds a screen may test (as a person's opening). */
-export const SCREEN_ATOMS = Object.freeze(['ending', 'objective', 'time', 'activity', 'object', 'has']);
+export const SCREEN_ATOMS = Object.freeze(['ending', 'objective', 'time', 'activity', 'object', 'has', 'round']);
 
 const STRINGS = ['storyscreeninsert', 'storyscreenminutes', 'storyscreennever', 'storyscreenpreview',
     'storyscreenremoveentry', 'storyscreens', 'storyscreenshelp', 'storyscreenchange', 'storyscreenstop', 'storyscreenif',

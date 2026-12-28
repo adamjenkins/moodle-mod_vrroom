@@ -293,3 +293,20 @@ test('the reply controls: the room\'s items offered, each change gives the whole
         delete globalThis.document;
     }
 });
+
+test('an item kept when the room starts again is in use, and follows its new id; a note is yes or nothing', () => {
+    const doc = airport();
+    doc.graph.rules.push({id: 'r5', on: {on: 'event', verb: 'interacted', type: 'object', id: 'bell'},
+        actions: [{'do': 'start_again', target: 's', keep: {items: ['key', 'boarding_pass'], tasks: 'all'}}]});
+    assert.deepEqual(usesOf(doc, doc.scenes[0], 'key'), [{kind: 'rule', label: '4'}, {kind: 'rule', label: '5'}]);
+    assert.equal(renameItem(doc, doc.scenes[0], 'key', 'locker_key'), true);
+    assert.deepEqual(doc.graph.rules[4].actions[0].keep, {items: ['locker_key', 'boarding_pass'], tasks: 'all'});
+    assert.deepEqual(validate(doc.graph), []);
+    const item = {id: 'wren', name: 'The wren'};
+    assert.equal(setItemField(item, 'note', true), true);
+    assert.deepEqual(item, {id: 'wren', name: 'The wren', note: true});
+    assert.deepEqual(itemProblems([item]), []);
+    assert.equal(setItemField(item, 'note', false), true);
+    assert.deepEqual(item, {id: 'wren', name: 'The wren'});
+    assert.deepEqual(itemProblems([{...item, note: 'yes'}]), [{index: 0, problem: 'note'}]);
+});

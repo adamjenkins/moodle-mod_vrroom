@@ -38,7 +38,7 @@ import {conditionPicker} from 'mod_vrroom/editor_conditions-lazy';
 import {withHelp} from 'mod_vrroom/editor_help';
 
 /** The condition kinds a house rule's from may test (scene_validator: the usual ones and another rule cleared). */
-export const FROM_ATOMS = Object.freeze(['ending', 'objective', 'time', 'activity', 'object', 'has', 'rule']);
+export const FROM_ATOMS = Object.freeze(['ending', 'objective', 'time', 'activity', 'object', 'has', 'round', 'rule']);
 
 /** @var {string[]} Lang strings (mod_vrroom). */
 const STRINGS = ['storyhouserulefrom', 'editorhouserules', 'editorhouserules_help', 'editorhouseruleexamples', 'editorhouseruleadd',

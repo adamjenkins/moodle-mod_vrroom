@@ -980,6 +980,17 @@ final class editor_manager {
                         $item
                     );
                 }
+                $kept = $do === 'start_again' ? ($action['keep']['items'] ?? null) : null;
+                foreach (is_array($kept) ? $kept : [] as $item) {
+                    if (!isset($items[(string)$item])) {
+                        $add(
+                            "rules[{$k}].actions[{$a}].keep.items \"{$item}\" is not an item of any room",
+                            'erroreditorruleitem',
+                            $k + 1,
+                            (string)$item
+                        );
+                    }
+                }
             }
         }
 
@@ -1067,11 +1078,11 @@ final class editor_manager {
         // Teleport targets.
         foreach ($rules as $k => $rule) {
             foreach ($rule['actions'] ?? [] as $a => $action) {
-                if (($action['do'] ?? null) !== 'teleport') {
+                if (!in_array($action['do'] ?? null, ['teleport', 'start_again'], true)) {
                     continue;
                 }
                 $target = (string)($action['target'] ?? '');
-                if (array_key_exists('character', $action)) {
+                if ($action['do'] === 'teleport' && array_key_exists('character', $action)) {
                     $who = (string)$action['character'];
                     $along = in_array($target, [graph_validator::WITH, graph_validator::HOME], true) && isset($standsof[$who]);
                     if (!$along && !isset($standsof[$who][$target])) {

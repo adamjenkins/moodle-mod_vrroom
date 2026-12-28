@@ -63,7 +63,7 @@ export const ITEM_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 const STRINGS = ['items', 'items_help', 'itemsadd', 'itemsadded', 'itemsconditionalways', 'itemsconditionhas',
     'itemsconditionhasnamed', 'itemsconditionother', 'itemsicon', ...ICONS.map((i) => `itemsicon_${i}`), 'itemsid',
     'itemsid_help', 'itemsidinvalid', 'itemsinuse', 'itemsinuse_houserule', 'itemsinuse_person',
-    'itemsinuse_rule', 'itemsinuse_screen', 'itemsmax', 'itemsname', 'itemsnew', 'itemsnone', 'itemsremove',
+    'itemsinuse_rule', 'itemsinuse_screen', 'itemsmax', 'itemsname', 'itemsnew', 'itemsnone', 'itemsnote', 'itemsremove',
     'itemsreplyshow', 'itemsreplyshownone', 'itemsreplywhen', 'itemsroom', 'itemstext', 'itemstext_help',
     'editorchange_add', 'editorchange_delete', 'editorchange_edit'];
 
@@ -133,7 +133,7 @@ export const idProblem = (id, others = new Set()) => {
  * Every problem of a room's items list, as room_items::check() would find it.
  *
  * @param {*} items the scene's items
- * @returns {Object[]} [{index (-1: the list), problem: 'list'|'object'|'id'|'duplicate'|'name'|'text'|'icon'}]
+ * @returns {Object[]} [{index (-1: the list), problem: 'list'|'object'|'id'|'duplicate'|'name'|'text'|'icon'|'note'}]
  */
 export const itemProblems = (items) => {
     if (!Array.isArray(items) || items.length > MAX_ITEMS) {
@@ -160,6 +160,9 @@ export const itemProblems = (items) => {
         }
         if (Object.hasOwn(item, 'icon') && !ICONS.includes(item.icon)) {
             found.push({index, problem: 'icon'});
+        }
+        if (Object.hasOwn(item, 'note') && typeof item.note !== 'boolean') {
+            found.push({index, problem: 'note'});
         }
     });
     return found;
@@ -242,8 +245,8 @@ export const addItem = (scene, name) => {
  * Change one field of an item, keeping it valid (the id is changed with renameItem()).
  *
  * @param {Object} item (changed in place)
- * @param {string} field name, text or icon
- * @param {string} value the form value
+ * @param {string} field name, text, icon or note
+ * @param {string|boolean} value the form value
  * @returns {boolean} whether it changed
  */
 export const setItemField = (item, field, value) => {
@@ -268,6 +271,13 @@ export const setItemField = (item, field, value) => {
         case 'icon':
             if (ICONS.includes(value)) {
                 item.icon = value;
+            }
+            break;
+        case 'note':
+            if (value) {
+                item.note = true;
+            } else {
+                delete item.note;
             }
             break;
     }
@@ -319,8 +329,12 @@ const repliesOf = (character) => {
 /** @var {string[]} The rule actions that name an item. */
 const ITEM_ACTIONS = ['give', 'take', 'show_item'];
 
+// The items a rule's start_again keeps, when it lists them one by one.
+const keptBy = (action) => (isObject(action) && action.do === 'start_again' && isObject(action.keep)
+    ? list(action.keep.items) : []);
+
 /**
- * Whether a rule gives, takes, shows or waits for the showing of an item, or asks in its condition whether it is held.
+ * Whether a rule gives, takes, keeps, shows or waits for the showing of an item, or asks in its condition whether it is held.
  *
  * @param {Object} rule
  * @param {string} id
@@ -328,7 +342,8 @@ const ITEM_ACTIONS = ['give', 'take', 'show_item'];
  */
 const ruleUses = (rule, id) => (isObject(rule.on) && rule.on.on === 'event' && rule.on.verb === 'showed'
     && rule.on.type === 'item' && rule.on.id === id) || mentions(rule.when, id)
-    || list(rule.actions).some((a) => isObject(a) && ITEM_ACTIONS.includes(a.do) && a.item === id);
+    || list(rule.actions).some((a) => isObject(a) && ((ITEM_ACTIONS.includes(a.do) && a.item === id)
+        || keptBy(a).includes(id)));
 
 /**
  * Where an item of a room is used: the task graph's rules (give, take, shown, a condition), the room's conversations (a start or a
@@ -409,6 +424,9 @@ export const renameItem = (doc, scene, from, to) => {
             list(rule.actions).forEach((a) => {
                 if (isObject(a) && ITEM_ACTIONS.includes(a.do) && a.item === from) {
                     a.item = to;
+                }
+                if (keptBy(a).includes(from)) {
+                    a.keep.items = a.keep.items.map((one) => (one === from ? to : one));
                 }
             });
         });
@@ -732,10 +750,20 @@ export const init = (container, model, hooks = {}) => {
         text.value = typeof item.text === 'string' ? item.text : '';
         text.addEventListener('change', () => editItem(index, item.name, (it) => setItemField(it, 'text', text.value)));
 
+        const note = el('div', 'col-12 form-check ms-2');
+        const notebox = el('input', 'form-check-input');
+        notebox.type = 'checkbox';
+        notebox.id = id('note');
+        notebox.checked = item.note === true;
+        notebox.addEventListener('change', () => editItem(index, item.name, (it) => setItemField(it, 'note', notebox.checked)));
+        const notelabel = el('label', 'form-check-label', str.itemsnote);
+        notelabel.htmlFor = notebox.id;
+        note.append(notebox, notelabel);
+
         const idfield = field(str.itemsid, idbox, 'col-12 col-md-4', str.itemsid_help);
         idfield.append(idhelp);
         body.append(field(str.itemsname, name, 'col-12 col-md-5'), idfield, field(str.itemsicon, icon, 'col-12 col-md-3'),
-            field(str.itemstext, text, 'col-12', str.itemstext_help));
+            field(str.itemstext, text, 'col-12', str.itemstext_help), note);
 
         // Deleting: not while something uses it (say where), as the meters do.
         const foot = el('div', 'col-12 d-flex justify-content-end align-items-center');
@@ -746,10 +774,10 @@ export const init = (container, model, hooks = {}) => {
         remove.dataset.action = 'vrroom-items-remove';
         remove.disabled = uses.length > 0;
         if (uses.length) {
-            const note = el('span', 'small text-body-secondary me-2', fill(str.itemsinuse, usedText(uses)));
-            note.id = `${remove.id}-inuse`;
-            remove.setAttribute('aria-describedby', note.id);
-            foot.append(note);
+            const used = el('span', 'small text-body-secondary me-2', fill(str.itemsinuse, usedText(uses)));
+            used.id = `${remove.id}-inuse`;
+            remove.setAttribute('aria-describedby', used.id);
+            foot.append(used);
         }
         remove.addEventListener('click', () => {
             const label = String(item.name || item.id);

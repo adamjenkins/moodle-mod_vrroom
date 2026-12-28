@@ -146,7 +146,36 @@ test('a rule\'s condition can name what stands in any room', async() => {
     ]}, [{cmid: 7, name: 'Quiz'}]);
     const offered = Object.fromEntries(atoms(RULE_ATOMS).map((a) => [a.key, a.options(story).map((o) => o.value)]));
     assert.deepEqual(offered, {ending: ['bo-Done'], objective: ['o'], time: ['noon'], activity: [7], object: ['bell', 'gate'],
-        has: ['key']});
+        has: ['key'], round: Array.from({length: 50}, (_, i) => i + 1)});
+});
+
+test('what a rule keeps when it starts the room again: everything, some of it, or nothing', async() => {
+    const {setKeep, removeObjectiveRefs} = await import('mod_vrroom/editor_logic-lazy');
+    const action = {'do': 'start_again', target: 'bench'};
+    setKeep(action, 'keep.items', ['key', 'pass']);
+    setKeep(action, 'keep.tasks', ['*', 'o']);
+    assert.deepEqual(action.keep, {items: ['key', 'pass'], tasks: 'all'});
+    setKeep(action, 'keep.tasks', ['o', 'p']);
+    setKeep(action, 'keep.items', []);
+    assert.deepEqual(action.keep, {tasks: ['o', 'p']});
+    const graph = {objectives: [], rules: [{id: 'r', on: {on: 'event', id: 'bell'}, actions: [action]}]};
+    removeObjectiveRefs(graph, 'o');
+    assert.deepEqual(graph.rules[0].actions, [{'do': 'start_again', target: 'bench', keep: {tasks: ['p']}}]);
+    removeObjectiveRefs(graph, 'p');
+    assert.deepEqual(graph.rules[0].actions, [{'do': 'start_again', target: 'bench'}]);
+});
+
+test('a meter waits while the student is away only when it is their own', () => {
+    const meter = {id: 'night', name: 'Night', start: 5, min: 0, max: 10};
+    setMeterField(meter, 'away', 'wait');
+    assert.equal(meter.away, 'wait');
+    setMeterField(meter, 'away', 'run');
+    assert.equal(Object.hasOwn(meter, 'away'), false);
+    setMeterField(meter, 'away', 'wait');
+    setMeterField(meter, 'scope', 'room');
+    assert.equal(Object.hasOwn(meter, 'away'), false);
+    setMeterField(meter, 'away', 'wait');
+    assert.equal(Object.hasOwn(meter, 'away'), false);
 });
 
 test('a preset\'s zone starts as the one the room already carries the thing into', () => {

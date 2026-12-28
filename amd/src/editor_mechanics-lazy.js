@@ -54,6 +54,9 @@ const SHOWN = ['bar', 'number', 'none'];
 /** @var {string[]} Whose a meter is in a live room, in menu order: each their own (no scope stored) or the room's. */
 const SCOPES = ['personal', 'room'];
 
+/** @var {string[]} What a student's own meter does while they are away, in menu order: run on (no key stored) or wait. */
+const AWAY = ['run', 'wait'];
+
 /** @var {number} Seconds before a piece's next delivery into the same zone counts, when a rule sets none (graph.js). */
 const DEFAULT_MIN_INTERVAL = 5;
 
@@ -360,7 +363,7 @@ const setCommon = (meter, value) => {
  * Change one field of a meter, keeping it valid: min below max, start and thresholds within them.
  *
  * @param {Object} meter (changed in place)
- * @param {string} field name, start, decay, shown, scope, common, low, min or max
+ * @param {string} field name, start, decay, shown, scope, common, away, low, min or max
  * @param {string} value the form value
  */
 export const setMeterField = (meter, field, value) => {
@@ -377,6 +380,16 @@ export const setMeterField = (meter, field, value) => {
             break;
         case 'scope':
             setScope(meter, value);
+            if (scopeOf(meter) === 'room') {
+                delete meter.away;
+            }
+            break;
+        case 'away':
+            if (value === 'wait' && scopeOf(meter) === 'personal') {
+                meter.away = value;
+            } else {
+                delete meter.away;
+            }
             break;
         case 'common':
             setCommon(meter, value);
@@ -620,7 +633,8 @@ export const init = (container, model, hooks = {}) => {
         'mechanicsstart', 'mechanicsdecay', 'mechanicsmin', 'mechanicsmax', 'mechanicsshown', 'mechanicsshown_bar',
         'mechanicsshown_number', 'mechanicsshown_none', 'mechanicsremovemeter', 'mechanicsinuse', 'mechanicspresets',
         'mechanicskeep', 'mechanicskeep_help', 'mechanicscollect', 'mechanicscollect_help', 'mechanicsthing',
-        'mechanicszone', 'mechanicslook', 'mechanicsamount', 'mechanicslow', 'mechanicslowtext', 'mechanicslowtext_default',
+        'mechanicsaway', 'mechanicsaway_run', 'mechanicsaway_wait', 'mechanicszone', 'mechanicslook', 'mechanicsamount',
+        'mechanicslow', 'mechanicslowtext', 'mechanicslowtext_default',
         'mechanicsouttext', 'mechanicsouttext_default', 'mechanicsfail', 'mechanicsreason', 'mechanicsreason_default',
         'mechanicscount', 'mechanicstitle', 'mechanicsadd', 'mechanicsnothing', 'mechanicsnozone', 'mechanicsguarded',
         'mechanicsguarded_help', 'mechanicsbarrier', 'mechanicsbarrier_help', 'mechanicsadded', 'mechanicskeepname',
@@ -761,6 +775,11 @@ export const init = (container, model, hooks = {}) => {
         const scopefield = scopeField(scope);
         scopefield.control.addEventListener('change', change('scope'));
         body.append(scopefield.wrap);
+        if (scope === 'personal') {
+            const away = select(AWAY.map((s) => ({value: s, label: str[`mechanicsaway_${s}`]})), meter.away || 'run');
+            away.addEventListener('change', change('away'));
+            body.append(field(str.mechanicsaway, away));
+        }
         const common = select(COMMON.map((s) => ({value: s, label: str[`mechanicscommon_${s}`]})), meter.common || 'apart');
         common.addEventListener('change', change('common'));
         body.append(helped(str.mechanicscommon, common, str.mechanicscommon_help, 'col-12'));
