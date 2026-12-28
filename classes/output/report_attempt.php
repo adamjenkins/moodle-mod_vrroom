@@ -21,7 +21,9 @@ use core\output\renderer_base;
 use core\output\templatable;
 use mod_vrroom\local\attempt\attempt_manager;
 use mod_vrroom\local\attempt\event_store;
+use mod_vrroom\local\graph\evaluation_result;
 use mod_vrroom\local\graph\evaluator;
+use mod_vrroom\local\graph\graph_validator;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\questions\mode;
 
@@ -43,6 +45,9 @@ use mod_vrroom\local\questions\mode;
 class report_attempt implements renderable, templatable {
     /** @var array<string, string> scene id => name, zone/interactable id => name (raw). */
     protected array $names = [];
+
+    /** @var evaluation_result|null The replay the objectives come from; null before it, or without a graph. */
+    protected ?evaluation_result $result = null;
 
     /** @var array House rule id => the strike that brings its reset. */
     protected array $rulestrikes = [];
@@ -109,6 +114,8 @@ class report_attempt implements renderable, templatable {
             'grade' => report_overview::format_attempt_grade($this->vrroom, (string)$this->attempt->state, $score),
             'timestart' => $this->attempt->timestart ? userdate((int)$this->attempt->timestart) : '-',
             'timefinish' => $this->attempt->timefinish ? userdate((int)$this->attempt->timefinish) : '-',
+            // How often the room has started, in an attempt in which a rule started it again.
+            'rounds' => $this->result?->again['round'] ?? 0,
             'hasobjectives' => !empty($objectives),
             'objectives' => $objectives,
             'hasstatements' => !empty($statements),
@@ -137,22 +144,29 @@ class report_attempt implements renderable, templatable {
         // A room with a clock, dialogue starts by condition or a house rule's from, or with room meters in a live room, is
         // replayed as it is graded (the student's time pressure, up to the finish, their completed activities, the live
         // rooms they were in); any other room as before.
-        if (attempt_manager::room_option($this->attempt) || attempt_manager::shared_option($this->attempt, $graph)) {
+        if (
+            attempt_manager::room_option($this->attempt) || attempt_manager::shared_option($this->attempt, $graph)
+                || graph_validator::starts_again($graph)
+        ) {
             $options = attempt_manager::evaluator_options($this->attempt, $graph);
         }
         $result = (new evaluator($graph, $options))->evaluate(event_store::get_events((int)$this->attempt->id));
+        $this->result = $result;
 
         $rows = [];
         foreach ($result->objectives as $id => $objective) {
             $id = (string)$id;
             $status = (string)$objective['status'];
+            if (!empty($objective['before']) && $status !== evaluator::OBJECTIVE_COMPLETED) {
+                $status = 'before';
+            }
             $rows[] = [
                 'id' => $id,
                 'title' => $this->format_name($this->objectivetitles[$id] ?? $id),
                 'status' => $status,
                 'statuslabel' => get_string('status_' . $status, 'mod_vrroom'),
                 'badgeclass' => match ($status) {
-                    evaluator::OBJECTIVE_COMPLETED => 'bg-success',
+                    evaluator::OBJECTIVE_COMPLETED, 'before' => 'bg-success',
                     evaluator::OBJECTIVE_AVAILABLE => 'text-bg-info',
                     default => 'bg-secondary text-dark',
                 },

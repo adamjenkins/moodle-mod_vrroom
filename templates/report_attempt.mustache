@@ -44,6 +44,7 @@
         "grade": "75.00",
         "timestart": "Thursday, 8 October 2026, 10:00 AM",
         "timefinish": "Thursday, 8 October 2026, 10:20 AM",
+        "rounds": 2,
         "hasobjectives": true,
         "objectives": [
             {"id": "v-1", "title": "Visit The Vase", "status": "completed", "statuslabel": "Completed",
@@ -80,6 +81,10 @@
         <dd class="col-sm-9">{{timestart}}</dd>
         <dt class="col-sm-3">{{#str}}reporttimefinish, mod_vrroom{{/str}}</dt>
         <dd class="col-sm-9">{{timefinish}}</dd>
+        {{#rounds}}
+        <dt class="col-sm-3">{{#str}}reportrounds, mod_vrroom{{/str}}</dt>
+        <dd class="col-sm-9" data-region="vrroom-report-rounds">{{rounds}}</dd>
+        {{/rounds}}
     </dl>
 
     <h4>{{#str}}reportobjectives, mod_vrroom{{/str}}</h4>

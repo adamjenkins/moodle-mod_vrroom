@@ -99,7 +99,8 @@ The current release is 0.2.11 (BETA); `CHANGES.md` lists what it adds and its kn
 - A story editor in the browser (conversations, screens, rules, announcements, house rules, weather, items, people and
   cut scenes), a story checker that finds dead ends, and a story library of whole activities to use in a course.
 - Room mechanics: meters, attempts a room can fail, a room clock and time of day, house rules with zones a student may
-  not enter yet, weather and seasons, and per-student settings (time pressure, group tasks alone).
+  not enter yet, weather and seasons, rules that start the room again and keep what the teacher
+  chooses, and per-student settings (time pressure, group tasks alone).
 - Question-bank questions graded by Moodle's question engine, in either question mode.
 - Live mode for small groups (below), built in.
 - Fourteen ready-made rooms (among them an airport, a café, a kitchen, a fire station, a campsite and a space room), and room

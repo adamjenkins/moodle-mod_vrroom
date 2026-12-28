@@ -153,6 +153,39 @@ final class report_test extends \advanced_testcase {
     }
 
     /**
+     * An attempt in which a rule started the room again: how many rounds, and which task was completed in an earlier one.
+     */
+    public function test_attempt_details_after_a_start_again(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $cm, $context, , $attempt] = $this->create_setup();
+        $output = $PAGE->get_renderer('core');
+        $data = (new report_attempt($vrroom, $cm, $context, $attempt))->export_for_template($output);
+        $this->assertSame(0, $data['rounds']);
+        $html = $output->render_from_template('mod_vrroom/report_attempt', $data);
+        $this->assertStringNotContainsString('vrroom-report-rounds', $html);
+
+        $scene = instance_manager::get_scenes((int)$vrroom->id)[0];
+        $on = ['on' => 'event', 'verb' => 'entered', 'type' => 'zone', 'id' => $scene['zones'][1]['id']];
+        $graph = ['schema' => 'vrroom-graph/1', 'objectives' => [
+            ['id' => 'o1', 'type' => 'visit_zone', 'title' => 'Vase', 'zone' => $scene['zones'][0]['id'], 'points' => 2],
+        ], 'rules' => [['id' => 'r', 'on' => $on, 'actions' => [['do' => 'start_again', 'target' => 's']]]]];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $vrroom->id,
+            'version' => $attempt->graphversion]);
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_vrroom');
+        $generator->record_event($attempt, 'entered', 'zone', $scene['id'], $scene['zones'][0]['id']);
+        $generator->record_event($attempt, 'entered', 'zone', $scene['id'], $scene['zones'][1]['id']);
+        $data = (new report_attempt($vrroom, $cm, $context, $attempt))->export_for_template($output);
+        $this->assertSame(2, $data['rounds']);
+        $this->assertSame('before', $data['objectives'][0]['status']);
+        $this->assertSame(get_string('status_before', 'mod_vrroom'), $data['objectives'][0]['statuslabel']);
+        $this->assertSame(format_float(2, 2), $data['objectives'][0]['earned']);
+        $html = $output->render_from_template('mod_vrroom/report_attempt', $data);
+        $this->assertStringContainsString('vrroom-report-rounds', $html);
+    }
+
+    /**
      * An activity in a group mode with groups A and B, a student with an attempt in each, and a
      * non-editing teacher (no "access all groups") in group A.
      *

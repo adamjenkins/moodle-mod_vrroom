@@ -5,6 +5,23 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A rule can start the room again within the same visit: the action `start_again` with a start point of any room and what the
+  student keeps (`keep.items`, `keep.tasks`: `"all"` or a list). All else goes back by itself. Marks are never lost and never earned twice;
+  answered questions, hints and a finish are kept, as with a house rule's reset, which now runs the same code. In the room editor
+  "Start the room again".
+- The condition `{"round": 2, "is": "from"}` (or `"only"`), wherever conditions stand. The report of an attempt says how many rounds
+  there were and which tasks were completed in an earlier one.
+- Items marked as notes (`"note": true`) have a heading of their own in the bag, in 3D, in a headset and in the list view.
+- Meters that wait while the student is away (`"away": "wait"`).
+
+### Fixed
+
+- In a room with meters but no clock, a meter that a rule sets ran on the page from the room's last whole second and not from the
+  moment of the student's action, so that it differed from the server's until the next answer.
+- What a rule said or did because a meter ran down was lost on the page when it happened just before the server's answer arrived.
+
 ## [0.2.11] - 2026-12-26
 
 Version 2026122600, no database change. Released with it: `vrroomruntime_builtin` 0.2.11 (2026122600). The templates and the

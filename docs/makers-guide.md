@@ -616,7 +616,8 @@ activity's world, much as a Moodle course backup holds a course:
   values are added; no thresholds, and no rule that sets it). Without `common` each world has its own meter.
   A rule has `id`, `on` (its trigger), `actions`, `once` (left out: only the first time) and `when`, a condition as in the
   conversations: `{"objective": "o1"}`, `{"object": "bell"}`, `{"ending": "guard-Yes"}`, `{"has": "key"}`,
-  `{"time": "noon", "is": "after"}`, joined with `not`, `all` and `any`. It is asked at the moment of the trigger: a rule whose
+  `{"time": "noon", "is": "after"}`, `{"round": 2, "is": "from"}`, joined with `not`, `all` and `any`. It is asked at the
+  moment of the trigger: a rule whose
   condition does not hold then does nothing, does not run later by itself, and has not used up its `once`. A task that the
   same moment completes counts as done. All rules of one trigger see the same moment, before any of them has run. In a live
   room, a rule that changes a meter of the whole room counts for the others only with a condition on the time alone. Any other
@@ -725,6 +726,36 @@ page before it and returns.
 look of the land's own: `"frame": false` leaves the frame out, so that an arch or two trees of the room's model can stand
 there; `"colour": "#d8c27a"` is the light's colour; `"file"` is a picture of the place beyond, which fills the opening (what is
 too wide or too high is cut off). In the room editor: the door's Frame, Colour and Picture of the place beyond.
+
+**A room that starts again.** A rule can start the whole activity again for its student, within the same visit: for a story that
+goes round and round, or for "back to the beginning". In the room editor: the rule action "Start the room again".
+
+```json
+{"id": "midnight", "on": {"on": "meter", "meter": "night", "threshold": "strikes"}, "once": false,
+ "actions": [{"do": "say", "text": "The clock strikes twelve."},
+             {"do": "start_again", "target": "bench", "keep": {"items": ["n_wren", "n_finch"], "tasks": "all"}}]}
+```
+
+| Key | What it is |
+|---|---|
+| `target` | The start point where the next round begins, in any room |
+| `keep.items` | What the student goes on holding: `"all"`, or a list of items. Left out: nothing |
+| `keep.tasks` | Which completed tasks stay completed: `"all"`, or a list of tasks. Left out: none |
+
+- Everything else goes back by itself: what was shown, hidden or moved, people, the weather, meters, rules that have run, the
+  ends of conversations. The other actions of the same moment come first, whatever their order; then the round ends. `once`
+  counts within one round.
+- No marks are lost: a task done in an earlier round keeps them, and doing it again brings no more. Answered questions, hints
+  used and "finished" stay. The times of the room's clock come once in the whole visit.
+- Not on the trigger `start`, not with `delay` or `after`, and not in a rule that changes a meter of the whole room. In a live
+  room only the student's own things go back; shared meters and tasks go on for everybody.
+- **The round.** `{"round": 2, "is": "from"}` holds from the second round on, `{"round": 1, "is": "only"}` in the first only
+  (1 to 50), wherever a condition stands: replies, the first line of a conversation, screens, house rules, rules. A house rule
+  that sends the student back to the start begins a new round too.
+- **Notes.** An item with `"note": true` is listed under "Notes" in the bag, in 3D, in a headset and in the list view. In all
+  else it is an item: a rule gives it, `{"has": "n_wren"}` asks for it, `keep` keeps it.
+- **A meter that waits.** `"away": "wait"` on a meter that runs by itself: it stands while the student is away, from leaving the
+  room until the next thing they do, and once nothing has been done for 15 minutes. Not for a meter of the whole room.
 
 **Guides who know their own room.** A guide (a person with `guide`) tells a visitor who asks the next open task of the whole
 activity. With `"guides": "room"` in a room's scene, the people of that room know only its own tasks and people; when none of
