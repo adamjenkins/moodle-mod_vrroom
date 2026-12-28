@@ -2121,6 +2121,7 @@ $string['packagelicencefrompackage'] = 'As the package states';
 $string['packagelicencenone'] = 'no licence';
 $string['packagelicencesave'] = 'Save the licence';
 $string['packagemissing'] = 'Choose a room file (.vrpack) to upload.';
+$string['packagenospace'] = 'The server\'s disk is too full to read the room file "{$a}". Ask your site administrator to free some space, then try again.';
 $string['packagepreview'] = 'The room in your file';
 $string['packagerefused'] = 'The room file was not accepted. {$a}';
 $string['packagerefusedintro'] = 'This room file cannot be used yet:';

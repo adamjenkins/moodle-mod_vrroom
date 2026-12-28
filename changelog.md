@@ -35,6 +35,10 @@ All notable changes to this plugin are documented here. The format follows
 - In a room with meters but no clock, a meter that a rule sets ran on the page from the room's last whole second and not from the
   moment of the student's action, so that it differed from the server's until the next answer.
 - What a rule said or did because a meter ran down was lost on the page when it happened just before the server's answer arrived.
+- Restoring a course with many room packages no longer fills the server's temporary folder: the copy each package is checked from is
+  deleted as soon as it was checked, not at the end of the restore.
+- A full disk stops the restore with a message that says so. Before, the restore went on and removed good packages as "missing or not
+  the package recorded".
 
 ## [0.2.11] - 2026-12-26
 

@@ -20,6 +20,7 @@ use backup;
 use backup_controller;
 use mod_vrroom\external\start_attempt;
 use mod_vrroom\local\packages\lost_files;
+use mod_vrroom\local\packages\package_limits;
 use mod_vrroom\local\packages\package_store;
 use mod_vrroom\local\packages\room_exporter;
 use mod_vrroom\local\scene\environment_registry;
@@ -152,7 +153,14 @@ final class restore_without_files_test extends \advanced_testcase {
             backup::TARGET_NEW_COURSE
         );
         $this->assertTrue($rc->execute_precheck());
-        $rc->execute_plan();
+        try {
+            $rc->execute_plan();
+        } catch (\moodle_exception $e) {
+            // A restore that stops leaves its temporary tables until the process ends: here the next test would meet them.
+            \restore_controller_dbops::drop_restore_temp_tables($rc->get_restoreid());
+            $rc->destroy();
+            throw $e;
+        }
         $rc->destroy();
         $instances = get_fast_modinfo($courseid)->get_instances_of('vrroom');
         return (int)reset($instances)->instance;
@@ -322,6 +330,69 @@ final class restore_without_files_test extends \advanced_testcase {
         $DB->set_field('vrroom_packages', 'sha256', str_repeat('b', 64), ['id' => $row->id]);
         [$folder] = $this->back_up($course, true);
         $this->assertFalse($DB->record_exists('vrroom_packages', ['vrroomid' => $this->restore($folder)]));
+    }
+
+    /**
+     * The files in this process's request folder, which Moodle empties only when the process ends.
+     *
+     * @return string[] Paths.
+     */
+    private function request_files(): array {
+        $files = [];
+        $folder = new \RecursiveDirectoryIterator(get_request_storage_directory(), \FilesystemIterator::SKIP_DOTS);
+        foreach (new \RecursiveIteratorIterator($folder) as $file) {
+            $files[] = $file->getPathname();
+        }
+        sort($files);
+        return $files;
+    }
+
+    /**
+     * Checking a restored package leaves no copy of it in the request folder: with hundreds of packages in a course they filled
+     * a small /tmp. The same when a lost package is filled from another activity.
+     */
+    public function test_restore_leaves_no_copies_behind(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course] = $this->cafe_course();
+        [$whole] = $this->back_up($course, true);
+        [$without] = $this->back_up($course, false);
+        $before = $this->request_files();
+        $this->assertNotNull($this->room_of($this->restore($whole)));
+        $this->assertSame([], array_diff($this->request_files(), $before), 'restored with its files');
+        $this->assertNotNull($this->room_of($this->restore($without)));
+        $this->assertSame([], array_diff($this->request_files(), $before), 'found on this site');
+        $DB->set_field('vrroom_packages', 'sha256', str_repeat('b', 64), []);
+        [$other] = $this->back_up($course, true);
+        $before = $this->request_files();
+        $this->restore($other);
+        $this->assertSame([], array_diff($this->request_files(), $before), 'a package that is refused');
+    }
+
+    /**
+     * A full disk says nothing about a package: the restore stops and says why, and does not remove the package.
+     */
+    public function test_full_disk_stops_the_restore(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course] = $this->cafe_course();
+        [$folder] = $this->back_up($course, true);
+        $count = $DB->count_records('vrroom_packages');
+        $before = $this->request_files();
+        $code = '';
+        package_limits::phpunit_set_free_space(1000);
+        try {
+            $this->restore($folder);
+        } catch (\moodle_exception $e) {
+            $code = $e->errorcode;
+        } finally {
+            package_limits::phpunit_set_free_space(null);
+        }
+        $this->assertSame('packagenospace', $code);
+        $this->assertSame($count + 1, $DB->count_records('vrroom_packages'), 'the restored package is still there');
+        $this->assertSame([], array_diff($this->request_files(), $before));
     }
 
     /**

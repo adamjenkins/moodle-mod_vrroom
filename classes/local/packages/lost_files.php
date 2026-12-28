@@ -72,7 +72,11 @@ final class lost_files {
                 continue;
             }
             if ($read['ok']) {
-                package_store::replace($id, $read, $read['zip'], (int)$lost->userid, $context);
+                try {
+                    package_store::replace($id, $read, $read['zip'], (int)$lost->userid, $context);
+                } finally {
+                    package_store::clear_work($read);
+                }
                 return true;
             }
         }
@@ -93,16 +97,29 @@ final class lost_files {
             ['sha256' => $source->sha256, 'packageid' => $source->packageid, 'kind' => $source->kind, 'missing' => 1],
             'id ASC'
         );
-        $read = $lost ? package_store::read_again($source, $context) : ['ok' => false];
+        if (!$lost) {
+            return;
+        }
+        try {
+            $read = package_store::read_again($source, $context);
+        } catch (\moodle_exception $e) {
+            // No room on the disk: the package that came is kept, and the others stay marked as lost.
+            debugging($e->getMessage(), DEBUG_DEVELOPER);
+            return;
+        }
         if (!$read['ok']) {
             return;
         }
-        foreach ($lost as $row) {
-            $cm = get_coursemodule_from_instance('vrroom', (int)$row->vrroomid);
-            if ($cm) {
-                $module = \context_module::instance($cm->id);
-                package_store::replace((int)$row->id, $read, $read['zip'], (int)$row->userid, $module);
+        try {
+            foreach ($lost as $row) {
+                $cm = get_coursemodule_from_instance('vrroom', (int)$row->vrroomid);
+                if ($cm) {
+                    $module = \context_module::instance($cm->id);
+                    package_store::replace((int)$row->id, $read, $read['zip'], (int)$row->userid, $module);
+                }
             }
+        } finally {
+            package_store::clear_work($read);
         }
     }
 

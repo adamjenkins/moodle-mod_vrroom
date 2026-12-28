@@ -727,19 +727,24 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
      * @param stdClass $row The restored package.
      * @param \context_module $context The activity.
      * @return string[] Why it fails, or [].
+     * @throws \moodle_exception When the server's disk is full: the restore stops, for the package itself may be good.
      */
     protected function check_package(stdClass $row, \context_module $context): array {
         $read = \mod_vrroom\local\packages\package_store::read_again($row, $context);
         if (!$read['ok']) {
             return array_map(fn($e) => ltrim($e['file'] . ': ' . $e['message'], ': '), $read['errors']) ?: ['not a package'];
         }
-        \mod_vrroom\local\packages\package_store::replace(
-            (int)$row->id,
-            $read,
-            $read['zip'],
-            (int)$row->userid,
-            $context
-        );
+        try {
+            \mod_vrroom\local\packages\package_store::replace(
+                (int)$row->id,
+                $read,
+                $read['zip'],
+                (int)$row->userid,
+                $context
+            );
+        } finally {
+            \mod_vrroom\local\packages\package_store::clear_work($read);
+        }
         return [];
     }
 

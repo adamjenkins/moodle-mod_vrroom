@@ -87,6 +87,9 @@ final class package_reader {
     /** @var array What is allowed but worth knowing (a cuttable part that is not closed): [{file, key, message}]. */
     private array $warnings = [];
 
+    /** @var bool Whether the server's disk, not the package, is why it could not be read. */
+    private bool $diskfull = false;
+
     /** @var array Text keys already refused (no second "missing" message for them): [key => true]. */
     private array $refusedtexts = [];
 
@@ -99,12 +102,15 @@ final class package_reader {
      *     (package_limits::STORED), not to what an upload may have.
      * @return array {ok: bool, errors: [{file, key, message}], package: array (package.json, checked),
      *     room: array (the room as a room pack's manifest room), texts: [lang => [key => text]],
-     *     files: [path in the package => extracted file], stats: [path => glb_inspector stats]}
+     *     files: [path in the package => extracted file], stats: [path => glb_inspector stats],
+     *     diskfull: bool (it could not be unpacked for want of space: nothing is said about the package itself)}
      */
     public static function read(string $zip, string $workdir, bool $stored = false): array {
         $reader = new self();
         $reader->stored = $stored;
-        return $reader->run($zip, $workdir);
+        $result = $reader->run($zip, $workdir);
+        $result['diskfull'] = $reader->diskfull;
+        return $result;
     }
 
     /**
@@ -125,6 +131,7 @@ final class package_reader {
             return ['errors' => $this->errors] + $result;
         }
         if (!package_limits::fits(array_sum($entries), $workdir)) {
+            $this->diskfull = true;
             $this->fail('', '', get_string('pkgread_nospace', 'mod_vrroom', display_size(array_sum($entries))));
             return ['errors' => $this->errors] + $result;
         }
@@ -329,6 +336,7 @@ final class package_reader {
                 if ($in) {
                     fclose($in);
                 }
+                $this->diskfull = true;
                 $this->fail($name, '', get_string('pkgread_unpackwrite', 'mod_vrroom'));
                 continue;
             }
@@ -357,6 +365,7 @@ final class package_reader {
             }
             fclose($out);
             if ($short) {
+                $this->diskfull = true;
                 $this->fail($name, '', get_string('pkgread_unpackshort', 'mod_vrroom'));
                 continue;
             }
