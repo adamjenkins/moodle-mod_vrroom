@@ -61,7 +61,8 @@ const person = (who, gestures = GESTURES) => {
             // No hand is quite still; what lies on a table is.
             const [x, y, z] = at.map((v, axis) => v + (it.lies.includes(side) ? 0
                 : 0.003 * Math.sin(18 * t + axis * 2 + side.length) + sway(t, side)[axis]));
-            return {at: [it.eyes[0] + x, it.eyes[1] + y, it.eyes[2] - z], side: side, busy: it.busy.includes(side)};
+            return {at: [it.eyes[0] + x, it.eyes[1] + y, it.eyes[2] - z], side: side, busy: it.busy.includes(side),
+                joints: it.bare ? {} : null};
         });
         it.moves.step({eyes: it.eyes, ahead: it.ahead, hands: hands}, () => true, 0.05,
             {asks: false, walks: false, at: (id) => it.places[id] || null, ...it.now});
@@ -245,6 +246,26 @@ test('A hand is not held out to what is not there', () => {
     MADE['a hand held out to the drums'][0](it);
     assert.deepEqual(it.heard(), []);
     assert.deepEqual(movesOf({gestures: [{id: 'x', is: 'toward', name: 'Point'}]}), [], 'one that names nothing is none');
+});
+
+test('A controller that is switched off leaves one hand, a bare hand out of sight does not', () => {
+    const up = (bare) => {
+        const it = person('standing, tall');
+        it.bare = bare;
+        delete it.hands.left;
+        it.stay(4);
+        it.go({right: [0.25, 0.15, 0.1]}, 0.5);
+        it.rest(0.5);
+        assert.deepEqual(it.heard(), [], 'too early to know');
+        it.stay(2);
+        it.go({right: [0.25, 0.15, 0.1]}, 0.8);
+        it.stay(1.5);
+        it.rest();
+        it.stay(1);
+        return it.heard();
+    };
+    assert.deepEqual(up(false), ['up', 'up-over', 'down']);
+    assert.deepEqual(up(true), []);
 });
 
 test('Still: for two seconds, until one moves, and not while one goes', () => {

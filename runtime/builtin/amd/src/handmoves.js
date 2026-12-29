@@ -189,7 +189,7 @@ const swing = (hand, {eyes, ahead}, stroke, time) => {
 export const createHands = (room) => {
     let hands = new Map();
     let time = 0;
-    // Whether two hands have been seen; since when there was one only.
+    // Whether there are two hands; for how long there has been one only.
     let two = false;
     let one = 0;
 
@@ -222,7 +222,8 @@ export const createHands = (room) => {
 
     const api = {
         /**
-         * @param {Object} pose {eyes: [x, y, z], ahead: [x, z] (one long), hands: [{at: [x, y, z], side (left or right), busy}]}
+         * @param {Object} pose {eyes: [x, y, z], ahead: [x, z] (one long), hands: [{at: [x, y, z], side (left or right), busy,
+         *     joints (of a bare hand)}]}
          * @param {number} dt Seconds.
          * @returns {Object} {eyes, ahead, time, all: every hand there was, seen: those that are there (busy too), free: those that
          *     count, alone: there is one hand only, room}
@@ -234,8 +235,17 @@ export const createHands = (room) => {
             });
             const now = pose.hands || [];
             now.forEach((seen, i) => follow(seen, seen.side || String(i), pose, dt));
-            two = two || now.length > 1;
-            one = !two && now.length === 1 ? one + dt : one;
+            if (now.length > 1) {
+                two = true;
+                one = 0;
+            } else if (now.length === 1 && !(two && now[0].joints)) {
+                // (A controller that is gone is switched off; a bare hand is only where the headset does not see it.)
+                one += dt;
+                if (two && one >= ALONE) {
+                    two = false;
+                    hands.forEach((hand, side) => hand.gone && hands.delete(side));
+                }
+            }
             const all = Array.from(hands.values());
             const seen = all.filter((hand) => hand.gone < LOST);
             return {eyes: pose.eyes, ahead: pose.ahead, time: time, all: all, seen: seen,
