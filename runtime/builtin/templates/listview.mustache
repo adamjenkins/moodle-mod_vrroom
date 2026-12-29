@@ -25,7 +25,8 @@
       plain text, empty with a single room; status is locked, available or completed (a visited
       station whose questions are not all answered is still available)
     * stations also: bodymoves - what the body does there (id, name, sceneid)
-    * hasmoves, moves - the same anywhere in a room: roomlabel, choices (id, name, sceneid)
+    * hasmoves, moves - the same anywhere in a room, and what is held into the light of its lamp: roomlabel, choices (id, name,
+      sceneid, toggles: whether it stays until it is pressed again)
     * hasothers - whether items outside any station exist
     * others - those items
     * canswitch - show the button that switches to the 3D room
@@ -76,7 +77,8 @@
             }
         ],
         "hasmoves": true,
-        "moves": [{"roomlabel": "", "choices": [{"id": "lean", "name": "Lean to the left", "sceneid": "s-1"}]}],
+        "moves": [{"roomlabel": "", "choices": [{"id": "lean", "name": "Lean to the left", "sceneid": "s-1"},
+            {"id": "dog:near", "name": "Hold the dog near the lamp", "sceneid": "s-1", "toggles": true}]}],
         "hasothers": true,
         "others": [
             {"id": "t-3", "sceneid": "s-1", "title": "Notice", "html": "", "text": "Welcome", "imageurl": "", "ismodel": false,
@@ -178,7 +180,7 @@
     {{#moves}}
     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
         {{#roomlabel}}<span class="badge bg-light text-dark">{{roomlabel}}</span>{{/roomlabel}}
-        {{#choices}}<button type="button" class="btn btn-outline-primary btn-sm" data-action="vrroom-work-item" data-item="" data-scene="{{sceneid}}" data-choice="{{id}}">{{name}}</button>{{/choices}}
+        {{#choices}}<button type="button" class="btn btn-outline-primary btn-sm" data-action="vrroom-work-item" data-item="" data-scene="{{sceneid}}" data-choice="{{id}}"{{#toggles}} aria-pressed="false"{{/toggles}}>{{name}}</button>{{/choices}}
     </div>
     {{/moves}}
     {{/hasmoves}}

@@ -364,6 +364,16 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             turn: object.getWorldQuaternion(new THREE.Quaternion()), most: most, pinch: pinch};
     };
 
+    // The middle of the palm: a controller's grip is there; of a tracked hand it is the joint before the middle finger.
+    const palmJoint = (entry) => (entry.source && entry.source.hand && entry.hand.joints
+        ? entry.hand.joints['middle-finger-metacarpal'] || null : null);
+    const palmOf = (entry) => {
+        const joint = palmJoint(entry);
+        return joint ? joint.getWorldPosition(new THREE.Vector3()) : handOf(entry).place;
+    };
+    // Whether the headset knows where a hand is now.
+    const isSeen = (entry) => entry.controller.visible && (!entry.source.hand || (!!palmJoint(entry) && palmJoint(entry).visible));
+
     /**
      * Take a handle with this hand.
      *
@@ -920,8 +930,9 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
          * How one stands, in one's own space (the rig's, its floor at 0): for what is seen in how a head and hands move.
          *
          * @returns {Object|null} {eyes: [x, y, z], ahead: [x, z] (where the head looks over the floor, one long), hands: [{at:
-         *     [x, y, z], holds: the Object3D that things in this hand go with (carry.js), busy (it holds a thing or a handle)}]};
-         *     null while the head is not known
+         *     [x, y, z], side (left or right, '' when not known), holds: the Object3D that things in this hand go with (carry.js),
+         *     busy (it holds a thing or a handle), grip: the Object3D that is where the hand is, joints: of a tracked hand, or
+         *     null}]}; null while the head is not known
          */
         getPose() {
             if (!worn) {
@@ -934,8 +945,11 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             }
             const far = Math.hypot(look.x, look.z) || 1;
             return {eyes: worn.position.toArray(), ahead: [look.x / far, look.z / far],
-                hands: entries.filter((entry) => entry.source && entry.controller.visible).map((entry) => ({
-                    at: rig.worldToLocal(handOf(entry).place).toArray(),
+                hands: entries.filter((entry) => entry.source && isSeen(entry)).map((entry) => ({
+                    at: rig.worldToLocal(palmOf(entry)).toArray(),
+                    side: ['left', 'right'].includes(entry.source.handedness) ? entry.source.handedness : '',
+                    grip: entry.source.gripSpace ? entry.grip : entry.controller,
+                    joints: entry.source.hand ? entry.hand.joints || null : null,
                     holds: entry.pinch.carrying ? entry.pinch.anchor : entry.controller,
                     busy: !!(entry.grabbed || entry.carrying || entry.pinch.carrying || entry.handling)}))};
         },

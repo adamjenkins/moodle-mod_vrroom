@@ -29,6 +29,7 @@
 import {doneBy} from 'vrroomruntime_builtin/bodymoves';
 import {handledBy} from 'vrroomruntime_builtin/handlesteps';
 import {heldBy} from 'vrroomruntime_builtin/held';
+import {shadowBy} from 'vrroomruntime_builtin/shadowplay';
 
 const listOf = (value) => (Array.isArray(value) ? value.filter((v) => v && typeof v === 'object') : []);
 
@@ -53,7 +54,8 @@ export const thingOf = (target, things) => {
 };
 
 /**
- * The zone in which a gesture is made that a task asks for ("duck": bodymoves.js).
+ * The zone in which a gesture is made that a task asks for ("duck": bodymoves.js); a shadow is cast wherever the lamp is
+ * ("beam-hands-two": shadowplay.js).
  *
  * @param {string|null} target The task's target.
  * @param {Object} scene A room.
@@ -61,6 +63,9 @@ export const thingOf = (target, things) => {
  */
 export const gesturePlace = (target, scene) => {
     const done = doneBy(scene, String(target || ''));
+    if (!done && shadowBy(scene, String(target || ''))) {
+        return {zone: null};
+    }
     return done ? {zone: listOf(scene.zones).find((zone) => String(zone.id) === done.move.zone) || null} : null;
 };
 
@@ -83,6 +88,11 @@ const whereOf = (scenes, task) => {
                 || thingOf(id, listOf(scene.interactables).concat(listOf(scene.zones)));
             if (found) {
                 return {target: String(found.id), name: String(found.name || ''), scene: scene};
+            }
+            const shadow = shadowBy(scene, id);
+            if (shadow && shadow.caster.id !== 'hands') {
+                // One needs the cut-out first.
+                return {target: shadow.caster.id, name: shadow.caster.name, scene: scene};
             }
             const place = gesturePlace(id, scene);
             if (place) {

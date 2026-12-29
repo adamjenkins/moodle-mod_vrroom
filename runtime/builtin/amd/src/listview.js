@@ -63,7 +63,7 @@ import {createRoleChoice} from 'vrroomruntime_builtin/rolechoice';
 import {askedBy} from 'vrroomruntime_builtin/handlesteps';
 import {hiddenWith} from 'vrroomruntime_builtin/lieswith';
 import {carryable, carryActions, carryOnce} from 'vrroomruntime_builtin/listcarry';
-import {createListHeld, heldChoices, moveChoices} from 'vrroomruntime_builtin/listheld';
+import {createListHeld, heldChoices, moveChoices, shadowChoices} from 'vrroomruntime_builtin/listheld';
 import {choicesOf, createListWorked} from 'vrroomruntime_builtin/listworked';
 
 /** @var {number} Up to so many choices are named one by one, more as from the first to the last. */
@@ -1461,7 +1461,8 @@ export const start = (root, session, config) => {
                 others.push(ctx);
                 allitems.push(ctx);
             });
-            const choices = movesIn(scene, '');
+            const choices = movesIn(scene, '').concat(shadowChoices(scene).map((choice) => ({id: choice.id,
+                name: plainText(choice.name), itemid: '', sceneid: scene.id, toggles: true})));
             if (choices.length) {
                 roommoves.push({roomlabel: multiroom ? roomlabels[index] : '', choices: choices});
             }

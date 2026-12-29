@@ -14,7 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * The list view's buttons for what is done with a thing in the hand (an item's "held") and with the body (a room's "gestures").
+ * The list view's buttons for what is done with a thing in the hand (an item's "held"), with the body (a room's "gestures") and in
+ * the light of a lamp (its "shadow").
  * Pressing one records the same as doing it in the 3D room (held.js, bodymoves.js), so tasks and rules hear the same.
  *
  * To carry a thing crooked, to spill it or to hurry with it is a mistake: there is a button for it only where the author has given
@@ -25,9 +26,10 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {moveEvents, movesOf} from 'vrroomruntime_builtin/bodymoves';
+import {endsWith, moveEvents, movesOf, MOVES} from 'vrroomruntime_builtin/bodymoves';
 import {askedBy} from 'vrroomruntime_builtin/handlesteps';
 import {heldSpec} from 'vrroomruntime_builtin/held';
+import {createCaster, shadowEvents, shadowOf} from 'vrroomruntime_builtin/shadowplay';
 
 /**
  * The buttons for what is done with a thing in the hand.
@@ -60,12 +62,24 @@ export const moveChoices = (scene, asked, zone) => movesOf(scene).filter((move) 
     && moveEvents(move).some(asked)).map((move) => ({id: move.id, name: move.name}));
 
 /**
- * What is done with things in the hand and with the body, in all rooms.
+ * The buttons for the shadow play of a room.
+ *
+ * @param {Object} scene The room.
+ * @returns {Object[]} [{id: <thing>:near, <thing>:far, hands:one or hands:two, name}]
+ */
+export const shadowChoices = (scene) => {
+    const spec = shadowOf(scene);
+    return (spec ? spec.casters : []).flatMap((caster) => caster.ways
+        .map(({way, name}) => ({id: `${caster.id}:${way}`, name: name})));
+};
+
+/**
+ * What is done with things in the hand, with the body and in the light of a lamp, in all rooms.
  *
  * @param {Object[]} scenes The activity's rooms.
  * @param {Object} env {graph, events() → [{verb, id, scene}] since the room last started, record(event, scene id) → its status,
  *     used(id), locked(id), hidden(id), resets(), stop() → what a button says that ends a gesture without a name for that}
- * @returns {Object|null} As createListWorked(), with '' as the thing's id for a gesture; null when no room has any
+ * @returns {Object|null} As createListWorked(), with '' as the thing's id for a gesture and a shadow; null when no room has any
  */
 export const createListHeld = (scenes, env) => {
     const asked = askedBy(env.graph, scenes);
@@ -94,7 +108,21 @@ export const createListHeld = (scenes, env) => {
         });
         movesOf(scene).filter((move) => moveEvents(move).some(asked)).forEach((move) => {
             things.set(keyOf(scene.id, `:${move.id}`), {scene: scene.id, move: move,
-                on: lastOf(scene.id, moveEvents(move)) === move.id});
+                on: !MOVES[move.is].moment && lastOf(scene.id, moveEvents(move)) === move.id});
+        });
+        const play = shadowOf(scene);
+        (play ? play.casters : []).forEach((caster) => {
+            const events = shadowEvents(play, caster);
+            const last = events.find((event) => event.id === lastOf(scene.id, events.map((one) => one.id)));
+            const thing = {scene: scene.id, play: play, caster: caster};
+            thing.state = createCaster(caster.ways.map(({way}) => way), (way) => {
+                const event = `${play.id}-${caster.id}-${way}`;
+                if (asked(event)) {
+                    record(thing, event);
+                }
+            });
+            thing.state.restore(last ? last.way : '');
+            caster.ways.forEach(({way}) => things.set(keyOf(scene.id, `:${caster.id}:${way}`), thing));
         });
     });
     if (!things.size) {
@@ -136,7 +164,6 @@ export const createListHeld = (scenes, env) => {
             }
         },
     };
-    // (Where a gesture is begun, no other goes on: one stands in one way only.)
     const switchMove = (thing) => {
         const over = (one) => {
             one.on = false;
@@ -148,8 +175,9 @@ export const createListHeld = (scenes, env) => {
             over(thing);
             return;
         }
-        things.forEach((other) => other.move && other.on && other.scene === thing.scene && over(other));
-        thing.on = true;
+        things.forEach((other) => other.move && other.on && other.scene === thing.scene && endsWith(other.move, thing.move)
+            && over(other));
+        thing.on = !MOVES[thing.move.is].moment;
         if (asked(thing.move.id)) {
             record(thing, thing.move.id);
         }
@@ -159,12 +187,22 @@ export const createListHeld = (scenes, env) => {
         thing.on = false;
         thing.side = '';
         thing.tilted = false;
+        if (thing.state) {
+            thing.state.clear();
+        }
+    };
+    // What it is done with, or towards: with that hidden there is nothing to do.
+    const needs = (thing) => {
+        if (thing.move) {
+            return thing.move.at;
+        }
+        return thing.spec ? thing.spec.id : thing.caster.id;
     };
 
     return {
         press(scene, id, choice) {
             const thing = things.get(keyOf(scene, id || `:${choice}`));
-            if (!thing || (thing.spec && env.hidden(thing.spec.id))) {
+            if (!thing || (needs(thing) && env.hidden(needs(thing)))) {
                 return 'gone';
             }
             refused = '';
@@ -177,6 +215,14 @@ export const createListHeld = (scenes, env) => {
                 return refused ? {locked: refused} : 'done';
             }
             const [what, which] = choice.split(':');
+            if (thing.state) {
+                const cast = `${thing.play.id}-${what}-${which}`;
+                if (asked(cast) && env.locked(cast)) {
+                    return {locked: cast};
+                }
+                thing.state.choose(which);
+                return refused ? {locked: refused} : 'done';
+            }
             const event = `${id}-${{tip: 'tipped-', shield: 'shield-', held: ''}[what]}${which}`;
             const locked = [...(thing.spec.carried ? [id] : []), event]
                 .find((one) => (one === id || asked(one)) && env.locked(one));
@@ -193,8 +239,10 @@ export const createListHeld = (scenes, env) => {
 
         choices(scene, id) {
             if (!id) {
-                return Array.from(things.values()).filter((thing) => thing.move && String(thing.scene) === String(scene))
-                    .map(({move, on}) => ({id: move.id, name: on ? move.after || env.stop() : move.name}));
+                const here = Array.from(new Set(things.values())).filter((thing) => String(thing.scene) === String(scene));
+                return here.filter((thing) => thing.move).map(({move, on}) => ({id: move.id, name: on ? move.after || env.stop()
+                    : move.name})).concat(here.filter((thing) => thing.state).flatMap(({caster, state}) => caster.ways
+                    .map(({way, name}) => ({id: `${caster.id}:${way}`, name: name, on: state.way() === way}))));
             }
             const thing = things.get(keyOf(scene, id));
             return thing ? [{id: `shield:${thing.side}`, on: !!thing.side}, {id: 'held:tilted', on: thing.tilted}] : [];
@@ -206,6 +254,8 @@ export const createListHeld = (scenes, env) => {
             things.forEach((thing) => {
                 if (anew) {
                     clear(thing);
+                } else if (thing.state && thing.state.way() && env.hidden(thing.caster.id)) {
+                    thing.state.end();
                 } else if (thing.spec && (thing.side || thing.tilted) && env.hidden(thing.spec.id)) {
                     // It is put away: what began with it has ended.
                     if (thing.side) {

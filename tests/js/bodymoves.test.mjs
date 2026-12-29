@@ -189,7 +189,8 @@ test('A button does it until it is pressed again, whatever the body does, and on
  * @returns {Object}
  */
 const room = (gestures, waits, events = []) => {
-    const it = {sent: [], stance: [], locked: [], shown: [], feet: [0, 0, 0], zones: new Set(), paused: false};
+    const it = {sent: [], stance: [], locked: [], shown: [], feet: [0, 0, 0], zones: new Set(), paused: false,
+        gone: []};
     const scene = {id: 'hall', gestures: gestures};
     it.gestures = createGestures({graph: {rules: waits.map((id) => ({on: {id: id}}))}, scenes: [scene], events: () => events,
         record: (event) => {
@@ -197,6 +198,7 @@ const room = (gestures, waits, events = []) => {
             return 'recorded';
         }, locked: (id) => it.locked.includes(id), showLocked: (id) => it.shown.push(id), said: () => undefined,
         words: {stop: 'Stop'}, pose: () => null, paused: () => it.paused, inZone: (id) => it.zones.has(id), feet: () => it.feet,
+        there: (id) => !it.gone.includes(id), at: () => null, asks: () => false, yaw: () => 0, carried: () => false,
         seated: () => false, setStance: (low, aside) => it.stance.push([low, aside]), screen: () => true, now: () => 0});
     it.gestures.enter(scene);
     it.names = () => it.gestures.shown().map((one) => one.name);
@@ -222,6 +224,19 @@ test('There are buttons where it counts and for what the story waits for; they b
     it.zones.clear();
     it.gestures.update(0.05);
     assert.deepEqual(it.stance.pop(), [0, 0], 'out of its place one stands upright');
+});
+
+test('What is done in a moment is a button that does it again; to what is hidden no hand is held out', () => {
+    const it = room([{id: 'flutes-in', is: 'toward', at: 'flutes', name: 'Bring in the flutes'},
+        {id: 'up', is: 'arms-up', name: 'Raise both arms'}], ['flutes-in', 'up'],
+    [{verb: 'interacted', id: 'flutes-in', scene: 'hall'}]);
+    assert.deepEqual(it.sent, [], 'nothing of it goes on after the page was left');
+    it.gestures.choose('flutes-in');
+    it.gestures.choose('flutes-in');
+    assert.deepEqual([it.sent, it.names()], [['flutes-in', 'flutes-in'], ['Bring in the flutes', 'Raise both arms']]);
+    assert.deepEqual(it.stance, [], 'the view stays as it is');
+    it.gone = ['flutes'];
+    assert.deepEqual(it.names(), ['Raise both arms']);
 });
 
 test('Locked it says so; in a cut scene there is none; what the page was left with is over', () => {

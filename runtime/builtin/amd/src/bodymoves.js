@@ -14,10 +14,11 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * What the body does, which a room can wait for (its "gestures", room_actions.php): getting down, leaning to one side. Numbers go
- * in, what tasks and rules hear comes out; nothing here knows three.js or the page.
+ * What the body does, which a room can wait for (its "gestures", room_actions.php): getting down, leaning to one side, and what the
+ * hands do (handmoves.js). Numbers go in, what tasks and rules hear comes out; nothing here knows three.js or the page.
  *
  *     duck, duck-over
+ *     flutes-in (what is done in a moment has no end: a hand held out, a wave, arms that go down)
  *
  * In a headset it is the body that does it; everywhere (in a headset too) a button with the author's name does the same, and once
  * more ends it. Looked at are only the gestures the story waits for, and only where they count.
@@ -28,6 +29,8 @@
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
+import {aimedAt, createHandMove, createHands, roomOf} from 'vrroomruntime_builtin/handmoves';
 
 /*
  * The numbers for the body, all together: they were chosen at a desk and wait for a trial with real bodies. They lean to yes.
@@ -58,31 +61,55 @@ const AGAIN = 1000;
 
 const EPSILON = 1e-6;
 
-/** @var {Object} The gestures there are: how long (s) each must last when the author has not said. */
+/**
+ * @var {Object} The gestures there are: how long (s) each must last when the author has not said (0: it has a time of its own);
+ *     side: where one leans to; hands: it is told from the hands, and not while something is asked that hands answer; moment: it is
+ *     done and over at once; at: it is made towards something; group: of those of one group only one goes on; fades: it is over
+ *     when it has been gone so long (s).
+ */
 export const MOVES = {
-    'ducked': {lasts: 0.25},
-    'leaned-left': {lasts: 0.2, side: -1},
-    'leaned-right': {lasts: 0.2, side: 1},
+    'ducked': {lasts: 0.25, group: 'stand'},
+    'leaned-left': {lasts: 0.2, group: 'stand', side: -1},
+    'leaned-right': {lasts: 0.2, group: 'stand', side: 1},
+    'arms-up': {lasts: 0.3, group: 'arms', hands: true},
+    'arms-down': {lasts: 0.3, group: 'arms', hands: true, moment: true},
+    'arms-out': {lasts: 0.5, group: 'arms', hands: true, fades: 0.5},
+    'toward': {lasts: 0.5, hands: true, moment: true, at: true},
+    'wave': {lasts: 0, hands: true, moment: true},
+    'still': {lasts: 2, hands: true},
 };
+
+/**
+ * Whether what is going on ends when something else is done: arms that go down are up no longer, one leans to one side only, and
+ * whoever does anything is not still. (The list view and a headset's body follow the same.)
+ *
+ * @param {Object} going One of movesOf().
+ * @param {Object} done Another.
+ * @returns {boolean}
+ */
+export const endsWith = (going, done) => going.is === 'still'
+    || (!!MOVES[going.is].group && MOVES[going.is].group === MOVES[done.is].group);
 
 /**
  * A room's gestures, read.
  *
  * @param {Object|null} scene The room.
- * @returns {Object[]} [{id, is, name, after (what the button that ends it says, or ''), zone (its id, or ''), lasts (s), ease}]
+ * @returns {Object[]} [{id, is, name, after (what the button that ends it says, or ''), zone (its id, or ''), at (what it is made
+ *     towards, or ''), lasts (s), ease}]
  */
 export const movesOf = (scene) => (scene && Array.isArray(scene.gestures) ? scene.gestures : [])
-    .filter((one) => one && one.id && MOVES[one.is])
+    .filter((one) => one && one.id && MOVES[one.is] && (!MOVES[one.is].at || one.at))
     .map((one) => ({id: String(one.id), is: one.is, name: String(one.name || one.id), after: String(one.after || ''),
-        zone: String(one.zone || ''), lasts: Number(one.for) || MOVES[one.is].lasts, ease: Number(one.ease) || 1}));
+        zone: String(one.zone || ''), at: MOVES[one.is].at ? String(one.at) : '',
+        lasts: MOVES[one.is].lasts && (Number(one.for) || MOVES[one.is].lasts), ease: Number(one.ease) || 1}));
 
 /**
  * What a gesture is in tasks and rules (as room_actions::gesture_events()).
  *
  * @param {Object} move One of movesOf().
- * @returns {string[]} It is done, it is over.
+ * @returns {string[]} It is done; and it is over, unless it is done in a moment.
  */
-export const moveEvents = (move) => [move.id, `${move.id}-over`];
+export const moveEvents = (move) => (MOVES[move.is].moment ? [move.id] : [move.id, `${move.id}-over`]);
 
 /**
  * The gesture an event is of.
@@ -172,6 +199,31 @@ export const createLeaning = (ease) => {
 };
 
 /**
+ * What tells a lean, as handmoves.js createHandMove() tells what hands do.
+ *
+ * @param {Object} move One of movesOf().
+ * @returns {Object}
+ */
+const createLeans = (move) => {
+    const leaning = createLeaning(move.ease);
+    return {
+        now: (view, on, {neck, ahead}, dt) => leaning.step(neck, ahead, dt) === MOVES[move.is].side,
+        lost: () => leaning.lost(),
+    };
+};
+
+const createDucks = (move) => ({
+    now: (view, on, {low}) => low >= DOWN * move.ease * (on ? DOWN_OVER : 1) - EPSILON,
+});
+
+const createDetector = (move) => {
+    if (MOVES[move.is].side) {
+        return createLeans(move);
+    }
+    return move.is === 'ducked' ? createDucks(move) : createHandMove(move);
+};
+
+/**
  * The gestures of a room.
  *
  * @param {Object[]} moves movesOf(), those the story waits for.
@@ -179,47 +231,87 @@ export const createLeaning = (ease) => {
  * @returns {Object}
  */
 export const createMoves = (moves, env) => {
-    const states = moves.map((move) => ({move: move, on: false, button: false, lasted: 0, last: -Infinity,
-        leaning: MOVES[move.is].side ? createLeaning(move.ease) : null}));
+    // On: it goes on, by a button or not. Out: it was done in a moment, and the hand has not come back yet.
+    const states = moves.map((move) => ({move: move, on: false, button: false, out: false, lasted: 0, gone: 0, last: -Infinity,
+        detect: createDetector(move)}));
+    const hands = createHands(roomOf(moves));
+    const aims = states.filter((state) => MOVES[state.move.is].at);
     let height = createHeight();
     let before = null;
     // How long nothing counts still: after the start, a jump, and while the headset is off.
     let wait = KNOWN;
 
-    const begin = (state, button) => {
-        // (Nobody leans to both sides, and nobody does with the body what a button does.)
-        states.filter((other) => other !== state && other.on && (button || other.button
-            || (other.leaning && state.leaning))).forEach(end);
-        state.on = true;
-        state.button = button;
-        state.last = env.now();
-        env.say(state.move.id);
-    };
     const end = (state) => {
         state.on = false;
         state.button = false;
         state.lasted = 0;
+        state.gone = 0;
         env.say(`${state.move.id}-over`);
     };
-    const isDone = (state, low, side) => {
+    const begin = (state, button) => {
         const {move} = state;
-        if (move.is === 'ducked') {
-            return low >= DOWN * move.ease * (state.on ? DOWN_OVER : 1) - EPSILON;
+        // (The body can do two of a group at once, getting down and leaning over; a button does one.)
+        states.filter((other) => other !== state && other.on && endsWith(other.move, move) && (button || other.button
+            || MOVES[move.is].group !== 'stand' || (MOVES[other.move.is].side && MOVES[move.is].side))).forEach(end);
+        state.lasted = 0;
+        state.last = env.now();
+        if (MOVES[move.is].moment) {
+            state.out = !button;
+            if (state.detect.fired) {
+                state.detect.fired();
+            }
+        } else {
+            state.on = true;
+            state.button = button;
         }
-        return side === MOVES[move.is].side;
+        env.say(move.id);
+    };
+
+    /**
+     * What the body does of one gesture.
+     *
+     * @param {Object} state
+     * @param {Object} view handmoves.js createHands() step().
+     * @param {Object} about {low, neck, ahead, aimed, walks, id, may: whether it can begin}
+     * @param {number} dt Seconds.
+     */
+    const follow = (state, view, about, dt) => {
+        const {move, detect} = state;
+        const isDone = detect.now(view, state.on, about, dt);
+        if (state.button) {
+            return;
+        }
+        if (state.on) {
+            state.gone = isDone ? 0 : state.gone + dt;
+            if (!isDone && state.gone >= (MOVES[move.is].fades || 0) - EPSILON) {
+                end(state);
+            }
+            return;
+        }
+        if (MOVES[move.is].moment) {
+            // While something else was asked of the hands they were up and out for that.
+            state.out = about.asks || (state.out && !!detect.back && !detect.back(view, about));
+        }
+        const least = Math.max(move.lasts, detect.lasts ? detect.lasts(view) : 0);
+        state.lasted = isDone && about.may && !state.out ? state.lasted + dt : 0;
+        if (state.lasted > 0 && state.lasted >= least - EPSILON && env.now() - state.last >= AGAIN) {
+            begin(state, false);
+        }
     };
 
     const api = {
         /**
          * Once a frame.
          *
-         * @param {Object|null} pose In a headset: {eyes: [x, y, z], ahead: [x, z] (where the head looks, one long)}; null on a
-         *     screen, or while tracking is lost.
+         * @param {Object|null} pose In a headset: {eyes: [x, y, z], ahead: [x, z] (where the head looks, one long), hands: [{at,
+         *     side, busy}] (xrinput.js getPose())}; null on a screen, or while tracking is lost.
          * @param {Function} here fn(move) → whether it counts where one is
          * @param {number} dt Seconds.
+         * @param {Object} [now] {asks: whether something is open that the hands answer, walks: whether one goes with a stick or
+         *     keys, at(id) → [x, z] of a thing, place or person in the space of the pose, or null}
          */
-        step(pose, here, dt) {
-            states.filter((state) => state.on && !here(state.move)).forEach(end);
+        step(pose, here, dt, now = {}) {
+            states.filter((state) => state.on && (!here(state.move) || (state.move.is === 'still' && now.walks))).forEach(end);
             if (!pose) {
                 api.lost();
                 return;
@@ -230,24 +322,19 @@ export const createMoves = (moves, env) => {
             }
             before = eyes.slice();
             wait = Math.max(0, wait - dt);
-            const low = height.step(eyes[1], dt);
-            const neck = [eyes[0] - ahead[0] * NECK, eyes[2] - ahead[1] * NECK];
+            const about = {
+                low: height.step(eyes[1], dt),
+                neck: [eyes[0] - ahead[0] * NECK, eyes[2] - ahead[1] * NECK],
+                ahead: ahead,
+                walks: !!now.walks,
+            };
+            const view = hands.step(pose, dt);
+            about.aimed = !aims.length || !now.at ? '' : aimedAt(view, aims.filter(({move}) => here(move))
+                .map(({move}) => ({id: move.id, ease: move.ease, at: now.at(move.at)})));
             states.forEach((state) => {
-                const side = state.leaning ? state.leaning.step(neck, ahead, dt) : 0;
-                if (state.button) {
-                    return;
-                }
-                const done = isDone(state, low, side);
-                if (state.on) {
-                    if (!done) {
-                        end(state);
-                    }
-                    return;
-                }
-                state.lasted = done && !wait && here(state.move) ? state.lasted + dt : 0;
-                if (state.lasted >= state.move.lasts - EPSILON && env.now() - state.last >= AGAIN) {
-                    begin(state, false);
-                }
+                const asks = !!now.asks && !!MOVES[state.move.is].hands;
+                follow(state, view, Object.assign({id: state.move.id, asks: asks, may: !wait && !asks && here(state.move)}, about),
+                    dt);
             });
         },
 
@@ -255,10 +342,12 @@ export const createMoves = (moves, env) => {
         lost() {
             before = null;
             wait = KNOWN;
+            hands.lost();
             states.forEach((state) => {
                 state.lasted = 0;
-                if (state.leaning) {
-                    state.leaning.lost();
+                state.out = false;
+                if (state.detect.lost) {
+                    state.detect.lost();
                 }
                 if (state.on && !state.button) {
                     end(state);
@@ -269,6 +358,7 @@ export const createMoves = (moves, env) => {
         /** The headset has been taken off, or given to somebody else. */
         forget() {
             api.lost();
+            hands.forget();
             height = createHeight();
         },
 

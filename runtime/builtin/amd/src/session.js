@@ -37,6 +37,7 @@ import {createPreviewClock} from 'vrroomruntime_builtin/previewstate';
 import {doneBy} from 'vrroomruntime_builtin/bodymoves';
 import {handledBy} from 'vrroomruntime_builtin/handlesteps';
 import {heldBy} from 'vrroomruntime_builtin/held';
+import {shadowBy} from 'vrroomruntime_builtin/shadowplay';
 import {createLate} from 'vrroomruntime_builtin/late';
 import {ASK_AGAIN} from 'vrroomruntime_builtin/glitch';
 import {plainText, isClosedError, NOT_SENT} from 'vrroomruntime_builtin/util';
@@ -1509,7 +1510,7 @@ class Session {
         const list = lists[type] || scene.interactables;
         const things = Array.isArray(list) ? list : [];
         const item = things.find((x) => x.id === id)
-            || (type === 'object' ? handledBy(things, id) || heldBy(things, id) || doneBy(scene, id) : null);
+            || (type === 'object' ? handledBy(things, id) || heldBy(things, id) || doneBy(scene, id) || shadowBy(scene, id) : null);
         return item ? plainText(item.name || '') : '';
     }
 

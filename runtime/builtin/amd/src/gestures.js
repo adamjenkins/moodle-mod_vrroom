@@ -14,9 +14,10 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * The gestures of the room one is in (its "gestures", room_actions.php): what the body does in a headset, and what the buttons with
- * the author's names do everywhere. What counts is bodymoves.js; here is where one stands, what is recorded, and that on a screen
- * the view bends down and leans over, so that one sees under and round something. In a headset no gesture moves the view.
+ * The gestures of the room one is in (its "gestures", room_actions.php): what the body and the hands do in a headset, and what the
+ * buttons with the author's names do everywhere. What counts is bodymoves.js and handmoves.js; here is where one stands, what is
+ * recorded, and that on a screen the view bends down and leans over, so that one sees under and round something. In a headset no
+ * gesture moves the view.
  *
  * @module     vrroomruntime_builtin/gestures
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -34,11 +35,17 @@ const ASIDE = 0.35;
 /** @var {number} Whoever has gone further (m) than this leans no more. */
 const GONE = 0.4;
 
+/** @var {number} Whoever goes faster (m/s) or turns round faster (degrees a second) than this does not keep still. */
+const STEPS = 0.2;
+const TURNS = 10;
+
 /**
  * @param {Object} env {graph, scenes, events() (the attempt's, since the room last started), record(event, scene), locked(id),
  *     showLocked(id), said(text), words: {stop}, pose() (xrinput.js getPose(); null on a screen, and where only buttons count),
- *     paused() (a cut scene, a room that changes), inZone(id), feet() → [x, y, z], seated(), setStance(low, aside) (on a screen
- *     only), screen() → whether the room is on a screen, now() (ms; optional)}
+ *     paused() (a cut scene, a room that changes), inZone(id), there(id) → whether a thing, place or person is there now, at(id) →
+ *     [x, z] of it in the space of the pose, or null, asks() → whether something is open that hands answer (a reply, a menu),
+ *     feet() → [x, y, z] (in a headset: of its space), yaw() (degrees, on a screen), carried() (by a ride), seated(),
+ *     setStance(low, aside) (on a screen only), screen() → whether the room is on a screen, now() (ms; optional)}
  * @returns {Object}
  */
 export const createGestures = (env) => {
@@ -49,7 +56,25 @@ export const createGestures = (env) => {
     // Where one stood as the view last bent or leaned, and how: 'low aside'.
     let stood = null;
     let bent = '0 0';
-    const here = (move) => !move.zone || env.inZone(move.zone);
+    // Where one stood a frame ago.
+    let last = null;
+    const here = (move) => (!move.zone || env.inZone(move.zone)) && (!move.at || env.there(move.at));
+
+    /**
+     * Whether one goes or turns round, with a stick, keys or the mouse; not on a ride, which goes by itself.
+     *
+     * @param {number} dt Seconds.
+     * @returns {boolean}
+     */
+    const walks = (dt) => {
+        const [before, feet] = [last, {at: env.feet(), yaw: env.yaw()}];
+        last = env.carried() ? null : feet;
+        if (!before || !last || !(dt > 0)) {
+            return false;
+        }
+        const turned = Math.abs(((feet.yaw - before.yaw) % 360 + 540) % 360 - 180);
+        return Math.hypot(feet.at[0] - before.at[0], feet.at[2] - before.at[2]) / dt > STEPS || turned / dt > TURNS;
+    };
 
     /**
      * What has happened is recorded, when somebody waits for it.
@@ -85,6 +110,7 @@ export const createGestures = (env) => {
                 stand();
             }
             sceneid = String(doc.id);
+            last = null;
             list = movesOf(doc).filter((move) => moveEvents(move).some(asked));
             moves = createMoves(list, {say: say, now: typeof env.now === 'function' ? env.now : () => performance.now()});
             // The page was left with something under way: it is over.
@@ -92,8 +118,8 @@ export const createGestures = (env) => {
                 && (!event.scene || String(event.scene) === sceneid));
             list.forEach((move) => {
                 const [done, over] = moveEvents(move);
-                const last = before.filter((event) => event.id === done || event.id === over).pop();
-                if (last && last.id === done) {
+                const final = before.filter((event) => event.id === done || event.id === over).pop();
+                if (over && final && final.id === done) {
                     say(over);
                 }
             });
@@ -108,11 +134,11 @@ export const createGestures = (env) => {
             if (!list.length) {
                 return;
             }
-            moves.step(env.paused() ? null : env.pose(), here, dt);
+            moves.step(env.paused() ? null : env.pose(), here, dt, {asks: env.asks(), walks: walks(dt), at: env.at});
             if (stood && env.screen() && moves.stance().aside) {
                 const feet = env.feet();
                 if (Math.hypot(feet[0] - stood[0], feet[2] - stood[2]) > GONE) {
-                    moves.shown(() => true).filter(({move, on}) => on && move.is !== 'ducked')
+                    moves.shown(() => true).filter(({move, on}) => on && move.is.startsWith('leaned'))
                         .forEach(({move}) => moves.choose(move.id));
                 }
             }

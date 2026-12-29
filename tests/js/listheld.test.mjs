@@ -24,7 +24,7 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createListHeld, heldChoices, moveChoices} from '../../runtime/builtin/amd/src/listheld.js';
+import {createListHeld, heldChoices, moveChoices, shadowChoices} from '../../runtime/builtin/amd/src/listheld.js';
 
 const TRAY = {id: 'tray', kind: 'grabbable', name: 'The tray', physics: {mass: 1}, held: {level: true, fast: 0.9,
     names: {spilt: 'Spill it', tilted: 'Hold it crooked'}, tips: [{way: 'away', name: 'Nod'}],
@@ -93,6 +93,59 @@ test('Gestures: one at a time, and the button says how it ends', () => {
     assert.deepEqual(it.press('lean', ''), ['duck-over', 'lean']);
     assert.deepEqual(it.names(), ['Get down', 'Stop']);
     assert.deepEqual(it.press('lean', ''), ['lean-over']);
+});
+
+/**
+ * The list of a room with a lamp.
+ *
+ * @param {Object[]} [events] What was recorded before.
+ * @returns {Object}
+ */
+const attic = (events = []) => {
+    const it = {sent: [], hidden: new Set(), resets: 0};
+    const scene = {id: 'attic', interactables: [{id: 'dog', kind: 'grabbable', name: 'The dog', physics: {mass: 1}}],
+        gestures: [{id: 'in', is: 'toward', at: 'dog', name: 'Point at the dog'}, {id: 'up', is: 'arms-up', name: 'Arms up'},
+            {id: 'down', is: 'arms-down', name: 'Arms down'}],
+        shadow: {id: 'beam', lamp: [0, 1, 3], sheet: {position: [0, 1, 0], size: [2, 2]}, hands: {two: 'Both hands'},
+            things: [{object: 'dog', near: 'Near', far: 'Far'}]}};
+    const waits = ['in', 'up', 'up-over', 'down', 'beam-dog-near', 'beam-dog-far', 'beam-dog-off', 'beam-hands-two'];
+    assert.deepEqual(shadowChoices(scene).map((choice) => choice.id), ['dog:near', 'dog:far', 'hands:two']);
+    it.held = createListHeld([scene], {graph: {rules: waits.map((id) => ({on: {id: id}}))}, events: () => events, used: () => true,
+        record: (id) => {
+            it.sent.push(id);
+            return 'recorded';
+        }, locked: () => false, hidden: (id) => it.hidden.has(id), resets: () => it.resets, stop: () => 'Stop'});
+    it.press = (choice) => {
+        const result = it.held.press('attic', '', choice);
+        return result === 'done' ? it.sent.splice(0) : result;
+    };
+    it.on = () => it.held.choices('attic', '').filter((choice) => choice.on).map((choice) => choice.id);
+    return it;
+};
+
+test('What is done in a moment is done again; arms that go down are up no longer; nobody points at what is hidden', () => {
+    const it = attic();
+    assert.deepEqual([it.press('in'), it.press('in')], [['in'], ['in']]);
+    assert.deepEqual([it.press('up'), it.press('down')], [['up'], ['up-over', 'down']]);
+    it.hidden.add('dog');
+    assert.equal(it.press('in'), 'gone');
+});
+
+test('Held into the light until it is pressed again, near or far, and two things together', () => {
+    const it = attic();
+    assert.deepEqual([it.press('dog:near'), it.press('dog:far'), it.press('hands:two')],
+        [['beam-dog-near'], ['beam-dog-far'], ['beam-hands-two']]);
+    assert.deepEqual(it.on(), ['dog:far', 'hands:two']);
+    assert.deepEqual([it.press('dog:far'), it.press('hands:two')], [['beam-dog-off'], []]);
+    it.press('dog:near');
+    it.hidden.add('dog');
+    it.held.update();
+    assert.deepEqual([it.sent, it.press('dog:near')], [['beam-dog-off'], 'gone']);
+    const again = attic([{verb: 'interacted', id: 'beam-dog-near', scene: 'attic'}]);
+    assert.deepEqual(again.on(), ['dog:near']);
+    again.resets = 1;
+    again.held.update();
+    assert.deepEqual([again.on(), again.sent], [[], []]);
 });
 
 test('Only what somebody waits for is recorded; locked it says what is; hidden it is gone', () => {

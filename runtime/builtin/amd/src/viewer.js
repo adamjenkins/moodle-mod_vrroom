@@ -89,6 +89,7 @@ import {createRail, createShowing, createTourRide} from 'vrroomruntime_builtin/t
 import {createActionBar} from 'vrroomruntime_builtin/actionbar';
 import {createGestures} from 'vrroomruntime_builtin/gestures';
 import {createHeldThings} from 'vrroomruntime_builtin/heldthings';
+import {createShadowRoom} from 'vrroomruntime_builtin/shadowroom';
 import {createLying} from 'vrroomruntime_builtin/lieswith';
 import {createTourBar} from 'vrroomruntime_builtin/tourbar';
 import {createWorked} from 'vrroomruntime_builtin/worked';
@@ -1457,6 +1458,8 @@ const run = (p) => { // eslint-disable-line complexity
     // What is done with the things one carries (heldthings.js), what the body does (gestures.js), and the buttons for all that.
     let heldthings = null;
     let gestures = null;
+    // The shadow play of the room (shadowroom.js).
+    let shadows = null;
     let actionbar = null;
     // What lies on another thing and goes along with it.
     const lying = createLying(THREE, {root: () => current.handle.root, objectOf: (id) => objectOf(id)});
@@ -2109,6 +2112,7 @@ const run = (p) => { // eslint-disable-line complexity
             worked.enter(doc);
             heldthings.enter(doc);
             gestures.enter(doc);
+            shadows.enter(doc);
             applyRoomKind();
             placeAtSpawn(spawnid);
             if (typeof after === 'function') {
@@ -5608,6 +5612,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
             gestures.stop();
             heldthings.reset();
+            shadows.reset();
             xrmode = mode;
             // The head is somewhere of its own from now on: no step from where the visitor stood on the screen.
             portalwalk.placed();
@@ -5672,6 +5677,7 @@ const run = (p) => { // eslint-disable-line complexity
             const head = camera.getWorldPosition(new THREE.Vector3());
             const headyaw = userYaw() / DEG;
             gestures.stop();
+            shadows.reset();
             xrmode = null;
             placed = false;
             placement = null;
@@ -5939,6 +5945,21 @@ const run = (p) => { // eslint-disable-line complexity
         running: () => !!xrinput && xrinput.isRunning(),
     }, deeds));
     heldthings.enter(current.doc);
+    /**
+     * Where a thing, a person or the middle of a station is now.
+     *
+     * @param {string} id
+     * @returns {Object|null} THREE.Vector3 in the world
+     */
+    const placeInRoom = (id) => {
+        const zone = (current.doc.zones || []).find((one) => String(one.id) === id);
+        const at = zone ? zone.center : characters.placeOf(id);
+        if (at) {
+            return current.handle.root.localToWorld(new THREE.Vector3(...at.map(Number)));
+        }
+        const object = objectOf(id);
+        return object ? object.getWorldPosition(new THREE.Vector3()) : null;
+    };
     // Where a room is seen from outside, or from its middle only, the body says nothing: there are the buttons.
     const seenFromOutside = () => isPanorama() || xrmode === 'ar' || (xrmode === 'mr' && !placed);
     const movewords = {stop: ''};
@@ -5951,14 +5972,36 @@ const run = (p) => { // eslint-disable-line complexity
         pose: () => (seenFromOutside() ? null : poseNow()),
         paused: () => !!switching || cutscene.playing(),
         inZone: (id) => inside.has(id) || seenFromOutside(),
-        feet: () => controls.getPosition(),
+        there: (id) => !session.getState().hidden.has(id) && !characters.isHidden(id),
+        at: (id) => {
+            const place = placeInRoom(id);
+            return place ? rig.worldToLocal(place).toArray().filter((v, axis) => axis !== 1) : null;
+        },
+        asks: () => characters.isAsking() || [xrbag, xrmenu].some((card) => card && card.isOpen())
+            || !!(xrpanels && xrpanels.isOpen() && !xrpanels.isMessage()),
+        feet: () => (xrmode ? rig.position.toArray() : controls.getPosition()),
+        yaw: () => (xrmode ? 0 : controls.getYaw()),
+        carried: () => carriedAlong(),
         seated: () => seats.current() > 0,
         setStance: (low, aside) => controls.setStance(low, aside, reducedMotion()),
         screen: () => !xrmode,
     }, deeds));
     gestures.enter(current.doc);
+    shadows = createShadowRoom(THREE, Object.assign({
+        objectOf: (id) => objectOf(id),
+        hidden: (id) => session.getState().hidden.has(id),
+        resets: () => session.resets(),
+        holds: () => carry.holds(),
+        heldObject: (key) => (physics.get(key) || {object: null}).object,
+        pose: () => (seenFromOutside() ? null : poseNow()),
+        root: () => current.handle.root,
+        eyes: () => camera.getWorldPosition(new THREE.Vector3()),
+        paused: () => !!switching || cutscene.playing(),
+    }, deeds));
+    shadows.enter(current.doc);
     /**
-     * What one can do here now by a button: with the handle one is at, with what one carries, and with the body.
+     * What one can do here now by a button: with the handle one is at, with what one carries, in the light of a lamp, and with the
+     * body.
      *
      * @returns {Object[]} As actionbar.js show() has them
      */
@@ -5969,15 +6012,19 @@ const run = (p) => { // eslint-disable-line complexity
         const seen = !xrmode && keylast.target && keylast.target.item ? keylast.target.item.id : null;
         const handle = worked.shown(seen, camera.getWorldPosition(new THREE.Vector3()));
         const moves = gestures.shown();
+        const casts = shadows.shown();
         return [
             ...(handle ? [Object.assign(handle, {kind: 'handle', name: plainText(handle.name)})] : []),
             ...heldthings.shown().map((thing) => Object.assign(thing, {kind: 'held', name: plainText(thing.name)})),
+            ...(casts.length ? [{kind: 'shadow', id: '', name: '', choices: casts}] : []),
             ...(moves.length ? [{kind: 'move', id: '', name: '', choices: moves}] : []),
         ];
     };
     const doAction = (kind, id, choice) => {
         if (kind === 'move') {
             gestures.choose(choice);
+        } else if (kind === 'shadow') {
+            shadows.choose(choice);
         } else {
             (kind === 'held' ? heldthings : worked).choose(id, choice);
         }
@@ -6255,6 +6302,7 @@ const run = (p) => { // eslint-disable-line complexity
             worked.reset();
             heldthings.reset();
             gestures.stop();
+            shadows.reset();
             notes.forget();
             // The way back to the first room, if there is one, begins only now: what the start says waits for it.
             unseen.arrive();
@@ -6642,6 +6690,7 @@ const run = (p) => { // eslint-disable-line complexity
         heldthings.update(dt);
         gestures.update(dt);
         lying.update();
+        shadows.update(dt);
         if (typeof current.handle.declutter === 'function') {
             // In a headset no decluttering (each eye sees the labels apart): the room's labels are drawn as built.
             current.handle.declutter(xrmode ? null : viewCamera(), dt, canvas.clientHeight);
@@ -7271,6 +7320,7 @@ const run = (p) => { // eslint-disable-line complexity
             worked.dispose();
             heldthings.dispose();
             gestures.stop();
+            shadows.dispose();
             stage.removeEventListener('click', onHudClick);
             stage.removeEventListener('pointerdown', primeSound);
             stage.removeEventListener('keydown', primeSound);
