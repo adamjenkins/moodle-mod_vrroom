@@ -200,6 +200,33 @@ test('A room gets gestures, with names that follow what one does until others ar
     assert.equal(scene.gestures, undefined);
 });
 
+test('A hand is held out to something of the room; what a gesture of another kind has goes', () => {
+    const scene = kitchen();
+    const change = (path, raw) => applyGesture(scene, path, raw, STR, () => 'g-1');
+    change('add');
+    change('0.after', 'Stand up');
+    change('0.for', '1');
+    change('0.is', 'toward');
+    assert.deepEqual(scene.gestures, [{id: 'g-1', is: 'toward', name: 'Hold a hand out towards something', 'for': 1,
+        at: 'mirror'}]);
+    assert.deepEqual([change('0.at', 'nowhere'), change('0.at', 'crab')], [false, true]);
+    const paths = () => gestureFields(scene, STR, make).map((field) => field.path);
+    assert.deepEqual(paths(), ['gesture.title', 'gesture.0', 'gesture.0.is', 'gesture.0.name', 'gesture.0.at', 'gesture.0.zone',
+        'gesture.0.for', 'gesture.0.ease']);
+    assert.deepEqual(heldTargets(scene, WORDS), [{value: 'g-1', label: 'Hold a hand out towards something'}]);
+    assert.equal(graphReferences({scenes: [scene], graph: {objectives: [{type: 'interact', target: 'g-1'}]}},
+        new Set(['crab'])).length, 1, 'the task needs what the hand is held out to');
+    const before = JSON.parse(JSON.stringify({scenes: [scene]}));
+    scene.interactables = scene.interactables.filter((item) => item.id !== 'crab');
+    settleHeld(before, {scenes: [scene]});
+    assert.equal(scene.gestures, undefined);
+    change('add');
+    change('0.is', 'wave');
+    assert.equal(change('0.for', '1'), false, 'a wave has a time of its own');
+    assert.deepEqual(scene.gestures, [{id: 'g-1', is: 'wave', name: 'Wave'}]);
+    assert.equal(applyGesture({gestures: [{id: 'a', is: 'wave', name: 'Wave'}]}, '0.is', 'toward', STR), false, 'to nothing');
+});
+
 test('Tasks and rules are offered all of it, and need the thing and the gesture', () => {
     const {scene} = made('tray', ['level', true], ['tipadd', ''], ['name.spilt', 'Spill it'], ['shield.left', 'Shield it']);
     scene.gestures = [{id: 'duck', is: 'ducked', name: 'Get down', after: 'Stand up'},

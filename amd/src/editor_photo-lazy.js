@@ -223,6 +223,7 @@ export const makePhotoScene = (scene, fileref, from, graph) => {
         .filter((item) => !item || item.kind !== 'exhibit');
     scene.roleplaces = [];
     takeOff(scene);
+    delete scene.shadow;
     const env = scene.environment || {};
     const wasphoto = env.type === 'panorama';
     const northoffset = wasphoto && Number.isFinite(Number(env.northoffset)) ? Number(env.northoffset) : 0;

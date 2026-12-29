@@ -35,6 +35,7 @@ import {heldTargets} from 'mod_vrroom/editor_held-lazy';
 import {exhibitTargets, rideTargets} from 'mod_vrroom/editor_model-lazy';
 import {MOVE_PLACE, movablesOf, moveOf, movePlaces, setMove} from 'mod_vrroom/editor_moves-lazy';
 import {hasLine} from 'mod_vrroom/editor_lines-lazy';
+import {shadowTargets} from 'mod_vrroom/editor_shadow-lazy';
 import {strikeOptions, strikeTargets} from 'mod_vrroom/editor_strikes-lazy';
 import Templates from 'core/templates';
 import {getStrings} from 'core/str';
@@ -109,6 +110,7 @@ const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weat
     'logicanygoal',
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
     'handleturning', 'handlestopped', 'heldtilted', 'heldlevel', 'heldspilt', 'heldhasty', 'heldshieldoff', 'gestureover',
+    'shadowoff', 'shadowhandsoff',
     'logicstrikeplace', 'logicstruck', 'logicdrawon', 'logicdrawnext',
     'logicrideat', 'logicrideleft', 'logicridestop', 'logicridestopn',
     'logicmoveplace', 'logicmoveover', 'editorpositionx', 'editorpositiony', 'editorpositionz',
@@ -577,7 +579,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         strikeTargets(scene, str.logicstruck),
         handleTargets(scene, {turning: str.handleturning, stopped: str.handlestopped}),
         heldTargets(scene, {tilted: str.heldtilted, level: str.heldlevel, spilt: str.heldspilt, hasty: str.heldhasty,
-            shieldoff: str.heldshieldoff, over: str.gestureover}));
+            shieldoff: str.heldshieldoff, over: str.gestureover}),
+        shadowTargets(scene, {off: str.shadowoff, handsoff: str.shadowhandsoff}).map(({value, label}) => ({value, label})));
     // The things that go along a line, and the stops of one.
     const ridesOf = (scene) => interactablesOf({interactables: list(scene.interactables).filter(hasLine)});
     const rideStops = (doc, id) => {

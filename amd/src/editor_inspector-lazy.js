@@ -43,6 +43,7 @@ import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, placementOf, setPl
 import {KIND as ROOMLABEL, MAX_COORD, MAX_SIZE, MAX_TEXT, MIN_SIZE, clampSize, setLabelField}
     from 'mod_vrroom/editor_roomlabels-lazy';
 import {DISC_STRINGS, applyDisc, discFields} from 'mod_vrroom/editor_skydisc-lazy';
+import {SHADOW_STRINGS, applyShadow, shadowFields} from 'mod_vrroom/editor_shadow-lazy';
 import {STRIKE_STRINGS, applyStrike, strikeFields} from 'mod_vrroom/editor_strikes-lazy';
 import {HANDLE_STRINGS, applyHandle, handleFields, hasHandle, mayHandle} from 'mod_vrroom/editor_handles-lazy';
 import {HELD_STRINGS, applyGesture, applyHeld, gestureFields, heldFields} from 'mod_vrroom/editor_held-lazy';
@@ -86,7 +87,7 @@ const STRINGKEYS = [
     'editorphysicssource', 'editorphysicssource_none', 'editorphysicssource_water', 'editorphysicsplate',
     'editorphysicsplateweight', 'editorphysicsplateopens', 'editorphysicsscenecalm', 'editorphysicscountlarge',
     'editorphysicsgapzero', 'editorguidesroom', 'editorportalbeyond', 'editorportalframe', ...LINE_STRINGS, ...STRIKE_STRINGS,
-    ...DISC_STRINGS, ...HANDLE_STRINGS, ...HELD_STRINGS,
+    ...DISC_STRINGS, ...HANDLE_STRINGS, ...HELD_STRINGS, ...SHADOW_STRINGS,
 ];
 
 /** @var {number} Most people a thing too heavy for one may need (scene_validator::MAX_NEEDS). */
@@ -959,6 +960,7 @@ const start = (container, model, context, str) => {
                 // No AR in a photo room.
                 return {heading: kindlabels.environment, fields: fields, candelete: false, canduplicate: false};
             }
+            fields.push(...shadowFields(scene, str, {field: field, option: option}));
             // The room's role-play places: the activity's own once moved or re-worded; this brings the room's back.
             const roomplaces = envkey !== null && context.presets[envkey] && Array.isArray(context.presets[envkey].roleplaces)
                 ? context.presets[envkey].roleplaces : [];
@@ -1339,6 +1341,8 @@ const start = (container, model, context, str) => {
                 return applyHeld(scene, target, path.slice('held.'.length), raw, str);
             case 'gesture':
                 return applyGesture(scene, path.slice('gesture.'.length), raw, str, model.newId);
+            case 'shadow':
+                return applyShadow(scene, path.slice('shadow.'.length), raw, str, model.newId);
             case 'skydisc':
                 return isObject(scene.environment)
                     && applyDisc(scene.environment, roomOf(scene.environment), path.slice('skydisc.'.length), raw);
@@ -1776,8 +1780,8 @@ const start = (container, model, context, str) => {
     };
     /**
      * A button of a ride's way: add or take out a point, or put one (or where one gets off) where the teacher clicks in the room.
-     * Or one of a handle, of a thing in the hand or of the room's gestures (its name begins with what it is of): add or take out a
-     * stop, what changes with it, a movement or a gesture.
+     * Or one of a handle, of a thing in the hand, or of the room's gestures or shadow play (its name begins with what it is of):
+     * add or take out a stop, what changes with it, a movement or a gesture.
      *
      * @param {HTMLElement} button
      */
@@ -1792,7 +1796,7 @@ const start = (container, model, context, str) => {
         const labelled = editLabel(displayName(changing), ref.scene, null);
         Promise.all([pick ? context.actions.pickPoint() : '', labelled]).then(([at, label]) => {
             if (at !== null && at !== undefined && !destroyed) {
-                const type = ['handle', 'held', 'gesture'].find((one) => name.startsWith(`${one}.`)) || 'line';
+                const type = ['handle', 'held', 'gesture', 'shadow'].find((one) => name.startsWith(`${one}.`)) || 'line';
                 transactAndReport(label, (draft) => apply(draft, ref, type === 'line' ? `line.${name}` : name, type, at), '');
             }
             if (at !== undefined) {

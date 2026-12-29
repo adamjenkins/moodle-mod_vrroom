@@ -32,6 +32,7 @@
 import {forgetPlaces, targets} from 'mod_vrroom/editor_dialogue-lazy';
 import {handleTargets} from 'mod_vrroom/editor_handles-lazy';
 import {heldTargets} from 'mod_vrroom/editor_held-lazy';
+import {shadowTargets} from 'mod_vrroom/editor_shadow-lazy';
 import {isExhibitUntouched, isPlaceUntouched, rideTargets} from 'mod_vrroom/editor_model-lazy';
 
 /**
@@ -979,13 +980,16 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
  */
 export const graphReferences = (doc, ids, sceneids = new Set()) => {
     const graph = doc && doc.graph && typeof doc.graph === 'object' ? doc.graph : {};
-    // A ride along a line goes with its stops, a thing with what hands do with it, a gesture with its end: tasks and rules name
-    // them by ids of their own.
+    // A ride along a line goes with its stops, a thing with what hands do with it, the hand held out to it and its shadow, a
+    // gesture with its end: tasks and rules name them by ids of their own.
     const stops = list(doc && doc.scenes).filter(Boolean).flatMap((scene) => {
         const gone = {interactables: list(scene.interactables).filter((item) => item && ids.has(String(item.id)))};
-        gone.gestures = list(scene.gestures).filter((gesture) => gesture && ids.has(String(gesture.id)));
+        gone.gestures = list(scene.gestures).filter((gesture) => gesture
+            && [gesture.id, gesture.at].some((id) => ids.has(String(id))));
+        const isPlayGone = !!scene.shadow && ids.has(String(scene.shadow.id));
+        const cast = shadowTargets(scene, {off: '', handsoff: ''}).filter((one) => isPlayGone || ids.has(one.thing));
         return rideTargets(gone, {at: '', left: '', stop: ''}).concat(handleTargets(gone, {turning: '', stopped: ''}),
-            heldTargets(gone, {}));
+            heldTargets(gone, {}), cast);
     });
     const all = new Set([...ids, ...stops.map((stop) => stop.value)]);
     const has = (value) => value !== null && value !== undefined && all.has(String(value));
@@ -1059,6 +1063,9 @@ export const idsOfScene = (scene) => {
             }
         });
     });
+    if (scene.shadow && scene.shadow.id) {
+        ids.add(String(scene.shadow.id));
+    }
     return ids;
 };
 

@@ -40,9 +40,9 @@ const KINDS = Object.keys(MOVES);
 const kindWord = (is) => `editorgesturekind_${is.replace('-', '')}`;
 
 /** @var {string[]} The strings of the fields. */
-export const HELD_STRINGS = ['editorgesture', 'editorgestureadd', 'editorgestureafter', 'editorgestureease', 'editorgesturefor',
-    'editorgestureis', 'editorgestures', ...KINDS.map(kindWord), 'editorheld', 'editorheldbutton', 'editorheldfast',
-    'editorheldfastfrom', 'editorheldhastyname', 'editorheldlevel', 'editorheldon', 'editornothing',
+export const HELD_STRINGS = ['editorgesture', 'editorgestureadd', 'editorgestureafter', 'editorgestureat', 'editorgestureease',
+    'editorgesturefor', 'editorgestureis', 'editorgestures', ...KINDS.map(kindWord), 'editorheld', 'editorheldbutton',
+    'editorheldfast', 'editorheldfastfrom', 'editorheldhastyname', 'editorheldlevel', 'editorheldon', 'editornothing',
     ...SIDES.map((side) => `editorheldshield_${side}`), 'editorheldspilt', 'editorheldspiltname', 'editorheldtilted',
     'editorheldtiltedname', 'editorheldtip', 'editorheldtipadd', 'editorheldtips', 'editorheldway',
     ...WAYS.map((way) => `editorheldway_${way}`), 'editorhandlebutton', 'editornozone', 'editorrideremove', 'editorzone'];
@@ -51,6 +51,7 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
 const within = (raw, [least, most]) => String(raw).trim() !== '' && Number(raw) >= least && Number(raw) <= most;
 const wordsOf = (raw) => String(raw ?? '').trim().slice(0, HELD.name);
+const nameOf = (thing) => String(thing.name || thing.id);
 const isHeldKind = (object) => isObject(object) && ['model', 'grabbable'].includes(object.kind);
 
 /**
@@ -336,10 +337,35 @@ export const applyHeld = (scene, object, path, raw, str) => { // eslint-disable-
 };
 
 /**
+ * What a hand can be held out to: the zones, things and people of a room (as room_places::pointable()).
+ *
+ * @param {Object} scene The room.
+ * @returns {Object[]}
+ */
+const aimsOf = (scene) => ['zones', 'interactables', 'characters'].flatMap((key) => list(scene[key]))
+    .filter((one) => isObject(one) && one.id);
+
+// What a gesture of this kind does not have goes; what it needs is there.
+const settleKind = (scene, gesture) => {
+    const kind = MOVES[gesture.is] || {};
+    if (!kind.at) {
+        delete gesture.at;
+    } else if (!aimsOf(scene).some((one) => String(one.id) === gesture.at)) {
+        gesture.at = String(aimsOf(scene)[0].id);
+    }
+    if (kind.moment) {
+        delete gesture.after;
+    }
+    if (!kind.lasts || gesture.for === kind.lasts) {
+        delete gesture.for;
+    }
+};
+
+/**
  * Change one thing of a room's gestures.
  *
  * @param {Object} scene The room (changed).
- * @param {string} path add | remove.<n> | <n>.is | .name | .after | .zone | .for | .ease
+ * @param {string} path add | remove.<n> | <n>.is | .name | .after | .at | .zone | .for | .ease
  * @param {*} raw The value.
  * @param {Object} str HELD_STRINGS.
  * @param {Function} newId (prefix) → a new id
@@ -352,8 +378,11 @@ export const applyGesture = (scene, path, raw, str, newId) => { // eslint-disabl
         if (gestures.length >= HELD.gestures) {
             return false;
         }
-        const is = KINDS.find((kind) => !gestures.some((one) => one && one.is === kind)) || KINDS[0];
-        scene.gestures = gestures.concat([{id: newId('g'), is: is, name: str[kindWord(is)]}]);
+        const is = KINDS.find((kind) => !gestures.some((one) => one && one.is === kind)
+            && (!MOVES[kind].at || aimsOf(scene).length)) || KINDS[0];
+        const added = {id: newId('g'), is: is, name: str[kindWord(is)]};
+        settleKind(scene, added);
+        scene.gestures = gestures.concat([added]);
         return true;
     }
     const gesture = gestures[Number(first === 'remove' ? second : first)];
@@ -369,19 +398,26 @@ export const applyGesture = (scene, path, raw, str, newId) => { // eslint-disabl
     }
     switch (second) {
         case 'is':
-            if (!KINDS.includes(raw)) {
+            if (!KINDS.includes(raw) || (MOVES[raw].at && !aimsOf(scene).length)) {
                 return false;
             }
             if (KINDS.includes(gesture.is) && gesture.name === str[kindWord(gesture.is)]) {
                 gesture.name = str[kindWord(raw)];
             }
             gesture.is = raw;
+            settleKind(scene, gesture);
             return true;
         case 'name':
             if (!wordsOf(raw)) {
                 return false;
             }
             gesture.name = wordsOf(raw);
+            return true;
+        case 'at':
+            if (!(MOVES[gesture.is] || {}).at || !aimsOf(scene).some((one) => String(one.id) === raw)) {
+                return false;
+            }
+            gesture.at = raw;
             return true;
         case 'after':
             setWords(gesture, 'after', raw);
@@ -398,7 +434,7 @@ export const applyGesture = (scene, path, raw, str, newId) => { // eslint-disabl
             return true;
         case 'for':
         case 'ease':
-            if (!within(raw, HELD[second])) {
+            if (!within(raw, HELD[second]) || (second === 'for' && !(MOVES[gesture.is] || {}).lasts)) {
                 return false;
             }
             if (Number(raw) === (second === 'ease' ? 1 : (MOVES[gesture.is] || {}).lasts)) {
@@ -427,7 +463,7 @@ export const takeOff = (scene) => {
 
 /**
  * After any change of the document: what lay on a thing that is gone stays where it was seen, what can no longer be carried is not
- * tilted, and a gesture counts everywhere when its place is gone.
+ * tilted, a gesture counts everywhere when its place is gone, and a hand is held out to nothing that is gone.
  *
  * @param {Object} before The document as it was.
  * @param {Object} doc The document (changed).
@@ -450,6 +486,13 @@ export const settleHeld = (before, doc) => {
         });
         list(scene.gestures).filter((gesture) => isObject(gesture) && gesture.zone
             && !list(scene.zones).some((zone) => zone && zone.id === gesture.zone)).forEach((gesture) => delete gesture.zone);
+        if (list(scene.gestures).some((gesture) => isObject(gesture) && gesture.at)) {
+            const aims = new Set(aimsOf(scene).map((one) => String(one.id)));
+            scene.gestures = scene.gestures.filter((gesture) => !isObject(gesture) || !gesture.at || aims.has(String(gesture.at)));
+            if (!scene.gestures.length) {
+                delete scene.gestures;
+            }
+        }
     });
 };
 
@@ -470,7 +513,7 @@ export const heldTargets = (scene, words) => {
         });
     }).concat(movesOf(scene).flatMap((move) => {
         const [done, over] = moveEvents(move);
-        return [{value: done, label: move.name}, {value: over, label: move.after || say('over', move.name)}];
+        return [{value: done, label: move.name}].concat(over ? [{value: over, label: move.after || say('over', move.name)}] : []);
     }));
 };
 
@@ -489,8 +532,6 @@ const builders = (type, make) => {
         button: (name, label, of = '') => ({name: `${type}.${name}`, label: label, title: of ? `${of}: ${label}` : label}),
     };
 };
-
-const nameOf = (thing) => String(thing.name || thing.id);
 
 /**
  * The fields of a thing for the hand.
@@ -563,6 +604,7 @@ export const gestureFields = (scene, str, make) => {
     const fields = [title('title', str.editorgestures,
         gestures.length < HELD.gestures ? [button('add', str.editorgestureadd)] : [])];
     const zones = list(scene.zones).filter(isObject).map((zone) => [String(zone.id), nameOf(zone)]);
+    const aims = aimsOf(scene).map((one) => [String(one.id), nameOf(one)]);
     gestures.forEach((gesture, i) => {
         if (!isObject(gesture)) {
             return;
@@ -570,16 +612,25 @@ export const gestureFields = (scene, str, make) => {
         const name = str.editorgesture.replace('{$a}', String(i + 1));
         const own = (label) => `${name}: ${label}`;
         fields.push(title(`${i}`, name, [button(`remove.${i}`, str.editorrideremove, name)]),
-            choice(`${i}.is`, own(str.editorgestureis), KINDS.map((kind) => [kind, str[kindWord(kind)]]), gesture.is),
-            text(`${i}.name`, own(str.editorhandlebutton), gesture.name),
-            text(`${i}.after`, own(str.editorgestureafter), gesture.after));
+            choice(`${i}.is`, own(str.editorgestureis), KINDS.filter((kind) => !MOVES[kind].at || aims.length)
+                .map((kind) => [kind, str[kindWord(kind)]]), gesture.is),
+            text(`${i}.name`, own(str.editorhandlebutton), gesture.name));
+        const kind = MOVES[gesture.is] || {};
+        if (kind.at) {
+            fields.push(choice(`${i}.at`, own(str.editorgestureat), aims, String(gesture.at || '')));
+        }
+        if (!kind.moment) {
+            fields.push(text(`${i}.after`, own(str.editorgestureafter), gesture.after));
+        }
         if (zones.length) {
             fields.push(choice(`${i}.zone`, own(str.editorzone), [['', str.editornozone]].concat(zones),
                 String(gesture.zone || '')));
         }
-        const lasts = gesture.for ?? (MOVES[gesture.is] || {}).lasts ?? '';
-        fields.push(number(`${i}.for`, own(str.editorgesturefor), lasts, HELD.for, 'any'),
-            number(`${i}.ease`, own(str.editorgestureease), gesture.ease ?? 1, HELD.ease, '0.1'));
+        // (A wave has a time of its own.)
+        if (kind.lasts !== 0) {
+            fields.push(number(`${i}.for`, own(str.editorgesturefor), gesture.for ?? kind.lasts ?? '', HELD.for, 'any'));
+        }
+        fields.push(number(`${i}.ease`, own(str.editorgestureease), gesture.ease ?? 1, HELD.ease, '0.1'));
     });
     return fields;
 };

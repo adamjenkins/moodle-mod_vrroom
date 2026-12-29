@@ -31,6 +31,7 @@ import {eventId} from 'vrroomruntime_builtin/exhibit';
 import {settleHandles} from 'mod_vrroom/editor_handles-lazy';
 import {settleHeld} from 'mod_vrroom/editor_held-lazy';
 import {hasLine, settleLines} from 'mod_vrroom/editor_lines-lazy';
+import {settleShadow} from 'mod_vrroom/editor_shadow-lazy';
 import {settleStrikes} from 'mod_vrroom/editor_strikes-lazy';
 
 /** Most undo steps kept. */
@@ -334,6 +335,9 @@ export const allIds = (doc) => {
                 }
             });
         });
+        if (scene.shadow && scene.shadow.id) {
+            ids.add(scene.shadow.id);
+        }
     });
     return ids;
 };
@@ -413,6 +417,7 @@ export const createModel = (initial) => {
             settleStrikes(current, draft);
             settleHandles(draft);
             settleHeld(current, draft);
+            settleShadow(draft);
             past.push({label: label, doc: current});
             if (past.length > MAXHISTORY) {
                 past = past.slice(past.length - MAXHISTORY);
