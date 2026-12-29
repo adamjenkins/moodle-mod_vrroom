@@ -171,10 +171,14 @@ final class room_actions_test extends \advanced_testcase {
      * What is done with a thing has an id of at most 64 characters, which nothing else in the room has.
      */
     public function test_ids(): void {
-        $this->assertSame(['lever-at-up' => 'Push the lever up', 'lever-at-down' => 'Pull the lever down'],
-            room_actions::names(self::scene()));
-        $this->assertSame(['lever-turning' => 'Turn the pipe: turning', 'lever-stopped' => 'Turn the pipe: stopped'],
-            room_actions::names(self::scene(self::PIPE)));
+        $this->assertSame(
+            ['lever-at-up' => 'Push the lever up', 'lever-at-down' => 'Pull the lever down'],
+            room_actions::names(self::scene())
+        );
+        $this->assertSame(
+            ['lever-turning' => 'Turn the pipe: turning', 'lever-stopped' => 'Turn the pipe: stopped'],
+            room_actions::names(self::scene(self::PIPE))
+        );
         $this->assertSame([], room_actions::event_ids(scene_validator_test::valid_scene()));
         $this->assertSame([], room_actions::event_ids(null));
 
@@ -209,11 +213,16 @@ final class room_actions_test extends \advanced_testcase {
             ['id' => 'o1', 'type' => 'interact', 'title' => 'Pull', 'target' => $id, 'points' => 1, 'required' => true]],
             'rules' => [['id' => 'r1', 'on' => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object', 'id' => $id],
                 'once' => false, 'actions' => [['do' => 'finish']]]]];
-        $errors = fn(string $id) => array_filter(\mod_vrroom\local\story\checker::check([self::scene()], $graph($id)),
-            fn($problem) => $problem['severity'] === 'error');
-        $this->assertSame([], editor_manager::cross_check([self::scene()], $graph('lever-at-down'), []));
+        $errors = fn(string $id) => array_filter(
+            \mod_vrroom\local\story\checker::check([self::scene()], $graph($id)),
+            fn($problem) => $problem['severity'] === 'error'
+        );
+        // Its question asks for a slot no task of this graph answers.
+        $scene = self::scene();
+        unset($scene['interactables'][0]['content']['question']);
+        $this->assertSame([], editor_manager::cross_check([$scene], $graph('lever-at-down'), []));
         $this->assertSame([], $errors('lever-at-down'));
-        $this->assertNotSame([], editor_manager::cross_check([self::scene()], $graph('lever-at-sideways'), []));
+        $this->assertNotSame([], editor_manager::cross_check([$scene], $graph('lever-at-sideways'), []));
         $this->assertNotSame([], $errors('lever-at-sideways'));
     }
 
@@ -273,14 +282,20 @@ final class room_actions_test extends \advanced_testcase {
             'too slow to be hasty' => $held(['fast' => 0.2], ".fast{$number}0.3 to 3"),
             'no way' => $held(['tips' => []], ".tips {$ways}"),
             'another way' => $held(['tips' => [['way' => 'up', 'name' => 'Up']]], ".tips[0] {$ways}"),
-            'one way twice' => $held(['tips' => [['way' => 'back', 'name' => 'A'], ['way' => 'back', 'name' => 'B']]],
-                ".tips[1] {$ways}"),
+            'one way twice' => $held(
+                ['tips' => [['way' => 'back', 'name' => 'A'], ['way' => 'back', 'name' => 'B']]],
+                ".tips[1] {$ways}"
+            ),
             'a way without a name' => $held(['tips' => [['way' => 'back']]], '.tips[0].name must be a text of 1 to 80 characters'),
-            'a hand above it' => $held(['shield' => ['above' => 'Hand above']],
-                '.shield must have a name for left, for right or for both, and nothing else'),
+            'a hand above it' => $held(
+                ['shield' => ['above' => 'Hand above']],
+                '.shield must have a name for left, for right or for both, and nothing else'
+            ),
             'a side without a name' => $held(['shield' => ['left' => '']], '.shield.left must be a text of 1 to 80 characters'),
-            'a name for what cannot happen' => $held(['fast' => 1, 'names' => ['spilt' => 'Spill it']],
-                '.names may name tilted and spilt (with level) and hasty (with fast) only'),
+            'a name for what cannot happen' => $held(
+                ['fast' => 1, 'names' => ['spilt' => 'Spill it']],
+                '.names may name tilted and spilt (with level) and hasty (with fast) only'
+            ),
             'nobody can carry it' => [['physics' => ['mass' => 1, 'carry' => false]], [], $only],
             'a button without words' => [['button' => ' '], [], 'interactables[0].button must be a text of 1 to 80 characters'],
             'on nothing' => [[], ['with' => 'table'], 'interactables[1].with must name another thing of the room by its id'],
@@ -386,8 +401,10 @@ final class room_actions_test extends \advanced_testcase {
         }
         $scene['gestures'][] = ['id' => 'to', 'is' => 'toward', 'at' => 'z-1', 'name' => 'To the vase'];
         $this->assertSame([], scene_validator::validate($scene));
-        $this->assertSame(['arms-up', 'arms-up-over', 'arms-down', 'arms-out', 'arms-out-over', 'wave', 'still', 'still-over', 'to'],
-            array_keys(room_actions::names($scene)));
+        $this->assertSame(
+            ['arms-up', 'arms-up-over', 'arms-down', 'arms-out', 'arms-out-over', 'wave', 'still', 'still-over', 'to'],
+            array_keys(room_actions::names($scene))
+        );
         foreach (['m-1', 'z-2'] as $at) {
             $scene['gestures'][5]['at'] = $at;
             $this->assertSame([], scene_validator::validate($scene));
@@ -410,12 +427,14 @@ final class room_actions_test extends \advanced_testcase {
     private static function attic(array $change = []): array {
         $scene = scene_validator_test::valid_scene();
         $scene['interactables'][1] = ['id' => 'dog', 'name' => 'The dog'] + $scene['interactables'][1];
-        $scene['shadow'] = array_filter($change + ['id' => 'beam', 'lamp' => [0, 1.5, 3],
+        $scene['shadow'] = array_filter(
+            $change + ['id' => 'beam', 'lamp' => [0, 1.5, 3],
             'sheet' => ['position' => [0, 2.2, -4], 'rotation' => [0, 0, 0], 'size' => [5, 3]],
             'hands' => ['two' => 'Hold up both hands'],
             'things' => [['object' => 'dog', 'near' => 'Hold the dog near the lamp', 'far' => 'Hold it near the sheet']]],
-            fn($value) => $value !== null);
-        return $scene;
+            fn($value) => $value !== null
+        );
+            return $scene;
     }
 
     /**
@@ -460,7 +479,8 @@ final class room_actions_test extends \advanced_testcase {
             'three hands' => [['hands' => ['three' => 'x']], 'shadow.hands must have a name for at least one of: one, two'],
             'an empty name' => [['hands' => ['one' => '']], 'shadow.hands.one'],
             'no things' => [['things' => []], 'shadow.things must be a list of 1 to 12 things'],
-            'a thing that is not there' => [['things' => [['object' => 'cat', 'near' => 'x']]], 'shadow.things[0].object must name'],
+            'a thing that is not there' => [['things' => [['object' => 'cat', 'near' => 'x']]],
+                'shadow.things[0].object must name'],
             'a picture' => [['things' => [['object' => 'i-2', 'near' => 'x']]], 'shadow.things[0].object must name'],
             'the same twice' => [['things' => [$dog, $dog]], 'shadow.things[1].object must name'],
             'a thing without a name' => [['things' => [['object' => 'dog']]], 'at least one of: near, far'],
@@ -516,10 +536,14 @@ final class room_actions_test extends \advanced_testcase {
         $graph = fn(string $id) => ['schema' => 'vrroom-graph/1', 'hidden' => [], 'objectives' => [
             ['id' => 'o1', 'type' => 'interact', 'title' => 'Do it', 'target' => $id, 'points' => 1, 'required' => true]],
             'rules' => []];
-        $errors = fn(string $id) => array_filter(\mod_vrroom\local\story\checker::check([$scene], $graph($id)),
-            fn($problem) => $problem['severity'] === 'error');
-        foreach (['tray-spilt', 'tray-hasty', 'tray-tipped-away', 'tray-shield-off', 'duck', 'duck-over', 'hello', 'beam-tray-far',
-            'beam-tray-off', 'beam-hands-two'] as $id) {
+        $errors = fn(string $id) => array_filter(
+            \mod_vrroom\local\story\checker::check([$scene], $graph($id)),
+            fn($problem) => $problem['severity'] === 'error'
+        );
+        foreach (
+            ['tray-spilt', 'tray-hasty', 'tray-tipped-away', 'tray-shield-off', 'duck', 'duck-over', 'hello', 'beam-tray-far',
+            'beam-tray-off', 'beam-hands-two'] as $id
+        ) {
             $this->assertSame([], editor_manager::cross_check([$scene], $graph($id), []), $id);
             $this->assertSame([], $errors($id), $id);
         }

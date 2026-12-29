@@ -257,8 +257,8 @@ final class world_story_test extends \advanced_testcase {
     }
 
     /**
-     * Added a second time, a gesture, its zone, what it is made towards, what lies on a thing and a shadow play keep what they name,
-     * by their new ids.
+     * Added a second time, a gesture, its zone, what it is made towards, what lies on a thing and a shadow play keep what they
+     * name, by their new ids.
      */
     public function test_gestures_and_what_lies_on_a_thing_follow_the_renamed_ids(): void {
         $this->resetAfterTest();

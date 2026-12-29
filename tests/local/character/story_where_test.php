@@ -35,7 +35,7 @@ final class story_where_test extends \basic_testcase {
             ['id' => 'pizza-machine', 'kind' => 'exhibit', 'name' => 'Fraction wheels'],
             ['id' => 'juice-goal-bell', 'kind' => 'model', 'name' => 'The bell'],
             ['id' => 'lever', 'kind' => 'model', 'name' => 'The lever', 'handle' => ['stops' => [['id' => 'down']]]],
-        ], 'shadow' => ['id' => 'beam', 'hands' => ['two' => 'Both hands'],
+            ], 'shadow' => ['id' => 'beam', 'hands' => ['two' => 'Both hands'],
             'things' => [['object' => 'lever', 'near' => 'Near']]]]];
         $where = new \ReflectionMethod(story::class, 'where');
         $of = fn(string $target) => $where->invoke(null, $scenes, [], ['target' => $target]);

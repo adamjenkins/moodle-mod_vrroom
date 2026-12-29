@@ -558,7 +558,7 @@ final class world_importer {
                     }
                     $old = $object['id'];
                     $most = room_actions::max_id($object);
-                    // (The id of what its shadow does holds its own and the shadow play's.)
+                    // The id of what its shadow does holds its own and the shadow play's.
                     $most = isset($casters[$old]) ? min($most, room_actions::SHADOW_THING_ID) : $most;
                     $new = self::free_id($old, $this->usedids, $most);
                     $scene[$list][$k]['id'] = $new;

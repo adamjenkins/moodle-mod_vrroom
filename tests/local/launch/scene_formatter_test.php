@@ -113,7 +113,8 @@ final class scene_formatter_test extends \advanced_testcase {
     }
 
     /**
-     * The names of the places lightning strikes, of a ride's stops and of what hands do go through the filters as every other name does.
+     * The names of the places lightning strikes, of a ride's stops and of what hands do go through the filters as every other
+     * name does.
      */
     public function test_names_of_strikes_and_stops_are_filtered(): void {
         $setup = $this->setup_activity();
@@ -145,8 +146,10 @@ final class scene_formatter_test extends \advanced_testcase {
             'shield' => ['left' => 'Oak']], $shown['interactables'][3]['held']);
         $this->assertSame([['id' => 'duck', 'is' => 'ducked', 'name' => 'Oak', 'after' => 'Oak'],
             ['id' => 'lean', 'name' => 'Oak']], $shown['gestures']);
-        $this->assertSame(['id' => 'beam', 'hands' => ['two' => 'Oak'], 'things' => [['object' => 'tray', 'near' => 'Oak']]],
-            $shown['shadow']);
+        $this->assertSame(
+            ['id' => 'beam', 'hands' => ['two' => 'Oak'], 'things' => [['object' => 'tray', 'near' => 'Oak']]],
+            $shown['shadow']
+        );
     }
 
     /**

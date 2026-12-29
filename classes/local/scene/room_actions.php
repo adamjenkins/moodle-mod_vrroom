@@ -243,7 +243,7 @@ final class room_actions {
         if ($level === true) {
             return;
         }
-        // (An empty object is read as an empty list: the usual limits.)
+        // An empty object is read as an empty list: the usual limits.
         if (!is_array($level) || ($level !== [] && array_is_list($level))) {
             $errors[] = get_string('scenecheck_not_object', 'mod_vrroom', $where);
             return;
@@ -687,7 +687,7 @@ final class room_actions {
             $object = $move['object'] ?? null;
             // With a shape key it is that which changes, else the thing's size.
             $morph = array_key_exists('morph', $move);
-            // (A thing whose size its own handle changed would run away from the hand.)
+            // A thing whose size its own handle changed would run away from the hand.
             if (!is_string($object) || !isset($itemids[$object]) || (!$morph && $object === $id)) {
                 $errors[] = get_string('scenecheck_handle_object', 'mod_vrroom', $here);
             }
@@ -713,7 +713,7 @@ final class room_actions {
      * @param string[] $errors Errors, appended to.
      */
     public static function validate_scene(array $scene, array $ids, array &$errors): void {
-        // (A gesture is heard by its own id, which is among those of the room: only its end is new.)
+        // A gesture is heard by its own id, which is among those of the room: only its end is new.
         $made = array_map(fn($gesture) => "{$gesture['id']}-over", array_filter(
             self::gestures_of($scene),
             fn($gesture) => !in_array($gesture['is'] ?? null, self::GESTURES_MOMENT, true)
@@ -737,7 +737,8 @@ final class room_actions {
             }
         }
         foreach ($items as $i => $item) {
-            if (isset($lying[$item['with']])) {
+            // What names itself has been told so already.
+            if (isset($lying[$item['with']]) && $item['with'] !== $item['id']) {
                 $errors[] = get_string('scenecheck_with_twice', 'mod_vrroom', "interactables[{$i}]");
             }
         }
