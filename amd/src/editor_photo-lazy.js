@@ -25,6 +25,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {takeOff} from 'mod_vrroom/editor_held-lazy';
 import {teachersOwn} from 'mod_vrroom/editor_model-lazy';
 import {placementFromDirection, placementPosition} from 'vrroomruntime_builtin/placement';
 
@@ -221,6 +222,7 @@ export const makePhotoScene = (scene, fileref, from, graph) => {
     scene.interactables = (Array.isArray(scene.interactables) ? scene.interactables : [])
         .filter((item) => !item || item.kind !== 'exhibit');
     scene.roleplaces = [];
+    takeOff(scene);
     const env = scene.environment || {};
     const wasphoto = env.type === 'panorama';
     const northoffset = wasphoto && Number.isFinite(Number(env.northoffset)) ? Number(env.northoffset) : 0;

@@ -38,6 +38,7 @@ import {GLTFLoader, OrbitControls, TransformControls} from 'vrroomruntime_builti
 import {buildScene, readTransform} from 'vrroomruntime_builtin/scenebuilder';
 import {createWalk, viewDistance} from 'vrroomruntime_builtin/environment';
 import {GAP as PAINTGAP, scalePaint} from 'vrroomruntime_builtin/paint';
+import {createLying} from 'vrroomruntime_builtin/lieswith';
 import {isDecal} from 'vrroomruntime_builtin/util';
 import {boardPlaces, boardsBlocked} from 'vrroomruntime_builtin/exhibitreadouts';
 import {placesFor} from 'vrroomruntime_builtin/exhibitplaces';
@@ -51,6 +52,7 @@ import {findAsset} from 'mod_vrroom/editor_assets-lazy';
 import {displayName, propLabel} from 'mod_vrroom/editor_inspector-lazy';
 import {boundsOf, keepInside, moveStation} from 'mod_vrroom/editor_layout-lazy';
 import {EYE, directionToAngles, isPhotoScene, placementOf, setPlacement} from 'mod_vrroom/editor_photo-lazy';
+import {belowOf, placeOn} from 'mod_vrroom/editor_held-lazy';
 import {createLinesLayer} from 'mod_vrroom/editor_lines-lazy';
 import {createPeopleLayer, personOfHit} from 'mod_vrroom/editor_people-lazy';
 import {createNavigator} from 'mod_vrroom/editor_navigate-lazy';
@@ -233,10 +235,15 @@ const writeTransform = (draft, ref, t, mode, report) => { // eslint-disable-line
         }
         return true;
     }
-    // Interactables.
-    object.position = position;
+    // Interactables. What lies on another thing is written as it lies there.
+    const below = belowOf(scene, object);
+    if (below) {
+        Object.assign(object, placeOn(below, {position: position, rotation: t.rotation}));
+    } else {
+        object.position = position;
+    }
     report.clamped = keepInside('interactable', object, bounds);
-    if (object.kind !== 'hotspot') {
+    if (object.kind !== 'hotspot' && !below) {
         object.rotation = rotation;
     }
     if (mode !== 'scale') {
@@ -464,6 +471,16 @@ export const init = (stage, model, context) => {
         }
         return null;
     };
+
+    // What lies on another thing is drawn there, and goes along when that is moved; but not while it is moved itself.
+    const lying = createLying(THREE, {
+        root: () => (handle ? handle.root : null),
+        objectOf: (id) => {
+            const object = objectFor({kind: 'interactable', id: id}) || objectFor({kind: 'prop', id: id});
+            const held = gizmo.dragging ? gizmo.object : dragging && dragging.object;
+            return object && object === held ? null : object;
+        },
+    });
 
     /**
      * The gizmo modes a selection allows.
@@ -694,7 +711,7 @@ export const init = (stage, model, context) => {
      * @returns {boolean}
      */
     const inFurniture = (object) => {
-        if (!handle || !handle.environment || !handle.environment.group || !object) {
+        if (!handle || !handle.environment || !handle.environment.group || !object || object.with) {
             return false;
         }
         handle.root.updateMatrixWorld(true);
@@ -904,6 +921,8 @@ export const init = (stage, model, context) => {
             }
             handle = newhandle;
             scene3.add(handle.root);
+            lying.enter(scene);
+            lying.update();
             // A new room, or a room that became (or stopped being) a photo room: camera set up afresh.
             const switched = photo !== photomode;
             if (switched || movecamera) {
@@ -964,6 +983,7 @@ export const init = (stage, model, context) => {
             moveLabels(scene);
         }
         const now = snapshot(scene);
+        lying.enter(scene);
         const work = [];
         const selection = model.getSelection();
         const labelsnow = labelSnapshot(scene);
@@ -2078,6 +2098,7 @@ export const init = (stage, model, context) => {
         mover.update(dt);
         if (handle) {
             handle.update(dt, timer.getElapsed());
+            lying.update();
         }
         if (selectionbox) {
             selectionbox.update();

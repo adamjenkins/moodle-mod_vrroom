@@ -45,6 +45,7 @@ import {KIND as ROOMLABEL, MAX_COORD, MAX_SIZE, MAX_TEXT, MIN_SIZE, clampSize, s
 import {DISC_STRINGS, applyDisc, discFields} from 'mod_vrroom/editor_skydisc-lazy';
 import {STRIKE_STRINGS, applyStrike, strikeFields} from 'mod_vrroom/editor_strikes-lazy';
 import {HANDLE_STRINGS, applyHandle, handleFields, hasHandle, mayHandle} from 'mod_vrroom/editor_handles-lazy';
+import {HELD_STRINGS, applyGesture, applyHeld, gestureFields, heldFields} from 'mod_vrroom/editor_held-lazy';
 import {LINE_STRINGS, applyLine, hasLine, lineFields} from 'mod_vrroom/editor_lines-lazy';
 import {drawHelp} from 'mod_vrroom/editor_help';
 
@@ -85,7 +86,7 @@ const STRINGKEYS = [
     'editorphysicssource', 'editorphysicssource_none', 'editorphysicssource_water', 'editorphysicsplate',
     'editorphysicsplateweight', 'editorphysicsplateopens', 'editorphysicsscenecalm', 'editorphysicscountlarge',
     'editorphysicsgapzero', 'editorguidesroom', 'editorportalbeyond', 'editorportalframe', ...LINE_STRINGS, ...STRIKE_STRINGS,
-    ...DISC_STRINGS, ...HANDLE_STRINGS,
+    ...DISC_STRINGS, ...HANDLE_STRINGS, ...HELD_STRINGS,
 ];
 
 /** @var {number} Most people a thing too heavy for one may need (scene_validator::MAX_NEEDS). */
@@ -953,6 +954,7 @@ const start = (container, model, context, str) => {
                 fields.push(field('scene-guides', str.editorguidesroom, 'guides', 'sceneguides',
                     {ischeckbox: true, checked: scene.guides === 'room'}));
             }
+            fields.push(...gestureFields(scene, str, {field: field, option: option}));
             if (photo) {
                 // No AR in a photo room.
                 return {heading: kindlabels.environment, fields: fields, candelete: false, canduplicate: false};
@@ -1177,14 +1179,17 @@ const start = (container, model, context, str) => {
         }
         // One thing moves it: a line, the physics or a hand on its handle.
         const handled = hasHandle(object);
-        if (kind === 'model' && !photo && !handled) {
+        if (kind === 'model' && !photo && !handled && !object.with) {
             fields.push(...lineFields(scene, object, str, {field: field, option: option}));
         }
-        if ((kind === 'grabbable' || kind === 'model') && !photo && !hasLine(object) && !handled) {
+        if ((kind === 'grabbable' || kind === 'model') && !photo && !hasLine(object) && !handled && !object.with) {
             fields.push(...physicsFields(scene, object));
         }
         if (!photo && (handled || mayHandle(Object.assign({kind: kind}, object)))) {
             fields.push(...handleFields(scene, object, str, {field: field, option: option}));
+        }
+        if (!photo) {
+            fields.push(...heldFields(scene, object, str, {field: field, option: option}));
         }
         if (!photo) {
             fields.push(...strikeFields(scene, object, str, field));
@@ -1330,6 +1335,10 @@ const start = (container, model, context, str) => {
             case 'handle':
                 return applyHandle(scene, target, path.slice('handle.'.length), raw,
                     {stop: str.editorhandlestop, button: str.editorhandle});
+            case 'held':
+                return applyHeld(scene, target, path.slice('held.'.length), raw, str);
+            case 'gesture':
+                return applyGesture(scene, path.slice('gesture.'.length), raw, str, model.newId);
             case 'skydisc':
                 return isObject(scene.environment)
                     && applyDisc(scene.environment, roomOf(scene.environment), path.slice('skydisc.'.length), raw);
@@ -1767,7 +1776,8 @@ const start = (container, model, context, str) => {
     };
     /**
      * A button of a ride's way: add or take out a point, or put one (or where one gets off) where the teacher clicks in the room.
-     * Or one of a handle (its name begins with handle.): add or take out a stop, or what changes with it.
+     * Or one of a handle, of a thing in the hand or of the room's gestures (its name begins with what it is of): add or take out a
+     * stop, what changes with it, a movement or a gesture.
      *
      * @param {HTMLElement} button
      */
@@ -1777,12 +1787,13 @@ const start = (container, model, context, str) => {
         if (pick) {
             context.actions.showMessage({key: 'editorpatrolpickhint', component: 'mod_vrroom'});
         }
-        Promise.all([pick ? context.actions.pickPoint() : '', editLabel(displayName(findRef(model.getDocument(), ref)), ref.scene,
-            null)]).then(([at, label]) => {
+        const doc = model.getDocument();
+        const changing = ref.kind === 'environment' ? findScene(doc, ref.scene) : findRef(doc, ref);
+        const labelled = editLabel(displayName(changing), ref.scene, null);
+        Promise.all([pick ? context.actions.pickPoint() : '', labelled]).then(([at, label]) => {
             if (at !== null && at !== undefined && !destroyed) {
-                const isHandle = name.startsWith('handle.');
-                transactAndReport(label, (draft) => apply(draft, ref, isHandle ? name : `line.${name}`,
-                    isHandle ? 'handle' : 'line', at), '');
+                const type = ['handle', 'held', 'gesture'].find((one) => name.startsWith(`${one}.`)) || 'line';
+                transactAndReport(label, (draft) => apply(draft, ref, type === 'line' ? `line.${name}` : name, type, at), '');
             }
             if (at !== undefined) {
                 // Back to the same button, drawn anew.

@@ -29,6 +29,7 @@
 import Log from 'core/log';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
 import {settleHandles} from 'mod_vrroom/editor_handles-lazy';
+import {settleHeld} from 'mod_vrroom/editor_held-lazy';
 import {hasLine, settleLines} from 'mod_vrroom/editor_lines-lazy';
 import {settleStrikes} from 'mod_vrroom/editor_strikes-lazy';
 
@@ -326,7 +327,7 @@ export const findRef = (doc, ref) => {
 export const allIds = (doc) => {
     const ids = new Set();
     (doc.scenes || []).forEach((scene) => {
-        Object.values(COLLECTIONS).forEach((key) => {
+        [...Object.values(COLLECTIONS), 'gestures'].forEach((key) => {
             (Array.isArray(scene[key]) ? scene[key] : []).forEach((o) => {
                 if (o && o.id) {
                     ids.add(o.id);
@@ -411,6 +412,7 @@ export const createModel = (initial) => {
             settleLines(current, draft, model.newId);
             settleStrikes(current, draft);
             settleHandles(draft);
+            settleHeld(current, draft);
             past.push({label: label, doc: current});
             if (past.length > MAXHISTORY) {
                 past = past.slice(past.length - MAXHISTORY);

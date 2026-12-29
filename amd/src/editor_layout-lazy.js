@@ -31,6 +31,7 @@
 
 import {forgetPlaces, targets} from 'mod_vrroom/editor_dialogue-lazy';
 import {handleTargets} from 'mod_vrroom/editor_handles-lazy';
+import {heldTargets} from 'mod_vrroom/editor_held-lazy';
 import {isExhibitUntouched, isPlaceUntouched, rideTargets} from 'mod_vrroom/editor_model-lazy';
 
 /**
@@ -149,7 +150,7 @@ export const clampPoint = (point, bounds, inset) => {
  */
 export const isInside = (kind, object, bounds) => {
     const p = object ? object[positionKey(kind)] : null;
-    if (!bounds || !isVector(p) || object.kind === 'paint') {
+    if (!bounds || !isVector(p) || object.kind === 'paint' || object.with) {
         return true;
     }
     return !clampPoint(p, bounds, insetFor(kind)).clamped;
@@ -165,8 +166,8 @@ export const isInside = (kind, object, bounds) => {
  */
 export const keepInside = (kind, object, bounds) => {
     const key = positionKey(kind);
-    // A painting stays on the wall it is painted on, wherever that is.
-    if (!bounds || !object || !isVector(object[key]) || object.kind === 'paint') {
+    // A painting stays on the wall it is painted on, wherever that is, and what lies on another thing goes with that.
+    if (!bounds || !object || !isVector(object[key]) || object.kind === 'paint' || object.with) {
         return false;
     }
     const result = clampPoint(object[key], bounds, insetFor(kind));
@@ -232,7 +233,7 @@ export const moveStation = (scene, zoneid, delta, bounds) => {
     if (!isVector(delta) || delta.every((v) => Number(v) === 0)) {
         return [];
     }
-    const members = stationMembers(scene, zoneid).filter((m) => isVector(m.object.position));
+    const members = stationMembers(scene, zoneid).filter((m) => isVector(m.object.position) && !m.object.with);
     // Across the floor only: a zone's height says where feet count, its markers keep their own height.
     members.forEach((m) => {
         m.object.position = m.object.position.map((v, i) => (i === 1 ? Number(v) : r3(Number(v) + Number(delta[i]))));
@@ -295,7 +296,8 @@ const placedThings = (scene) => [].concat(
     list(scene.props).map((o) => ({kind: 'prop', object: o})),
     list(scene.interactables).map((o) => ({kind: 'interactable', object: o})),
     list(scene.roleplaces).map((o) => ({kind: 'roleplace', object: o})),
-).filter((t) => t.object && typeof t.object === 'object' && t.object.id && isVector(t.object[positionKey(t.kind)]));
+).filter((t) => t.object && typeof t.object === 'object' && t.object.id && isVector(t.object[positionKey(t.kind)])
+    && !t.object.with);
 
 /**
  * Where each placed thing is: {'<kind>:<id>': {position, yaw}}.
@@ -910,7 +912,7 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
     }
     const fit = (kind, object) => {
         const key = positionKey(kind);
-        if (!object || kept.has(object) || !isVector(object[key]) || object.kind === 'paint') {
+        if (!object || kept.has(object) || !isVector(object[key]) || object.kind === 'paint' || object.with) {
             return false;
         }
         const was = object[key].map(Number);
@@ -977,11 +979,13 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
  */
 export const graphReferences = (doc, ids, sceneids = new Set()) => {
     const graph = doc && doc.graph && typeof doc.graph === 'object' ? doc.graph : {};
-    // A ride along a line goes with its stops, a thing with a handle with what hands do with it: tasks and rules name both by ids
-    // of their own.
+    // A ride along a line goes with its stops, a thing with what hands do with it, a gesture with its end: tasks and rules name
+    // them by ids of their own.
     const stops = list(doc && doc.scenes).filter(Boolean).flatMap((scene) => {
         const gone = {interactables: list(scene.interactables).filter((item) => item && ids.has(String(item.id)))};
-        return rideTargets(gone, {at: '', left: '', stop: ''}).concat(handleTargets(gone, {turning: '', stopped: ''}));
+        gone.gestures = list(scene.gestures).filter((gesture) => gesture && ids.has(String(gesture.id)));
+        return rideTargets(gone, {at: '', left: '', stop: ''}).concat(handleTargets(gone, {turning: '', stopped: ''}),
+            heldTargets(gone, {}));
     });
     const all = new Set([...ids, ...stops.map((stop) => stop.value)]);
     const has = (value) => value !== null && value !== undefined && all.has(String(value));
@@ -1048,7 +1052,7 @@ export const forgetIds = (doc, ids) => {
  */
 export const idsOfScene = (scene) => {
     const ids = new Set();
-    ['spawn', 'zones', 'props', 'interactables', 'roleplaces', 'characters'].forEach((key) => {
+    ['spawn', 'zones', 'props', 'interactables', 'roleplaces', 'characters', 'gestures'].forEach((key) => {
         list(scene[key]).forEach((o) => {
             if (o && o.id) {
                 ids.add(String(o.id));

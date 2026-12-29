@@ -31,6 +31,7 @@ import Notification from 'core/notification';
 import {forgetQuestion, targets as dialogueTargets} from 'mod_vrroom/editor_dialogue-lazy';
 import Pending from 'core/pending';
 import {handleTargets} from 'mod_vrroom/editor_handles-lazy';
+import {heldTargets} from 'mod_vrroom/editor_held-lazy';
 import {exhibitTargets, rideTargets} from 'mod_vrroom/editor_model-lazy';
 import {MOVE_PLACE, movablesOf, moveOf, movePlaces, setMove} from 'mod_vrroom/editor_moves-lazy';
 import {hasLine} from 'mod_vrroom/editor_lines-lazy';
@@ -107,7 +108,8 @@ const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weat
     'logiccolor', 'logicperson', 'logicstudent', 'logicwho', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
     'logicanygoal',
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
-    'handleturning', 'handlestopped', 'logicstrikeplace', 'logicstruck', 'logicdrawon', 'logicdrawnext',
+    'handleturning', 'handlestopped', 'heldtilted', 'heldlevel', 'heldspilt', 'heldhasty', 'heldshieldoff', 'gestureover',
+    'logicstrikeplace', 'logicstruck', 'logicdrawon', 'logicdrawnext',
     'logicrideat', 'logicrideleft', 'logicridestop', 'logicridestopn',
     'logicmoveplace', 'logicmoveover', 'editorpositionx', 'editorpositiony', 'editorpositionz',
     'editorrotationx', 'editorrotationy', 'editorrotationz',
@@ -573,7 +575,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         at: str.logicrideat.replace('{$a->thing}', '{thing}').replace('{$a->stop}', '{stop}'),
         left: str.logicrideleft.replace('{$a->thing}', '{thing}').replace('{$a->stop}', '{stop}'), stop: str.logicridestopn}),
         strikeTargets(scene, str.logicstruck),
-        handleTargets(scene, {turning: str.handleturning, stopped: str.handlestopped}));
+        handleTargets(scene, {turning: str.handleturning, stopped: str.handlestopped}),
+        heldTargets(scene, {tilted: str.heldtilted, level: str.heldlevel, spilt: str.heldspilt, hasty: str.heldhasty,
+            shieldoff: str.heldshieldoff, over: str.gestureover}));
     // The things that go along a line, and the stops of one.
     const ridesOf = (scene) => interactablesOf({interactables: list(scene.interactables).filter(hasLine)});
     const rideStops = (doc, id) => {
