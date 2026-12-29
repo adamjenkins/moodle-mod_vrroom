@@ -30,12 +30,18 @@ use mod_vrroom\local\packages\exhibit_view;
  *         "shield": {"left": "Hand to the left", "right": "Hand to the right"}, "names": {"hasty": "Hurry with the tray"}}
  *     "with": "tray"
  *     "button": "Pull the bell rope"
- *     "gestures": [{"id": "duck", "is": "ducked", "name": "Get down", "after": "Stand up", "zone": "mirror"}] (of the room)
+ *     "gestures": [{"id": "duck", "is": "ducked", "name": "Get down", "after": "Stand up", "zone": "mirror"},
+ *         {"id": "flutes-in", "is": "toward", "at": "flutes", "name": "Bring in the flutes"}] (of the room)
+ *     "shadow": {"id": "beam", "lamp": [0, 1.5, 3], "near": 1.2,
+ *         "sheet": {"position": [0, 2, -4], "rotation": [0, 0, 0], "size": [5, 3]},
+ *         "hands": {"two": "Hold up both hands"},
+ *         "things": [{"object": "dog", "near": "Hold the dog near the lamp"}]} (of the room)
  *
  * The runtime is vrroomruntime_builtin/handlesteps and worked, held and heldthings, bodymoves, lieswith. A task or rule names a
  * stop by "<thing>-at-<stop>" (it was reached or passed), a thing that is kept turning by "<thing>-turning" and
  * "<thing>-stopped", a thing carried by "<thing>-tilted", "-level", "-spilt", "-hasty" and "-tipped-<way>", a hand beside it by
- * "<thing>-shield-left", "-right" and "-off", and what the body does by "<gesture>" and "<gesture>-over". Only that it happened
+ * "<thing>-shield-left", "-right" and "-off", what the body does by "<gesture>" and "<gesture>-over", and what is held into the
+ * light of the lamp by "<shadow>-<thing>-near", "-far" and "-off", "<shadow>-hands-one", "-two" and "-off". Only that it happened
  * is recorded, never where a hand or a head was.
  *
  * @package    mod_vrroom
@@ -82,14 +88,35 @@ final class room_actions {
     public const HELD_NAMES = ['tilted' => 'level', 'spilt' => 'level', 'hasty' => 'fast'];
     /** @var int Most things that lie on one. */
     public const MAX_LYING = 12;
-    /** @var string[] What the body can do. */
-    public const GESTURES = ['ducked', 'leaned-left', 'leaned-right'];
+    /** @var string[] What the body and the hands can do. */
+    public const GESTURES = ['ducked', 'leaned-left', 'leaned-right', 'arms-up', 'arms-down', 'arms-out', 'toward', 'wave',
+        'still'];
+    /** @var string[] Those done in a moment: nothing says that they are over. */
+    public const GESTURES_MOMENT = ['arms-down', 'toward', 'wave'];
     /** @var int Most gestures of a room. */
     public const MAX_GESTURES = 12;
     /** @var float[] Fewest and most seconds a gesture must last. */
     public const GESTURE_FOR = [0.2, 10];
     /** @var float[] The easiest and the hardest: how many times as far as usual one must go. */
     public const GESTURE_EASE = [0.5, 1.5];
+    /** @var int Longest id of a room's shadow play, and of a thing in it: what is done there has an id of both. */
+    public const SHADOW_ID = 20;
+    /** @var int Longest id of a thing whose shadow counts. */
+    public const SHADOW_THING_ID = 38;
+    /** @var int Most things whose shadows count. */
+    public const MAX_SHADOWS = 12;
+    /** @var float[] Smallest and biggest side of the sheet, in metres. */
+    public const SHEET = [0.2, 50];
+    /** @var int Furthest lamp and sheet may be from the room's middle along each axis, in metres. */
+    public const SHADOW_FURTHEST = 1000;
+    /** @var float Least distance of the lamp from the sheet, in metres. */
+    public const LAMP_FROM_SHEET = 0.5;
+    /** @var float[] Least and most metres from the lamp at which a thing counts as near it. */
+    public const SHADOW_NEAR = [0.2, 10];
+    /** @var float What that is when the author has not said. */
+    public const SHADOW_NEAR_USUAL = 1.2;
+    /** @var string[][] What is held into the light, how, each with a name of its own. */
+    public const SHADOW_WAYS = ['thing' => ['near', 'far'], 'hands' => ['one', 'two']];
 
     /**
      * Check what hands do with a thing: its handle, how it is held, what it lies on and what its button says.
@@ -299,6 +326,12 @@ final class room_actions {
             if (array_key_exists('after', $gesture) && !self::is_name($gesture['after'])) {
                 $errors[] = self::name_error("{$where}.after");
             }
+            if (($gesture['is'] ?? null) === 'toward') {
+                $at = $gesture['at'] ?? null;
+                if (!is_string($at) || !isset(room_places::pointable($scene)[$at])) {
+                    $errors[] = get_string('scenecheck_gesture_at', 'mod_vrroom', $where);
+                }
+            }
             $zone = $gesture['zone'] ?? null;
             if ($zone !== null && (!is_string($zone) || !isset($zoneids[$zone]))) {
                 $errors[] = get_string('scenecheck_zone_does_name_zone', 'mod_vrroom', $where);
@@ -308,6 +341,145 @@ final class room_actions {
                     $errors[] = self::range_error("{$where}.{$key}", $limits);
                 }
             }
+        }
+    }
+
+    /**
+     * Check a room's shadow play: a lamp, a sheet, and what is held between them.
+     *
+     * @param array $scene The room.
+     * @param bool $panorama Whether it is a 360° photo (nothing is held there).
+     * @param callable $checkid Checks and notes an id: fn(id, where).
+     * @param string[] $errors Errors, appended to.
+     */
+    public static function validate_shadow(array $scene, bool $panorama, callable $checkid, array &$errors): void {
+        if (!array_key_exists('shadow', $scene)) {
+            return;
+        }
+        $shadow = $scene['shadow'];
+        if ($panorama || !is_array($shadow) || $shadow === [] || array_is_list($shadow)) {
+            $errors[] = get_string('scenecheck_shadow', 'mod_vrroom');
+            return;
+        }
+        $id = $shadow['id'] ?? null;
+        $checkid($id, 'shadow');
+        if (is_string($id) && strlen($id) > self::SHADOW_ID) {
+            $errors[] = get_string('scenecheck_handle_id', 'mod_vrroom', (object)['where' => 'shadow', 'max' => self::SHADOW_ID]);
+        }
+        self::validate_light($shadow, $errors);
+        if (!array_intersect_key($shadow, ['hands' => 1, 'things' => 1])) {
+            $errors[] = get_string('scenecheck_shadow_empty', 'mod_vrroom');
+        }
+        if (array_key_exists('hands', $shadow)) {
+            self::validate_ways($shadow['hands'], 'hands', 'shadow.hands', $errors);
+        }
+        if (array_key_exists('things', $shadow)) {
+            self::validate_casters($shadow['things'], $scene, $errors);
+        }
+    }
+
+    /**
+     * Check where the lamp and the sheet are.
+     *
+     * @param array $shadow The shadow play.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function validate_light(array $shadow, array &$errors): void {
+        $far = self::SHADOW_FURTHEST;
+        $sheet = is_array($shadow['sheet'] ?? null) ? $shadow['sheet'] : [];
+        $size = $sheet['size'] ?? null;
+        $ok = true;
+        $places = ['shadow.lamp' => $shadow['lamp'] ?? null, 'shadow.sheet.position' => $sheet['position'] ?? null,
+            'shadow.sheet.rotation' => $sheet['rotation'] ?? [0, 0, 0]];
+        foreach ($places as $where => $place) {
+            if (!self::is_place($place, $far)) {
+                $errors[] = get_string('scenecheck_3_finite_numbers', 'mod_vrroom', $where);
+                $ok = false;
+            }
+        }
+        if (
+            !is_array($size) || !array_is_list($size) || count($size) !== 2
+                || array_filter($size, fn($side) => !self::within($side, self::SHEET))
+        ) {
+            $errors[] = get_string('scenecheck_shadow_size', 'mod_vrroom', (object)['min' => self::SHEET[0],
+                'max' => self::SHEET[1]]);
+        }
+        $near = $shadow['near'] ?? self::SHADOW_NEAR_USUAL;
+        if (!self::within($near, self::SHADOW_NEAR)) {
+            $errors[] = self::range_error('shadow.near', self::SHADOW_NEAR);
+        }
+        if (!$ok) {
+            return;
+        }
+        // Which way the sheet faces: along z, turned about z, y and x (three.js, order XYZ).
+        [$x, $y] = array_map('deg2rad', $places['shadow.sheet.rotation']);
+        $faces = [sin($y), -sin($x) * cos($y), cos($x) * cos($y)];
+        $from = array_map(fn($a, $b) => $a - $b, $shadow['lamp'], $sheet['position']);
+        if (abs(array_sum(array_map(fn($a, $b) => $a * $b, $faces, $from))) < self::LAMP_FROM_SHEET) {
+            $errors[] = get_string('scenecheck_shadow_lamp', 'mod_vrroom', self::LAMP_FROM_SHEET);
+        } else if (self::within($near, self::SHADOW_NEAR) && $near >= sqrt(array_sum(array_map(fn($v) => $v * $v, $from)))) {
+            $errors[] = get_string('scenecheck_shadow_near', 'mod_vrroom');
+        }
+    }
+
+    /**
+     * Check the names of what is held into the light: at least one, and no other.
+     *
+     * @param mixed $names The names by how it is held.
+     * @param string $what thing or hands.
+     * @param string $where Where they are, for the messages.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function validate_ways($names, string $what, string $where, array &$errors): void {
+        $ways = self::SHADOW_WAYS[$what];
+        $other = $what === 'thing' ? ['object'] : [];
+        if (!is_array($names) || !array_intersect_key($names, array_flip($ways)) || array_diff(array_keys($names), $ways, $other)) {
+            $errors[] = get_string('scenecheck_shadow_ways', 'mod_vrroom', (object)['where' => $where,
+                'list' => implode(', ', $ways)]);
+            return;
+        }
+        foreach ($ways as $way) {
+            if (array_key_exists($way, $names) && !self::is_name($names[$way])) {
+                $errors[] = self::name_error("{$where}.{$way}");
+            }
+        }
+    }
+
+    /**
+     * Check the things whose shadows count.
+     *
+     * @param mixed $things The list.
+     * @param array $scene The room.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function validate_casters($things, array $scene, array &$errors): void {
+        if (!is_array($things) || !array_is_list($things) || !$things || count($things) > self::MAX_SHADOWS) {
+            $errors[] = get_string('scenecheck_shadow_things', 'mod_vrroom', self::MAX_SHADOWS);
+            return;
+        }
+        $may = [];
+        foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $item) {
+            if (
+                is_array($item) && is_string($item['id'] ?? null) && in_array($item['kind'] ?? null, self::HANDLE_ITEMS, true)
+                    && !isset($item['placement'])
+            ) {
+                $may[$item['id']] = true;
+            }
+        }
+        foreach ($things as $i => $thing) {
+            $where = "shadow.things[{$i}]";
+            $object = is_array($thing) ? ($thing['object'] ?? null) : null;
+            if (!is_string($object) || !isset($may[$object]) || $object === 'hands') {
+                $errors[] = get_string('scenecheck_shadow_object', 'mod_vrroom', $where);
+                continue;
+            }
+            // Each once.
+            unset($may[$object]);
+            if (strlen($object) > self::SHADOW_THING_ID) {
+                $errors[] = get_string('scenecheck_handle_id', 'mod_vrroom', (object)['where' => $where,
+                    'max' => self::SHADOW_THING_ID]);
+            }
+            self::validate_ways($thing, 'thing', $where, $errors);
         }
     }
 
@@ -542,7 +714,11 @@ final class room_actions {
      */
     public static function validate_scene(array $scene, array $ids, array &$errors): void {
         // (A gesture is heard by its own id, which is among those of the room: only its end is new.)
-        $made = array_map(fn($gesture) => "{$gesture['id']}-over", self::gestures_of($scene));
+        $made = array_map(fn($gesture) => "{$gesture['id']}-over", array_filter(
+            self::gestures_of($scene),
+            fn($gesture) => !in_array($gesture['is'] ?? null, self::GESTURES_MOMENT, true)
+        ));
+        $made = array_merge($made, array_map('strval', array_keys(self::shadow_events($scene))));
         foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $item) {
             $made = array_merge($made, array_map('strval', array_keys(self::item_events($item))));
         }
@@ -588,8 +764,67 @@ final class room_actions {
     public static function gesture_events(array $gesture): array {
         $words = fn($value) => is_string($value) && trim($value) !== '' ? $value : null;
         $name = $words($gesture['name'] ?? null) ?? $gesture['id'];
+        if (in_array($gesture['is'] ?? null, self::GESTURES_MOMENT, true)) {
+            return [$gesture['id'] => $name];
+        }
         return [$gesture['id'] => $name,
             "{$gesture['id']}-over" => $words($gesture['after'] ?? null) ?? get_string('gestureover', 'mod_vrroom', $name)];
+    }
+
+    /**
+     * What is held into the light of a room's lamp: by its id in the events, a thing's or "hands".
+     *
+     * @param mixed $scene The room.
+     * @return array[] id => ['name' => the thing's name, or '' for the hands, 'ways' => [near, far, one or two => its button]]
+     */
+    public static function casters($scene): array {
+        $shadow = is_array($scene) && is_array($scene['shadow'] ?? null) ? $scene['shadow'] : [];
+        if (!is_string($shadow['id'] ?? null) || $shadow['id'] === '') {
+            return [];
+        }
+        $things = [];
+        foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $item) {
+            if (is_array($item) && is_string($item['id'] ?? null)) {
+                $things[$item['id']] = is_string($item['name'] ?? null) && trim($item['name']) !== '' ? $item['name'] : $item['id'];
+            }
+        }
+        $waysof = fn($names, $what) => array_filter(
+            array_intersect_key(is_array($names) ? $names : [], array_flip(self::SHADOW_WAYS[$what])),
+            fn($name) => is_string($name) && trim($name) !== ''
+        );
+        $casters = [];
+        foreach (is_array($shadow['things'] ?? null) ? $shadow['things'] : [] as $thing) {
+            $object = is_array($thing) ? ($thing['object'] ?? null) : null;
+            if (is_string($object) && isset($things[$object]) && ($ways = $waysof($thing, 'thing'))) {
+                $casters[$object] = ['name' => $things[$object], 'ways' => $ways];
+            }
+        }
+        if ($ways = $waysof($shadow['hands'] ?? null, 'hands')) {
+            $casters['hands'] = ['name' => '', 'ways' => $ways];
+        }
+        return $casters;
+    }
+
+    /**
+     * What is held into the light can be in tasks and rules (as shadowEvents() of vrroomruntime_builtin/shadowplay).
+     *
+     * @param mixed $scene The room.
+     * @param string|null $caster Only what is done with this one of casters().
+     * @return string[] id => what it is called
+     */
+    public static function shadow_events($scene, ?string $caster = null): array {
+        $events = [];
+        foreach (self::casters($scene) as $id => $one) {
+            if ($caster !== null && $caster !== (string)$id) {
+                continue;
+            }
+            foreach ($one['ways'] as $way => $name) {
+                $events["{$scene['shadow']['id']}-{$id}-{$way}"] = $name;
+            }
+            $events["{$scene['shadow']['id']}-{$id}-off"] = $one['name'] === '' ? get_string('shadowhandsoff', 'mod_vrroom')
+                : get_string('shadowoff', 'mod_vrroom', $one['name']);
+        }
+        return $events;
     }
 
     /**
@@ -699,7 +934,7 @@ final class room_actions {
         foreach (self::gestures_of($scene) as $gesture) {
             $names += self::gesture_events($gesture);
         }
-        return $names;
+        return $names + self::shadow_events($scene);
     }
 
     /**
@@ -787,14 +1022,15 @@ final class room_actions {
     }
 
     /**
-     * Whether a value is a place on or near the thing.
+     * Whether a value is a place on or near the thing, or in the room.
      *
      * @param mixed $place The value.
+     * @param int $far Furthest along each axis, in metres.
      * @return bool
      */
-    private static function is_place($place): bool {
+    private static function is_place($place, int $far = self::HINGE): bool {
         return is_array($place) && array_is_list($place) && count($place) === 3
-            && !array_filter($place, fn($v) => !self::within($v, [-self::HINGE, self::HINGE]));
+            && !array_filter($place, fn($v) => !self::within($v, [-$far, $far]));
     }
 
     /**

@@ -35,7 +35,8 @@ final class story_where_test extends \basic_testcase {
             ['id' => 'pizza-machine', 'kind' => 'exhibit', 'name' => 'Fraction wheels'],
             ['id' => 'juice-goal-bell', 'kind' => 'model', 'name' => 'The bell'],
             ['id' => 'lever', 'kind' => 'model', 'name' => 'The lever', 'handle' => ['stops' => [['id' => 'down']]]],
-        ]]];
+        ], 'shadow' => ['id' => 'beam', 'hands' => ['two' => 'Both hands'],
+            'things' => [['object' => 'lever', 'near' => 'Near']]]]];
         $where = new \ReflectionMethod(story::class, 'where');
         $of = fn(string $target) => $where->invoke(null, $scenes, [], ['target' => $target]);
         $this->assertSame(['pizza-machine', 'Fraction wheels', 'fair'], $of('pizza-machine-goal-g3'));
@@ -46,5 +47,8 @@ final class story_where_test extends \basic_testcase {
         $this->assertSame(['', '', ''], $of('lever-at-up'));
         $this->assertSame(['mirror', 'The mirror', 'fair'], $of('duck'));
         $this->assertSame(['', '', 'fair'], $of('lean-over'));
+        $this->assertSame(['lever', 'The lever', 'fair'], $of('beam-lever-near'));
+        $this->assertSame(['', '', 'fair'], $of('beam-hands-two'));
+        $this->assertSame(['', '', ''], $of('beam-lever-far'));
     }
 }

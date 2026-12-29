@@ -140,6 +140,9 @@ final class id_paths {
             // What a thing lies on, and where in the room something is done with the body.
             ['interactables[].with', 'object'],
             ['gestures[].zone', 'zone'],
+            // What a hand is held out to, and the things whose shadows count.
+            ['gestures[].at', 'place'],
+            ['shadow.things[].object', 'object'],
             // What an exhibit sets going.
             ['interactables[].drives[].object', 'object'],
             ['interactables[].physics.plate.opens[]', 'object'],

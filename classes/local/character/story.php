@@ -303,6 +303,12 @@ final class story {
                         return [(string)($zone['id'] ?? ''), (string)($zone['name'] ?? ''), (string)($scene['id'] ?? '')];
                     }
                 }
+                // A cut-out is held into the light, or the bare hands: that is done with the thing, or with none.
+                foreach (room_actions::casters($scene) as $caster => $one) {
+                    if (isset(room_actions::shadow_events($scene, (string)$caster)[$id])) {
+                        return [$one['name'] === '' ? '' : (string)$caster, $one['name'], (string)($scene['id'] ?? '')];
+                    }
+                }
             }
         }
         return ['', '', ''];

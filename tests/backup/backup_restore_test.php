@@ -723,7 +723,7 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
-     * How a thing is held, what lies on it, what its button says and the room's gestures are restored as they were.
+     * How a thing is held, what lies on it, what its button says, the room's gestures and its shadow play are restored unchanged.
      */
     public function test_backup_restore_held_and_gestures(): void {
         global $DB;
@@ -736,7 +736,10 @@ final class backup_restore_test extends \advanced_testcase {
         $scene['interactables'][] = ['id' => 'tray', 'physics' => ['mass' => 1], 'button' => 'Lift the tray',
             'held' => ['level' => ['tilted' => 15, 'spilt' => 45], 'tips' => [['way' => 'away', 'name' => 'Pour']]]] + $box;
         $scene['interactables'][] = ['id' => 'crab', 'with' => 'tray'] + $box;
-        $scene['gestures'] = [['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down', 'ease' => 0.5]];
+        $scene['gestures'] = [['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down', 'ease' => 0.5],
+            ['id' => 'to', 'is' => 'toward', 'at' => 'crab', 'name' => 'Point at the crab']];
+        $scene['shadow'] = ['id' => 'beam', 'lamp' => [0, 1, 3], 'sheet' => ['position' => [0, 1, 0], 'size' => [2, 2]],
+            'hands' => ['two' => 'Both hands'], 'things' => [['object' => 'tray', 'near' => 'Near the lamp']]];
         $this->assertSame([], \mod_vrroom\local\scene\scene_validator::validate($scene));
         $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
 
@@ -744,6 +747,7 @@ final class backup_restore_test extends \advanced_testcase {
         $after = instance_manager::get_scenes((int)$restored->id)[0];
         $this->assertSame(array_slice($scene['interactables'], -2), array_slice($after['interactables'], -2));
         $this->assertSame($scene['gestures'], $after['gestures']);
+        $this->assertSame($scene['shadow'], $after['shadow']);
     }
 
     /**

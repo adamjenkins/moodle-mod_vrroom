@@ -376,22 +376,154 @@ final class room_actions_test extends \advanced_testcase {
     }
 
     /**
+     * What the hands do: a hand is held out to something of the room, and what is done in a moment has no end.
+     */
+    public function test_gestures_of_the_hands(): void {
+        $scene = scene_validator_test::valid_scene();
+        $scene['gestures'] = [];
+        foreach (['arms-up', 'arms-down', 'arms-out', 'wave', 'still'] as $is) {
+            $scene['gestures'][] = ['id' => $is, 'is' => $is, 'name' => ucfirst($is)];
+        }
+        $scene['gestures'][] = ['id' => 'to', 'is' => 'toward', 'at' => 'z-1', 'name' => 'To the vase'];
+        $this->assertSame([], scene_validator::validate($scene));
+        $this->assertSame(['arms-up', 'arms-up-over', 'arms-down', 'arms-out', 'arms-out-over', 'wave', 'still', 'still-over', 'to'],
+            array_keys(room_actions::names($scene)));
+        foreach (['m-1', 'z-2'] as $at) {
+            $scene['gestures'][5]['at'] = $at;
+            $this->assertSame([], scene_validator::validate($scene));
+        }
+        foreach (['nobody', '', 3, null] as $at) {
+            $scene['gestures'][5]['at'] = $at;
+            $this->assertSame(
+                ['gestures[5].at must name a zone, a thing or a person of the room by its id'],
+                scene_validator::validate($scene)
+            );
+        }
+    }
+
+    /**
+     * A room with a lamp, a sheet and a cut-out.
+     *
+     * @param array $change What of the shadow play is otherwise; null takes it away.
+     * @return array
+     */
+    private static function attic(array $change = []): array {
+        $scene = scene_validator_test::valid_scene();
+        $scene['interactables'][1] = ['id' => 'dog', 'name' => 'The dog'] + $scene['interactables'][1];
+        $scene['shadow'] = array_filter($change + ['id' => 'beam', 'lamp' => [0, 1.5, 3],
+            'sheet' => ['position' => [0, 2.2, -4], 'rotation' => [0, 0, 0], 'size' => [5, 3]],
+            'hands' => ['two' => 'Hold up both hands'],
+            'things' => [['object' => 'dog', 'near' => 'Hold the dog near the lamp', 'far' => 'Hold it near the sheet']]],
+            fn($value) => $value !== null);
+        return $scene;
+    }
+
+    /**
+     * A shadow play is known by what is held into its light.
+     */
+    public function test_shadow(): void {
+        $this->assertSame([], scene_validator::validate(self::attic()));
+        $this->assertSame([], scene_validator::validate(self::attic(['things' => null, 'near' => 7])));
+        $this->assertSame([], scene_validator::validate(self::attic(['hands' => null, 'id' => str_repeat('x', 20)])));
+        $this->assertSame(['beam-dog-near' => 'Hold the dog near the lamp', 'beam-dog-far' => 'Hold it near the sheet',
+            'beam-dog-off' => 'The dog: out of the light', 'beam-hands-two' => 'Hold up both hands',
+            'beam-hands-off' => 'The hands: out of the light'], room_actions::names(self::attic()));
+        $long = self::attic(['id' => str_repeat('x', 20)]);
+        $long['interactables'][1]['id'] = $long['shadow']['things'][0]['object'] = str_repeat('y', 38);
+        $this->assertSame([], scene_validator::validate($long));
+        $this->assertSame(64, max(array_map('strlen', room_actions::event_ids($long))));
+        $taken = self::attic();
+        $taken['zones'][0]['name'] = 'x';
+        $taken['zones'][] = ['id' => 'beam-hands-two', 'name' => 'Z', 'center' => [0, 1, 0], 'size' => [1, 1, 1]];
+        $this->assertCount(1, scene_validator::validate($taken));
+    }
+
+    /**
+     * What a shadow play may not be, each with its message.
+     *
+     * @return array[]
+     */
+    public static function wrong_shadows(): array {
+        $sheet = ['position' => [0, 2.2, -4], 'rotation' => [0, 0, 0], 'size' => [5, 3]];
+        $dog = ['object' => 'dog', 'near' => 'Near'];
+        return [
+            'an id too long' => [['id' => str_repeat('x', 21)], 'shadow'],
+            'no lamp' => [['lamp' => null], 'shadow.lamp'],
+            'a lamp beside the sheet' => [['lamp' => [6, 1.5, -4]], 'at least 0.5 metres before or behind the sheet'],
+            'a sheet seen from its edge' => [['lamp' => [0, 2.2, 3], 'sheet' => ['rotation' => [0, 90, 0]] + $sheet],
+                'at least 0.5 metres before or behind the sheet'],
+            'a sheet without a size' => [['sheet' => ['size' => [0, 3]] + $sheet], 'shadow.sheet.size must be two numbers'],
+            'near beyond the sheet' => [['near' => 8], 'less than the way from the lamp'],
+            'nearer than near' => [['near' => 0.1], 'shadow.near'],
+            'nothing to hold' => [['hands' => null, 'things' => null], 'at least one of: hands, things'],
+            'hands without a name' => [['hands' => []], 'shadow.hands must have a name for at least one of: one, two'],
+            'three hands' => [['hands' => ['three' => 'x']], 'shadow.hands must have a name for at least one of: one, two'],
+            'an empty name' => [['hands' => ['one' => '']], 'shadow.hands.one'],
+            'no things' => [['things' => []], 'shadow.things must be a list of 1 to 12 things'],
+            'a thing that is not there' => [['things' => [['object' => 'cat', 'near' => 'x']]], 'shadow.things[0].object must name'],
+            'a picture' => [['things' => [['object' => 'i-2', 'near' => 'x']]], 'shadow.things[0].object must name'],
+            'the same twice' => [['things' => [$dog, $dog]], 'shadow.things[1].object must name'],
+            'a thing without a name' => [['things' => [['object' => 'dog']]], 'at least one of: near, far'],
+        ];
+    }
+
+    /**
+     * What a shadow play may not be.
+     *
+     * @param array $change What is wrong.
+     * @param string $message Words of the message.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('wrong_shadows')]
+    public function test_shadow_wrong(array $change, string $message): void {
+        $errors = scene_validator::validate(self::attic($change));
+        $this->assertCount(1, $errors, implode('; ', $errors));
+        $this->assertStringContainsString($message, $errors[0]);
+    }
+
+    /**
+     * Two hands held out to almost the same place are pointed out; from different places they are told apart.
+     */
+    public function test_hands_held_out_close_together(): void {
+        $this->resetAfterTest();
+        $close = function (float $x, array $second = []): array {
+            $scene = scene_validator_test::valid_scene();
+            $scene['zones'][] = ['id' => 'stand', 'name' => 'Stand', 'center' => [0, 1, 0], 'size' => [2, 2, 2]];
+            $scene['zones'][] = ['id' => 'a', 'name' => 'A', 'center' => [0, 1, -5], 'size' => [1, 1, 1]];
+            $scene['zones'][] = ['id' => 'b', 'name' => 'B', 'center' => [$x, 1, -5], 'size' => [1, 1, 1]];
+            $scene['gestures'] = [['id' => 'to-a', 'is' => 'toward', 'at' => 'a', 'name' => 'To A', 'zone' => 'stand'],
+                $second + ['id' => 'to-b', 'is' => 'toward', 'at' => 'b', 'name' => 'To B', 'zone' => 'stand']];
+            $graph = ['schema' => 'vrroom-graph/1', 'hidden' => [], 'objectives' => [], 'rules' => []];
+            return array_values(array_filter(
+                \mod_vrroom\local\story\checker::check([$scene], $graph),
+                fn($problem) => $problem['code'] === 'gesture_close'
+            ));
+        };
+        $this->assertCount(1, $close(0.5));
+        $this->assertSame('notice', $close(0.5)[0]['severity']);
+        $this->assertSame([], $close(5));
+        $this->assertSame([], $close(0.5, ['zone' => 'z-1']));
+    }
+
+    /**
      * Tasks and rules can name what is done with a thing in the hand and what the body does, and nothing that cannot happen.
      */
     public function test_tasks_and_rules_name_what_is_held_and_done(): void {
         $this->resetAfterTest();
         $scene = self::carried();
-        $scene['gestures'] = [['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down']];
+        $scene['gestures'] = [['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down'],
+            ['id' => 'hello', 'is' => 'wave', 'name' => 'Wave']];
+        $scene['shadow'] = self::attic(['things' => [['object' => 'tray', 'far' => 'Far']]])['shadow'];
         $graph = fn(string $id) => ['schema' => 'vrroom-graph/1', 'hidden' => [], 'objectives' => [
             ['id' => 'o1', 'type' => 'interact', 'title' => 'Do it', 'target' => $id, 'points' => 1, 'required' => true]],
             'rules' => []];
         $errors = fn(string $id) => array_filter(\mod_vrroom\local\story\checker::check([$scene], $graph($id)),
             fn($problem) => $problem['severity'] === 'error');
-        foreach (['tray-spilt', 'tray-hasty', 'tray-tipped-away', 'tray-shield-off', 'duck', 'duck-over'] as $id) {
+        foreach (['tray-spilt', 'tray-hasty', 'tray-tipped-away', 'tray-shield-off', 'duck', 'duck-over', 'hello', 'beam-tray-far',
+            'beam-tray-off', 'beam-hands-two'] as $id) {
             $this->assertSame([], editor_manager::cross_check([$scene], $graph($id), []), $id);
             $this->assertSame([], $errors($id), $id);
         }
-        foreach (['tray-tipped-left', 'crab-tilted', 'lean'] as $id) {
+        foreach (['tray-tipped-left', 'crab-tilted', 'lean', 'hello-over', 'beam-tray-near', 'beam-hands-one'] as $id) {
             $this->assertNotSame([], editor_manager::cross_check([$scene], $graph($id), []), $id);
             $this->assertNotSame([], $errors($id), $id);
         }

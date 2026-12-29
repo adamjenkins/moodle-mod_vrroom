@@ -21,6 +21,7 @@ use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\panorama;
 use mod_vrroom\local\scene\environment_registry;
+use mod_vrroom\local\scene\room_actions;
 use mod_vrroom\local\xapi\iri;
 
 /**
@@ -185,6 +186,20 @@ final class scene_formatter {
                 }
                 $scene['gestures'][$i] = $gesture;
             }
+        }
+        // What the buttons of the shadow play say.
+        $waynames = fn(array $names) => array_replace($names, array_map(
+            fn($name) => is_string($name) ? self::plain($name, $context) : $name,
+            array_intersect_key($names, array_flip(array_merge(...array_values(room_actions::SHADOW_WAYS))))
+        ));
+        if (is_array($scene['shadow']['hands'] ?? null)) {
+            $scene['shadow']['hands'] = $waynames($scene['shadow']['hands']);
+        }
+        if (is_array($scene['shadow']['things'] ?? null)) {
+            $scene['shadow']['things'] = array_map(
+                fn($thing) => is_array($thing) ? $waynames($thing) : $thing,
+                $scene['shadow']['things']
+            );
         }
         // The room's own exhibits (contract C1), unless the teacher's saved copy of one is in the scene already.
         $scene = self::add_room_exhibits($scene, $context);

@@ -359,18 +359,22 @@ final class handler_test extends \advanced_testcase {
         $scene['interactables'][] = ['id' => 'tray', 'kind' => 'grabbable', 'shape' => 'box', 'position' => [0, 1, 0],
             'physics' => ['mass' => 1],
             'held' => ['level' => ['tilted' => 20, 'spilt' => 40], 'shield' => ['left' => 'Shield it']]];
-        $scene['gestures'] = [['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down']];
+        $scene['gestures'] = [['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down'],
+            ['id' => 'hello', 'is' => 'wave', 'name' => 'Wave']];
+        $scene['shadow'] = ['id' => 'beam', 'lamp' => [0, 1, 3], 'sheet' => ['position' => [0, 1, 0], 'size' => [2, 2]],
+            'hands' => ['two' => 'Both hands'], 'things' => [['object' => 'tray', 'near' => 'Near the lamp']]];
         $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
         [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
         $this->setUser($fx->student);
         $statements = [];
-        $right = ['tray-tilted', 'tray-shield-off', 'duck', 'duck-over'];
-        foreach (array_merge($right, ['tray-hasty', 'tray-shield-right', 'tray-tipped-away', 'lean']) as $id) {
+        $right = ['tray-tilted', 'tray-shield-off', 'duck', 'duck-over', 'hello', 'beam-tray-near', 'beam-hands-off'];
+        $wrong = ['tray-hasty', 'tray-shield-right', 'tray-tipped-away', 'lean', 'hello-over', 'beam-tray-far', 'beam-hands-one'];
+        foreach (array_merge($right, $wrong) as $id) {
             $iri = iri::for_object((int)$fx->cm->id, 'object', $fx->sceneid, $id);
             $statements[] = $this->statement($fx->student, 'interacted', $iri, (int)$attempt->id);
         }
         $result = handler::create('mod_vrroom')->process_statements($statements);
-        $this->assertSame([true, true, true, true, false, false, false, false], array_values($result));
+        $this->assertSame(array_merge(array_fill(0, 7, true), array_fill(0, 7, false)), array_values($result));
     }
 
     /**

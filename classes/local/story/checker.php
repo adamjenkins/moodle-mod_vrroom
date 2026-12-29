@@ -63,6 +63,9 @@ final class checker {
     /** @var int Most story states walked before the checker stops and says so. */
     const MAX_STATES = 20000;
 
+    /** @var int Two things a hand can be held out to are so many degrees apart, or it is not told which is meant. */
+    const AIMS_APART = 15;
+
     /** @var float How far (metres) a student reaches to talk to someone or use a thing, from outside a zone. */
     const REACH = 1.5;
 
@@ -180,6 +183,7 @@ final class checker {
         $checker->check_weathers($scenes);
         $checker->check_rides();
         $checker->check_strikes($scenes);
+        $checker->check_gestures(array_values(array_filter($scenes, 'is_array')));
         $checker->check_groups();
         $checker->check_tours();
         $checker->check_hidden_tasks();
@@ -337,6 +341,7 @@ final class checker {
                 }
             }
             $this->read_gestures($index, $scene);
+            $this->read_shadow($index, $scene);
             foreach (array_merge(self::listof($scene['interactables'] ?? []), self::listof($scene['props'] ?? [])) as $thing) {
                 $physics = is_array($thing) && is_array($thing['physics'] ?? null) ? $thing['physics'] : [];
                 if ($wrong = room_lines::steered_faults($physics)) {
@@ -671,6 +676,75 @@ final class checker {
                 if (str_contains($asked, json_encode((string)$event))) {
                     $this->things[$event] = ['scene' => $index, 'position' => self::vector($place) ? $place : null,
                         'name' => self::text($name), 'kind' => 'gesture', 'target' => null, 'pieces' => 1, 'needs' => 1];
+                }
+            }
+        }
+    }
+
+    /**
+     * What is held into the light of the room's lamp: a step of its own where a task or rule waits for it, done where the thing is,
+     * or, with bare hands, anywhere in the room. (Its button shows near the lamp; the way there is no part of the story.)
+     *
+     * @param int $index The room's index.
+     * @param array $scene The room.
+     */
+    private function read_shadow(int $index, array $scene): void {
+        $asked = json_encode([$this->objectives, $this->rules]);
+        foreach (room_actions::casters($scene) as $caster => $one) {
+            foreach (room_actions::shadow_events($scene, (string)$caster) as $event => $name) {
+                if (str_contains($asked, json_encode((string)$event))) {
+                    $this->things[$event] = ['scene' => $index, 'position' => $this->things[$caster]['position'] ?? null,
+                        'name' => self::text($name), 'kind' => 'gesture', 'target' => null, 'pieces' => 1, 'needs' => 1];
+                }
+            }
+        }
+    }
+
+    /**
+     * Hands held out: two things so close to each other, seen from where one stands, that nobody could tell which is meant.
+     *
+     * @param array $scenes the activity's scene documents
+     */
+    private function check_gestures(array $scenes): void {
+        foreach ($scenes as $scene) {
+            $aims = array_values(array_filter(
+                room_actions::gestures_of($scene),
+                fn($gesture) => ($gesture['is'] ?? null) === 'toward' && is_string($gesture['at'] ?? null)
+            ));
+            if (count($aims) < 2) {
+                continue;
+            }
+            $places = [];
+            foreach (['interactables', 'zones', 'characters'] as $list) {
+                foreach (self::listof($scene[$list] ?? []) as $one) {
+                    if (is_array($one) && is_string($one['id'] ?? null)) {
+                        $places[$one['id']] = $one['position'] ?? $one['center'] ?? $one['place']['position'] ?? null;
+                    }
+                }
+            }
+            $start = self::listof($scene['spawn'] ?? [])[0]['position'] ?? null;
+            foreach ($aims as $i => $a) {
+                foreach (array_slice($aims, $i + 1) as $b) {
+                    $zones = [(string)($a['zone'] ?? ''), (string)($b['zone'] ?? '')];
+                    if ($a['at'] === $b['at'] || ($zones[0] !== '' && $zones[1] !== '' && $zones[0] !== $zones[1])) {
+                        // Told apart by where one stands, or not to be told apart at all.
+                        continue;
+                    }
+                    $from = $places[$zones[0] ?: $zones[1]] ?? $start;
+                    [$one, $other] = [$places[$a['at']] ?? null, $places[$b['at']] ?? null];
+                    if (!self::vector($from) || !self::vector($one) || !self::vector($other)) {
+                        continue;
+                    }
+                    $between = rad2deg(atan2($one[0] - $from[0], $one[2] - $from[2])
+                        - atan2($other[0] - $from[0], $other[2] - $from[2]));
+                    if (abs(fmod($between + 540, 360) - 180) < self::AIMS_APART) {
+                        $this->problem(
+                            'gesture_close',
+                            'notice',
+                            ['one' => self::text($a['name'] ?? $a['id']), 'other' => self::text($b['name'] ?? $b['id'])],
+                            [['thing', $a['at']], ['thing', $b['at']]]
+                        );
+                    }
                 }
             }
         }

@@ -451,6 +451,9 @@ final class world_importer {
         foreach (array_keys(room_strikes::places($scene)) as $id) {
             $this->usedids[$id] = true;
         }
+        if (is_string($scene['shadow']['id'] ?? null)) {
+            $this->usedids[$scene['shadow']['id']] = true;
+        }
     }
 
     /**
@@ -544,6 +547,7 @@ final class world_importer {
             $this->renamed[$roomid] = [];
             $this->roomids[$roomid] = [];
             $this->characterids[$roomid] = [];
+            $casters = room_actions::casters($scene);
             foreach (self::ID_LISTS as $list) {
                 if (!is_array($scene[$list] ?? null)) {
                     continue;
@@ -553,7 +557,10 @@ final class world_importer {
                         continue;
                     }
                     $old = $object['id'];
-                    $new = self::free_id($old, $this->usedids, room_actions::max_id($object));
+                    $most = room_actions::max_id($object);
+                    // (The id of what its shadow does holds its own and the shadow play's.)
+                    $most = isset($casters[$old]) ? min($most, room_actions::SHADOW_THING_ID) : $most;
+                    $new = self::free_id($old, $this->usedids, $most);
                     $scene[$list][$k]['id'] = $new;
                     $this->note_id($roomid, $old, $new);
                     if ($list === 'characters') {
@@ -567,6 +574,19 @@ final class world_importer {
                     $new = self::free_id($place['id'], $this->usedids, room_strikes::MAX_ID);
                     $scene['strikes']['places'][$k]['id'] = $new;
                     $this->note_id($roomid, $place['id'], $new);
+                }
+            }
+            // The shadow play: what is done there has an id of two, the play's own and the thing's.
+            if (is_string($scene['shadow']['id'] ?? null)) {
+                $old = $scene['shadow']['id'];
+                $new = self::free_id($old, $this->usedids, room_actions::SHADOW_ID);
+                $scene['shadow']['id'] = $new;
+                $this->note_id($roomid, $old, $new);
+                foreach ($casters as $id => $caster) {
+                    $thing = $id === 'hands' ? $id : ($this->renamed[$roomid][$id] ?? $id);
+                    foreach (array_merge(array_keys($caster['ways']), ['off']) as $way) {
+                        $this->note_id($roomid, "{$old}-{$id}-{$way}", "{$new}-{$thing}-{$way}");
+                    }
                 }
             }
             $scenes[$roomid] = $scene;

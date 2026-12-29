@@ -257,7 +257,8 @@ final class world_story_test extends \advanced_testcase {
     }
 
     /**
-     * Added a second time, a gesture, its zone and what lies on a thing keep what they name, by their new ids.
+     * Added a second time, a gesture, its zone, what it is made towards, what lies on a thing and a shadow play keep what they name,
+     * by their new ids.
      */
     public function test_gestures_and_what_lies_on_a_thing_follow_the_renamed_ids(): void {
         $this->resetAfterTest();
@@ -269,12 +270,15 @@ final class world_story_test extends \advanced_testcase {
                 'held' => ['level' => ['tilted' => 20]]] + $thing;
             $scene['interactables'][] = ['id' => 'crab', 'with' => 'tray'] + $thing;
             $scene['zones'][] = ['id' => 'mirror', 'name' => 'Mirror', 'center' => self::start(), 'size' => [2, 2, 2]];
-            $scene['gestures'] = [['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down', 'zone' => 'mirror']];
+            $scene['gestures'] = [['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down', 'zone' => 'mirror'],
+                ['id' => 'to', 'is' => 'toward', 'at' => 'crab', 'name' => 'Point at the crab']];
+            $scene['shadow'] = ['id' => 'beam', 'lamp' => [0, 1, 3], 'sheet' => ['position' => [0, 1, 0], 'size' => [2, 2]],
+                'hands' => ['two' => 'Both hands'], 'things' => [['object' => 'tray', 'near' => 'Near the lamp']]];
             return $scene;
         };
         $change = function (\ZipArchive $zip): void {
             $graph = self::graph(false);
-            foreach (['duck-over', 'tray-tilted'] as $id) {
+            foreach (['duck-over', 'tray-tilted', 'beam-tray-near', 'beam-hands-two'] as $id) {
                 $graph['rules'][] = ['id' => "r-{$id}", 'on' => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object',
                     'id' => $id], 'once' => false, 'actions' => [['do' => 'hide', 'target' => 'crate']]];
             }
@@ -291,6 +295,10 @@ final class world_story_test extends \advanced_testcase {
         $rules = array_column(instance_manager::get_graph((int)$vrroom->id)['rules'], null, 'id');
         $this->assertSame('duck-2-over', $rules['r-duck-over-2']['on']['id']);
         $this->assertSame('tray-2-tilted', $rules['r-tray-tilted-2']['on']['id']);
+        $this->assertSame('crab-2', $scene['gestures'][1]['at']);
+        $this->assertSame(['beam-2', 'tray-2'], [$scene['shadow']['id'], $scene['shadow']['things'][0]['object']]);
+        $this->assertSame('beam-2-tray-2-near', $rules['r-beam-tray-near-2']['on']['id']);
+        $this->assertSame('beam-2-hands-two', $rules['r-beam-hands-two-2']['on']['id']);
     }
 
     /**

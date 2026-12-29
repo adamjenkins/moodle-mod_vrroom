@@ -130,7 +130,8 @@ final class scene_formatter_test extends \advanced_testcase {
                 ['id' => 'tray', 'kind' => 'model', 'button' => $name, 'held' => ['fast' => 1, 'names' => ['hasty' => $name],
                     'tips' => [['way' => 'away', 'name' => $name]], 'shield' => ['left' => $name]]]],
             'gestures' => [['id' => 'duck', 'is' => 'ducked', 'name' => $name, 'after' => $name],
-                ['id' => 'lean', 'name' => $name]]];
+                ['id' => 'lean', 'name' => $name]],
+            'shadow' => ['id' => 'beam', 'hands' => ['two' => $name], 'things' => [['object' => 'tray', 'near' => $name]]]];
         $shown = scene_formatter::prepare_scene($scene, $setup->context);
         $this->assertSame('Oak', $shown['interactables'][0]['name']);
         $this->assertSame('Oak', $shown['strikes']['places'][0]['name']);
@@ -144,6 +145,8 @@ final class scene_formatter_test extends \advanced_testcase {
             'shield' => ['left' => 'Oak']], $shown['interactables'][3]['held']);
         $this->assertSame([['id' => 'duck', 'is' => 'ducked', 'name' => 'Oak', 'after' => 'Oak'],
             ['id' => 'lean', 'name' => 'Oak']], $shown['gestures']);
+        $this->assertSame(['id' => 'beam', 'hands' => ['two' => 'Oak'], 'things' => [['object' => 'tray', 'near' => 'Oak']]],
+            $shown['shadow']);
     }
 
     /**
