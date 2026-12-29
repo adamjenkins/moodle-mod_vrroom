@@ -700,6 +700,64 @@ for the right one, and a threshold at 2. Half a pull that is let go says nothing
 A handle whose task is still locked does not move and says why. One that is hidden and shown again stands as at first: that is how
 a rule puts it back. In a live room everybody has their own. A thing with a `handle` has no `physics` and no `line`.
 
+**A thing carried with care.** `held` says how a thing is carried that `physics` lets one pick up, and what the hand can do with it.
+In the room editor it is "In the hand".
+
+```json
+{"id": "tray", "kind": "grabbable", "file": "assets:11", "position": [0, 1, -1], "physics": {"mass": 1, "calm": true},
+ "held": {"level": {"tilted": 20, "spilt": 40}, "fast": 0.9, "names": {"hasty": "Hurry with the tray"}}}
+{"id": "cross", "kind": "grabbable", "file": "assets:12", "position": [1, 1, -1], "physics": {"mass": 1},
+ "held": {"tips": [{"way": "away", "name": "Nod"}, {"way": "turned", "name": "Shake his head"}]}}
+{"id": "jar", "kind": "model", "file": "assets:13", "position": [2, 1, -1],
+ "held": {"shield": {"left": "Hand to its left", "right": "Hand to its right"}}}
+{"id": "crab", "kind": "model", "file": "assets:14", "with": "tray", "position": [0.1, 0.03, 0], "button": "Catch the crab"}
+```
+
+| Key | What it is | Tasks and rules hear |
+|---|---|---|
+| `level` | `true`, or from how many degrees it is `tilted` (5 to 60, usually 20) and `spilt` (10 to 100, usually 40) | `<thing>-tilted`, `<thing>-spilt`, `<thing>-level` when it is level again or has been let go |
+| `fast` | How fast a hand may go, in metres a second (0.3 to 3). A hand that puts a cup down does about 0.5; 0.9 is a hand that hurries | `<thing>-hasty`, every two seconds at most |
+| `tips` | Up to seven movements of the hand, each `way` once, with the `name` of its button: `away`, `back`, `left`, `right`, `turned`, `raised`, `lowered` | `<thing>-tipped-<way>` |
+| `shield` | A free hand kept beside it: `left`, `right` or both, each with the name of its button. Also for a thing without `physics` | `<thing>-shield-left`, `<thing>-shield-right`, `<thing>-shield-off` |
+| `names` | Buttons in the list view for `tilted`, `spilt` and `hasty`. Without a name such a mistake cannot be made there | |
+
+Taken up crooked, a thing spills nothing: it has to have been level in the hand first. Walking, a ride and a jump are no haste,
+running is. On a screen a thing hangs level before the view; running with it makes it sway, after a second it is tilted and after
+three it is spilt. The movements are the keys that turn a held thing (I, K, J, L, U, O, Y, H) and buttons with their names, and so is a
+hand beside a thing. Give every `tips` and `shield` a name that says what one does.
+
+`with` lays a model or a thing to pick up without `physics` on another thing or block: it goes along wherever that is carried, and
+`position` and `rotation` are in the frame of the thing below. At most 12 on one, and nothing on what lies on something. It never falls
+off: a rule hides it, or shows it somewhere else as another thing. It can be clicked while the tray is in the hand, and it is
+hidden with what it lies on.
+
+`button`, on any thing, is what its button says in the list view and beside the pointer in the room: "Pull the bell rope" in
+place of "Use the bell rope". A whole phrase, at most 80 characters. With it the thing has a button in the list view, also when only a rule
+waits for it.
+
+**What the body does.** `gestures` is a list of the room, at most 12. In the room editor it is in the settings of the room, under
+"Gestures".
+
+```json
+"gestures": [
+  {"id": "duck", "is": "ducked", "name": "Get down", "after": "Stand up", "zone": "mirror-1"},
+  {"id": "peep", "is": "leaned-left", "name": "Look round the corner"}]
+```
+
+| Key | What it is |
+|---|---|
+| `is` | `ducked`: the eyes about a sixth lower than usual, standing, sitting or as a child. `leaned-left`, `leaned-right`: the head 18 cm to the side within a second and a half |
+| `name`, `after` | What the button says that does it, and the one that ends it (without `after`: "Stop") |
+| `zone` | The station where it counts; without it everywhere in the room |
+| `for` | How long it has to last, 0.2 to 10 seconds. Usually 0.25 for `ducked`, 0.2 for leaning |
+| `ease` | How far one has to go, 0.5 to 1.5 times as far as usual. Smaller is easier |
+
+Tasks and rules hear the `id` of a gesture, and `<id>-over` when it is over. In a headset the body does it; the same names are
+buttons on the screen, on the keys 1 to 9, in the menu on the hand and in the list view, only while there is something to do. The
+view goes down or aside then, so one really sees under a beam and round a corner. A lean is over after eight seconds at the latest,
+and a step aside in one's own room counts as one too: never punish it. In augmented reality and in a 360 degree photo there are
+only the buttons. The room gets to know that it was done, never how tall somebody is or where their hands are.
+
 **A thing that moves when a rule says so.** A stone rolls aside, a lamp comes down, a bridge swings over: once, gently at both
 ends, and it stays where it went. In the room editor: the rule action "Move a thing", which starts from where the thing stands
 and can take over the place of a start point or of another thing.

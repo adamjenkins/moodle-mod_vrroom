@@ -187,9 +187,10 @@ test('The wrist has a Menu button beside Exit; while the menu is open the board 
     assert.equal(wrist.getTargets().length, 3);
 });
 
-test('What one can do here has a page of its own while there is something, with the names of the things when there are several', () => {
+test('What one can do here has a page while there is something, with the names of the things when there are several', () => {
     const now = [{kind: 'held', id: 'tray', name: 'The tray', choices: [{id: 'tip:away', name: 'Pour'},
-        {id: 'shield:left', name: 'Shield it', on: true}]}, {kind: 'move', id: '', name: '', choices: [{id: 'duck', name: 'Get down'}]}];
+        {id: 'shield:left', name: 'Shield it', on: true}]},
+    {kind: 'move', id: '', name: '', choices: [{id: 'duck', name: 'Get down'}]}];
     let groups = now;
     const done = [];
     const v = wearing({actions: () => groups, act: (...what) => done.push(what)});

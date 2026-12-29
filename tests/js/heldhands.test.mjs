@@ -14,7 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * How a thing is held that somebody carries (vrroomruntime_builtin/held): level, tilted, spilt, hasty, tipped, and a hand beside it.
+ * How a thing is held that somebody carries (vrroomruntime_builtin/held): level, tilted, spilt, hasty, tipped, and a hand
+ * beside it.
  *
  * Run from the repository root: node --import ./tests/js/support/amd-names.mjs --test tests/js/heldhands.test.mjs
  *

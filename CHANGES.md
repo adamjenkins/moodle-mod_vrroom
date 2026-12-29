@@ -7,6 +7,12 @@
 - **Things that hands work.** A model can be a lever, a line to pull, a drawer, a ring or a pipe that is kept turning: in the room
   editor "Moved by hand where it stands". Each of its stops has a name, which is also its button on the screen and in the list view,
   and tasks and rules can wait for it. Other things can change their shape or size with it.
+- **Things carried with care.** A tray must be kept level or it spills, a comb of honey must not be hurried, a puppet nods when its
+  cross is tipped, a hand shields a flame. In the room editor "In the hand"; a thing can also lie on another one and go along with it.
+- **Getting down and leaning.** A room can ask for it, and tasks and rules can wait for it. In a headset the body does it, sitting or
+  standing; on the screen, on the keys 1 to 9, in the menu on the hand and in the list view there is a button with the same name.
+- **A button's own word.** A thing can say "Pull the bell rope" instead of "Use".
+- The list view carries everything now that can be carried in the room.
 
 ### Fixed
 

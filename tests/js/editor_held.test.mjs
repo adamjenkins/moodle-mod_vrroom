@@ -162,7 +162,8 @@ test('When the tray is deleted, or in a 360 degree photo, the crab stays where i
 });
 
 test('What can no longer be carried is not tilted; a gesture whose place is gone counts everywhere', () => {
-    const {scene, object} = made('tray', ['level', true], ['tipadd', ''], ['shield.right', 'Hand to its right'], ['name.spilt', 'x']);
+    const {scene, object} = made('tray', ['level', true], ['tipadd', ''], ['shield.right', 'Hand to its right'],
+        ['name.spilt', 'x']);
     applyGesture(scene, 'add', '', STR, () => 'g-1');
     applyGesture(scene, '0.zone', 'mirror', STR);
     const before = JSON.parse(JSON.stringify({scenes: [scene]}));
@@ -201,10 +202,11 @@ test('A room gets gestures, with names that follow what one does until others ar
 
 test('Tasks and rules are offered all of it, and need the thing and the gesture', () => {
     const {scene} = made('tray', ['level', true], ['tipadd', ''], ['name.spilt', 'Spill it'], ['shield.left', 'Shield it']);
-    scene.gestures = [{id: 'duck', is: 'ducked', name: 'Get down', after: 'Stand up'}, {id: 'lean', is: 'leaned-left', name: 'Lean'}];
+    scene.gestures = [{id: 'duck', is: 'ducked', name: 'Get down', after: 'Stand up'},
+        {id: 'lean', is: 'leaned-left', name: 'Lean'}];
     assert.deepEqual(heldTargets(scene, WORDS).map((one) => `${one.value} ${one.label}`), ['tray-tilted Tray: tilted',
-        'tray-level Tray: level', 'tray-spilt Tray: Spill it', 'tray-tipped-away Tray: Tip it away', 'tray-shield-left Tray: Shield it',
-        'tray-shield-off Tray: no hand', 'duck Get down', 'duck-over Stand up', 'lean Lean', 'lean-over Lean: over']);
+        'tray-level Tray: level', 'tray-spilt Tray: Spill it', 'tray-tipped-away Tray: Tip it away',
+        'tray-shield-left Tray: Shield it', 'tray-shield-off Tray: no hand', 'duck Get down', 'duck-over Stand up', 'lean Lean', 'lean-over Lean: over']);
     const uses = (id, target) => graphReferences({scenes: [scene], graph: {objectives: [{type: 'interact', target: target}]}},
         new Set([id])).length;
     assert.deepEqual([uses('tray', 'tray-spilt'), uses('duck', 'duck-over'), uses('duck', 'lean-over')], [1, 1, 0]);
@@ -223,7 +225,7 @@ test('Every field has its words, and an id of its own', () => {
         return heldFields(scene, object, STR, make).map((field) => field.path);
     };
     assert.deepEqual(paths('jar'), ['held.title', 'held.button', 'held.on', 'held.shield.left', 'held.shield.right']);
-    assert.deepEqual(paths('tray'), ['held.title', 'held.button', 'held.level', 'held.fast', 'held.shield.left', 'held.shield.right',
-        'held.tips']);
+    assert.deepEqual(paths('tray'), ['held.title', 'held.button', 'held.level', 'held.fast', 'held.shield.left',
+        'held.shield.right', 'held.tips']);
     assert.deepEqual(gestureFields(kitchen(), STR, make).map((field) => field.path), ['gesture.title']);
 });

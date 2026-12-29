@@ -13,6 +13,18 @@ All notable changes to this plugin are documented here. The format follows
 - A bar on the screen with a button for each stop (`actionbar.js`), the same buttons in the list view (`listworked.js`), Enter for the
   next stop and Shift+Enter for the one before.
 - The room editor's fields for all this (`editor_handles-lazy.js`), and its stops among the things a task or a rule can name.
+- `held` on a thing that can be carried (`room_actions.php`, `held.js`, `heldthings.js`): `level` (`<thing>-tilted`, `-level`,
+  `-spilt`), `fast` (`-hasty`), `tips` (`-tipped-<way>`) and `shield` (`-shield-left`, `-shield-right`, `-shield-off`), measured in the
+  visitor's own space. What a rule hears is the same from a hand, a key, a button and the list view (`listheld.js`).
+- `with` on a thing without physics (`lieswith.js`): it lies on another and goes along, in that thing's frame.
+- `button` on any thing: what its button says.
+- `gestures` of a room (`bodymoves.js`, `gestures.js`): `ducked`, `leaned-left` and `leaned-right`, with `<id>-over`. The own height is
+  learnt, so standing, sitting and a child need no setting. Nothing of where head and hands are is sent or kept.
+- The bar on the screen has the buttons of handles, held things and gestures together, on the keys 1 to 9, and the menu on the hand
+  has them in a page of its own.
+- The list view's buttons to carry something are there for things of their own too, not for blocks only (`listcarry.js`).
+- The room editor's fields for these (`editor_held-lazy.js`). A thing keeps its place in the room when it is laid on another, taken
+  off, or when the other is deleted.
 
 ### Fixed
 
