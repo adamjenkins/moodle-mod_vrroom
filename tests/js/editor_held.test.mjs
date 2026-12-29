@@ -157,8 +157,10 @@ test('When the tray is deleted, or in a 360 degree photo, the crab stays where i
     const [crab] = model.getDocument().scenes[0].interactables;
     assert.deepEqual([crab.with, crab.position, crab.rotation], [undefined, [1, 1.1, 0.8], [0, 0, 0]]);
     scene.interactables[0].held = {level: true};
+    scene.interactables[0].handle = {kind: 'turn', axis: 'z', round: true};
     takeOff(scene);
     assert.deepEqual([scene.interactables[1].position, scene.interactables[0].held], [[1, 1.1, 0.8], undefined]);
+    assert.equal(scene.interactables[0].handle, undefined, 'the server refuses a handle in a photo');
 });
 
 test('What can no longer be carried is not tilted; a gesture whose place is gone counts everywhere', () => {

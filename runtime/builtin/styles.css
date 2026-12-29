@@ -312,7 +312,7 @@ html.vrroom-noscroll body {
 
 /* The key that presses it. */
 .vrroom-actionbar .vrroom-actionbar-btn[data-key]::before {
-    content: attr(data-key) / "";
+    content: attr(data-key);
     margin-right: 0.4rem;
     font-size: 0.75em;
     opacity: 0.75;

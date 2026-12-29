@@ -127,8 +127,11 @@ test('What is done in a moment is done again; arms that go down are up no longer
     const it = attic();
     assert.deepEqual([it.press('in'), it.press('in')], [['in'], ['in']]);
     assert.deepEqual([it.press('up'), it.press('down')], [['up'], ['up-over', 'down']]);
+    const gone = () => it.held.choices('attic', '').filter((choice) => choice.gone).map((choice) => choice.id);
+    assert.deepEqual(gone(), []);
     it.hidden.add('dog');
     assert.equal(it.press('in'), 'gone');
+    assert.deepEqual(gone(), ['in', 'dog:near', 'dog:far'], 'and there are no buttons for it');
 });
 
 test('Held into the light until it is pressed again, near or far, and two things together', () => {

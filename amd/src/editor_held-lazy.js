@@ -448,7 +448,8 @@ export const applyGesture = (scene, path, raw, str, newId) => { // eslint-disabl
 };
 
 /**
- * Everything of a room off what it lies on, where it is seen: in a 360° photo nothing lies on anything, and nothing is held.
+ * Everything of a room off what it lies on, where it is seen: in a 360° photo nothing lies on anything, and nothing is held or
+ * worked.
  *
  * @param {Object} scene The room (changed).
  */
@@ -458,6 +459,7 @@ export const takeOff = (scene) => {
             layOnThing(scene, object, '');
         }
         delete object.held;
+        delete object.handle;
     });
 };
 

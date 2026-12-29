@@ -807,7 +807,7 @@ const buildWorked = (listview, scenes, session, stop) => {
         record: (event, sceneid) => session.record('interacted', 'object', event, sceneid),
         used: (id) => session.wasUsed(id),
         locked: (id) => session.isObjectLocked(id),
-        hidden: (id) => session.getState().hidden.has(id),
+        hidden: (id) => hiddenWith(scenes, session.getState().hidden).has(id),
         resets: () => session.resets(),
         now: () => performance.now(),
         stop: () => stop,
@@ -828,6 +828,10 @@ const buildWorked = (listview, scenes, session, stop) => {
         }
         if (!item && now && button.textContent !== plainText(now.name)) {
             button.textContent = plainText(now.name);
+        }
+        if (!item && now) {
+            // Nobody points at what is not there, or holds it into the light.
+            button.hidden = !!now.gone;
         }
     });
     show();

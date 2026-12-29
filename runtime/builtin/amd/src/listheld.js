@@ -191,18 +191,20 @@ export const createListHeld = (scenes, env) => {
             thing.state.clear();
         }
     };
-    // What it is done with, or towards: with that hidden there is nothing to do.
+    // What it is done with, or towards: with that hidden there is nothing to do, and no button.
     const needs = (thing) => {
         if (thing.move) {
             return thing.move.at;
         }
         return thing.spec ? thing.spec.id : thing.caster.id;
     };
+    const isGone = (thing) => !!needs(thing) && env.hidden(needs(thing));
+    const seen = (thing, choice) => (isGone(thing) ? Object.assign(choice, {gone: true}) : choice);
 
     return {
         press(scene, id, choice) {
             const thing = things.get(keyOf(scene, id || `:${choice}`));
-            if (!thing || (needs(thing) && env.hidden(needs(thing)))) {
+            if (!thing || isGone(thing)) {
                 return 'gone';
             }
             refused = '';
@@ -240,9 +242,11 @@ export const createListHeld = (scenes, env) => {
         choices(scene, id) {
             if (!id) {
                 const here = Array.from(new Set(things.values())).filter((thing) => String(thing.scene) === String(scene));
-                return here.filter((thing) => thing.move).map(({move, on}) => ({id: move.id, name: on ? move.after || env.stop()
-                    : move.name})).concat(here.filter((thing) => thing.state).flatMap(({caster, state}) => caster.ways
-                    .map(({way, name}) => ({id: `${caster.id}:${way}`, name: name, on: state.way() === way}))));
+                const moves = here.filter((thing) => thing.move).map((thing) => seen(thing, {id: thing.move.id,
+                    name: thing.on ? thing.move.after || env.stop() : thing.move.name}));
+                const casts = here.filter((thing) => thing.state).flatMap((thing) => thing.caster.ways.map(({way, name}) => (
+                    seen(thing, {id: `${thing.caster.id}:${way}`, name: name, on: thing.state.way() === way}))));
+                return moves.concat(casts);
             }
             const thing = things.get(keyOf(scene, id));
             return thing ? [{id: `shield:${thing.side}`, on: !!thing.side}, {id: 'held:tilted', on: thing.tilted}] : [];
