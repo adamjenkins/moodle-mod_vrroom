@@ -333,9 +333,10 @@ final class checker {
                         'pieces' => max(1, (int)($thing['physics']['set']['count'] ?? 1)),
                         'needs' => is_int($thing['physics']['needs'] ?? null) ? $thing['physics']['needs'] : 1];
                     $this->read_ride($index, $thing, $scene['environment'] ?? null);
-                    $this->read_handle($thing);
+                    $this->read_actions($thing);
                 }
             }
+            $this->read_gestures($index, $scene);
             foreach (array_merge(self::listof($scene['interactables'] ?? []), self::listof($scene['props'] ?? [])) as $thing) {
                 $physics = is_array($thing) && is_array($thing['physics'] ?? null) ? $thing['physics'] : [];
                 if ($wrong = room_lines::steered_faults($physics)) {
@@ -632,11 +633,12 @@ final class checker {
     }
 
     /**
-     * What hands do with a thing that has a handle: a step of its own where a task or rule waits for it, done where the thing is.
+     * What hands do with a thing, with its handle or carrying it: a step of its own where a task or rule waits for it, done
+     * where the thing is.
      *
      * @param array $thing The thing.
      */
-    private function read_handle(array $thing): void {
+    private function read_actions(array $thing): void {
         $events = room_actions::item_events($thing);
         if (!$events) {
             return;
@@ -646,6 +648,30 @@ final class checker {
             if (str_contains($asked, json_encode((string)$event))) {
                 $this->things[$event] = ['name' => self::text($name), 'kind' => 'handle', 'pieces' => 1, 'needs' => 1]
                     + $this->things[$thing['id']];
+            }
+        }
+    }
+
+    /**
+     * What the body does: a step of its own where a task or rule waits for it, done in its zone, or anywhere in the room.
+     *
+     * @param int $index The room's index.
+     * @param array $scene The room.
+     */
+    private function read_gestures(int $index, array $scene): void {
+        $gestures = room_actions::gestures_of($scene);
+        if (!$gestures) {
+            return;
+        }
+        $asked = json_encode([$this->objectives, $this->rules]);
+        $places = array_column(array_filter(self::listof($scene['zones'] ?? []), 'is_array'), 'center', 'id');
+        foreach ($gestures as $gesture) {
+            $place = $places[(string)($gesture['zone'] ?? '')] ?? null;
+            foreach (room_actions::gesture_events($gesture) as $event => $name) {
+                if (str_contains($asked, json_encode((string)$event))) {
+                    $this->things[$event] = ['scene' => $index, 'position' => self::vector($place) ? $place : null,
+                        'name' => self::text($name), 'kind' => 'gesture', 'target' => null, 'pieces' => 1, 'needs' => 1];
+                }
             }
         }
     }

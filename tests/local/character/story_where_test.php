@@ -29,7 +29,9 @@ final class story_where_test extends \basic_testcase {
      * The machine is named for its goal; what really has such an id keeps it; what belongs to nothing has no place.
      */
     public function test_goal_of_a_machine(): void {
-        $scenes = [['id' => 'fair', 'zones' => [], 'interactables' => [
+        $scenes = [['id' => 'fair', 'zones' => [['id' => 'mirror', 'name' => 'The mirror']], 'gestures' => [
+            ['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down', 'after' => 'Stand up', 'zone' => 'mirror'],
+            ['id' => 'lean', 'is' => 'leaned-left', 'name' => 'Lean', 'after' => 'Straight']], 'interactables' => [
             ['id' => 'pizza-machine', 'kind' => 'exhibit', 'name' => 'Fraction wheels'],
             ['id' => 'juice-goal-bell', 'kind' => 'model', 'name' => 'The bell'],
             ['id' => 'lever', 'kind' => 'model', 'name' => 'The lever', 'handle' => ['stops' => [['id' => 'down']]]],
@@ -42,5 +44,7 @@ final class story_where_test extends \basic_testcase {
         $this->assertSame(['', '', ''], $of('train-goal-g1'));
         $this->assertSame(['lever', 'The lever', 'fair'], $of('lever-at-down'));
         $this->assertSame(['', '', ''], $of('lever-at-up'));
+        $this->assertSame(['mirror', 'The mirror', 'fair'], $of('duck'));
+        $this->assertSame(['', '', 'fair'], $of('lean-over'));
     }
 }

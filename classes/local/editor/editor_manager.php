@@ -781,7 +781,7 @@ final class editor_manager {
                     }
                 }
             }
-            // What hands do with a thing that has a handle.
+            // What hands do with a thing, and what the body does.
             foreach (\mod_vrroom\local\scene\room_actions::event_ids($scene) as $eventid) {
                 $interactables[$eventid] ??= 'handle';
             }

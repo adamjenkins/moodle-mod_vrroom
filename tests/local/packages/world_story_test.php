@@ -257,6 +257,43 @@ final class world_story_test extends \advanced_testcase {
     }
 
     /**
+     * Added a second time, a gesture, its zone and what lies on a thing keep what they name, by their new ids.
+     */
+    public function test_gestures_and_what_lies_on_a_thing_follow_the_renamed_ids(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $annex = function (array $scene): array {
+            $thing = ['kind' => 'grabbable', 'shape' => 'box', 'position' => self::start()];
+            $scene['interactables'][] = ['id' => 'tray', 'physics' => ['mass' => 1],
+                'held' => ['level' => ['tilted' => 20]]] + $thing;
+            $scene['interactables'][] = ['id' => 'crab', 'with' => 'tray'] + $thing;
+            $scene['zones'][] = ['id' => 'mirror', 'name' => 'Mirror', 'center' => self::start(), 'size' => [2, 2, 2]];
+            $scene['gestures'] = [['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down', 'zone' => 'mirror']];
+            return $scene;
+        };
+        $change = function (\ZipArchive $zip): void {
+            $graph = self::graph(false);
+            foreach (['duck-over', 'tray-tilted'] as $id) {
+                $graph['rules'][] = ['id' => "r-{$id}", 'on' => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object',
+                    'id' => $id], 'once' => false, 'actions' => [['do' => 'hide', 'target' => 'crate']]];
+            }
+            $zip->addFromString('graph.json', json_encode($graph));
+        };
+        foreach ([true, false] as $replace) {
+            $result = world_importer::import($this->world($annex, $change), $vrroom, $context, 2, $replace);
+            $this->assertTrue($result['ok'], json_encode($result['errors']));
+        }
+        $scene = self::scene_named((int)$vrroom->id, 'Annex');
+        $things = array_column($scene['interactables'], null, 'id');
+        $this->assertSame('tray-2', $things['crab-2']['with']);
+        $this->assertSame(['duck-2', 'mirror-2'], [$scene['gestures'][0]['id'], $scene['gestures'][0]['zone']]);
+        $rules = array_column(instance_manager::get_graph((int)$vrroom->id)['rules'], null, 'id');
+        $this->assertSame('duck-2-over', $rules['r-duck-over-2']['on']['id']);
+        $this->assertSame('tray-2-tilted', $rules['r-tray-tilted-2']['on']['id']);
+    }
+
+    /**
      * Added a second time, a thing with a handle is renamed, short enough for what is done with it; what changes with it, the
      * conditions and the rules that name a stop follow.
      */

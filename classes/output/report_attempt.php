@@ -261,7 +261,7 @@ class report_attempt implements renderable, templatable {
                     }
                 }
             }
-            // What hands do with a thing, as its button says it.
+            // What hands do with a thing and what the body does, as the buttons say it.
             $this->names += \mod_vrroom\local\scene\room_actions::names($scene);
             // House rules by their names, and the strikes each brings its reset on.
             foreach (\mod_vrroom\local\scene\room_houserules::of($scene) as $rule) {

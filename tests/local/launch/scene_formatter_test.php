@@ -126,7 +126,11 @@ final class scene_formatter_test extends \advanced_testcase {
             'interactables' => [['id' => 'boat', 'kind' => 'model', 'name' => $name,
                 'line' => ['stops' => [['id' => 'one', 'name' => $name], ['id' => 'two']]]],
                 ['id' => 'lever', 'kind' => 'model', 'handle' => ['stops' => [['id' => 'up', 'name' => $name]]]],
-                ['id' => 'pipe', 'kind' => 'model', 'handle' => ['round' => true, 'name' => $name]]]];
+                ['id' => 'pipe', 'kind' => 'model', 'handle' => ['round' => true, 'name' => $name]],
+                ['id' => 'tray', 'kind' => 'model', 'button' => $name, 'held' => ['fast' => 1, 'names' => ['hasty' => $name],
+                    'tips' => [['way' => 'away', 'name' => $name]], 'shield' => ['left' => $name]]]],
+            'gestures' => [['id' => 'duck', 'is' => 'ducked', 'name' => $name, 'after' => $name],
+                ['id' => 'lean', 'name' => $name]]];
         $shown = scene_formatter::prepare_scene($scene, $setup->context);
         $this->assertSame('Oak', $shown['interactables'][0]['name']);
         $this->assertSame('Oak', $shown['strikes']['places'][0]['name']);
@@ -135,6 +139,11 @@ final class scene_formatter_test extends \advanced_testcase {
         $this->assertSame(['id' => 'two'], $shown['interactables'][0]['line']['stops'][1]);
         $this->assertSame(['stops' => [['id' => 'up', 'name' => 'Oak']]], $shown['interactables'][1]['handle']);
         $this->assertSame(['round' => true, 'name' => 'Oak'], $shown['interactables'][2]['handle']);
+        $this->assertSame('Oak', $shown['interactables'][3]['button']);
+        $this->assertSame(['fast' => 1, 'names' => ['hasty' => 'Oak'], 'tips' => [['way' => 'away', 'name' => 'Oak']],
+            'shield' => ['left' => 'Oak']], $shown['interactables'][3]['held']);
+        $this->assertSame([['id' => 'duck', 'is' => 'ducked', 'name' => 'Oak', 'after' => 'Oak'],
+            ['id' => 'lean', 'name' => 'Oak']], $shown['gestures']);
     }
 
     /**

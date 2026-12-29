@@ -137,6 +137,9 @@ final class id_paths {
             ['interactables[].line.stops[].gate', 'object'],
             // What changes with a handle.
             ['interactables[].handle.moves[].object', 'object'],
+            // What a thing lies on, and where in the room something is done with the body.
+            ['interactables[].with', 'object'],
+            ['gestures[].zone', 'zone'],
             // What an exhibit sets going.
             ['interactables[].drives[].object', 'object'],
             ['interactables[].physics.plate.opens[]', 'object'],

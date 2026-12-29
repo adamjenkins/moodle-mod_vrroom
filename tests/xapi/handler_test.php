@@ -347,6 +347,33 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
+     * How a thing is held and what the body does is stored where the room makes it possible, and refused where it does not.
+     *
+     * @return void
+     */
+    public function test_held_things_and_gestures_are_known_objects(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['interactables'][] = ['id' => 'tray', 'kind' => 'grabbable', 'shape' => 'box', 'position' => [0, 1, 0],
+            'physics' => ['mass' => 1],
+            'held' => ['level' => ['tilted' => 20, 'spilt' => 40], 'shield' => ['left' => 'Shield it']]];
+        $scene['gestures'] = [['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down']];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $this->setUser($fx->student);
+        $statements = [];
+        $right = ['tray-tilted', 'tray-shield-off', 'duck', 'duck-over'];
+        foreach (array_merge($right, ['tray-hasty', 'tray-shield-right', 'tray-tipped-away', 'lean']) as $id) {
+            $iri = iri::for_object((int)$fx->cm->id, 'object', $fx->sceneid, $id);
+            $statements[] = $this->statement($fx->student, 'interacted', $iri, (int)$attempt->id);
+        }
+        $result = handler::create('mod_vrroom')->process_statements($statements);
+        $this->assertSame([true, true, true, true, false, false, false, false], array_values($result));
+    }
+
+    /**
      * Carrying: a piece of a carryable set is taken (took, on its prop) and put down in a zone (carried, on the zone),
      * each naming the piece; the row keeps it. A piece beyond the set, of another prop, or of a prop nobody can carry
      * is refused, and so is a piece the room used up (remove_object) until its prop's respawn time has passed.

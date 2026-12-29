@@ -736,6 +736,7 @@ final class scene_validator {
         }
 
         room_strikes::validate($scene, $panorama, $checkid, $errors);
+        room_actions::validate_gestures($scene, $checkid, $zoneids, $errors);
         room_actions::validate_scene($scene, $seen, $errors);
 
         return $errors;

@@ -459,7 +459,8 @@ class handler extends \core_xapi\handler {
                     foreach (\mod_vrroom\local\scene\room_strikes::event_ids($scene) as $eventid) {
                         $entry['objects'][$eventid] = true;
                     }
-                    // What hands do with a thing that has a handle: <thing>-at-<stop>, <thing>-turning and <thing>-stopped.
+                    // What hands do with a thing that has a handle (<thing>-at-<stop>, <thing>-turning, <thing>-stopped) or is
+                    // carried (<thing>-tilted, <thing>-shield-left), and what the body does (<gesture>, <gesture>-over).
                     foreach (\mod_vrroom\local\scene\room_actions::event_ids($scene) as $eventid) {
                         $entry['objects'][$eventid] = true;
                     }

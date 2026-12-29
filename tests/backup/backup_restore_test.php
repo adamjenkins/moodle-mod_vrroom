@@ -723,6 +723,30 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * How a thing is held, what lies on it, what its button says and the room's gestures are restored as they were.
+     */
+    public function test_backup_restore_held_and_gestures(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $vrroom, $cm] = $this->create_setup();
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $box = ['kind' => 'grabbable', 'shape' => 'box', 'position' => [0, 1, 0]];
+        $scene['interactables'][] = ['id' => 'tray', 'physics' => ['mass' => 1], 'button' => 'Lift the tray',
+            'held' => ['level' => ['tilted' => 15, 'spilt' => 45], 'tips' => [['way' => 'away', 'name' => 'Pour']]]] + $box;
+        $scene['interactables'][] = ['id' => 'crab', 'with' => 'tray'] + $box;
+        $scene['gestures'] = [['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down', 'ease' => 0.5]];
+        $this->assertSame([], \mod_vrroom\local\scene\scene_validator::validate($scene));
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+
+        [$restored] = $this->get_restored($this->backup_and_restore($course, $cm, false));
+        $after = instance_manager::get_scenes((int)$restored->id)[0];
+        $this->assertSame(array_slice($scene['interactables'], -2), array_slice($after['interactables'], -2));
+        $this->assertSame($scene['gestures'], $after['gestures']);
+    }
+
+    /**
      * A handle and the rule that waits for one of its stops are restored as they were.
      */
     public function test_backup_restore_handle(): void {

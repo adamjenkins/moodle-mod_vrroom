@@ -152,6 +152,18 @@ final class scene_formatter {
                             $item['handle']['stops'] = self::plain_names($item['handle']['stops'], $context);
                         }
                     }
+                    foreach (is_array($item['held'] ?? null) ? ['tips', 'shield', 'names'] : [] as $key) {
+                        if (is_array($item['held'][$key] ?? null)) {
+                            // A tip has its name beside its way; the others are names by what they name.
+                            $item['held'][$key] = $key === 'tips' ? self::plain_names($item['held'][$key], $context) : array_map(
+                                fn($name) => is_string($name) ? self::plain($name, $context) : $name,
+                                $item['held'][$key]
+                            );
+                        }
+                    }
+                    if (is_string($item['button'] ?? null)) {
+                        $item['button'] = self::plain($item['button'], $context);
+                    }
                     if (is_array($item['line']['stops'] ?? null)) {
                         $item['line']['stops'] = self::plain_names($item['line']['stops'], $context);
                     }
@@ -165,6 +177,14 @@ final class scene_formatter {
         }
         if (is_array($scene['strikes']['places'] ?? null)) {
             $scene['strikes']['places'] = self::plain_names($scene['strikes']['places'], $context);
+        }
+        if (is_array($scene['gestures'] ?? null)) {
+            foreach (self::plain_names($scene['gestures'], $context) as $i => $gesture) {
+                if (is_array($gesture) && is_string($gesture['after'] ?? null)) {
+                    $gesture['after'] = self::plain($gesture['after'], $context);
+                }
+                $scene['gestures'][$i] = $gesture;
+            }
         }
         // The room's own exhibits (contract C1), unless the teacher's saved copy of one is in the scene already.
         $scene = self::add_room_exhibits($scene, $context);

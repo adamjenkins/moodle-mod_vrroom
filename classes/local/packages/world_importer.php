@@ -68,7 +68,7 @@ use mod_vrroom\local\template\compiled_activity;
  */
 final class world_importer {
     /** @var string[] The lists of a scene whose objects have ids (all unique in a room; most across rooms too). */
-    public const ID_LISTS = ['spawn', 'zones', 'props', 'interactables', 'characters', 'roleplaces'];
+    public const ID_LISTS = ['spawn', 'zones', 'props', 'interactables', 'characters', 'roleplaces', 'gestures'];
 
     /** @var string The id given to the start point of a room the world gives no scene document. */
     public const START_ID = 'start';

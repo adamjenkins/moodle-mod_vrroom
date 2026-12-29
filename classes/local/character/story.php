@@ -287,13 +287,20 @@ final class story {
                 }
             }
             // Nothing has that id: a machine's goal ("pizza-machine-goal-g3") is reached at the machine, and what hands do
-            // ("lever-at-down") is done at the thing with the handle.
+            // ("lever-at-down") is done at that thing. What the body does belongs to the zone it is done in.
             foreach ($scenes as $scene) {
                 foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $entry) {
                     $isgoal = is_array($entry) && ($entry['kind'] ?? '') === 'exhibit'
                         && str_starts_with($id, $entry['id'] . '-goal-');
                     if ($isgoal || isset(room_actions::item_events($entry)[$id])) {
                         return [(string)$entry['id'], (string)($entry['name'] ?? ''), (string)($scene['id'] ?? '')];
+                    }
+                }
+                foreach (room_actions::gestures_of($scene) as $gesture) {
+                    if (isset(room_actions::gesture_events($gesture)[$id])) {
+                        $zones = is_array($scene['zones'] ?? null) ? $scene['zones'] : [];
+                        $zone = array_column($zones, null, 'id')[(string)($gesture['zone'] ?? '')] ?? [];
+                        return [(string)($zone['id'] ?? ''), (string)($zone['name'] ?? ''), (string)($scene['id'] ?? '')];
                     }
                 }
             }

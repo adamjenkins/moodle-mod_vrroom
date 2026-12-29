@@ -216,4 +216,184 @@ final class room_actions_test extends \advanced_testcase {
         $this->assertNotSame([], editor_manager::cross_check([self::scene()], $graph('lever-at-sideways'), []));
         $this->assertNotSame([], $errors('lever-at-sideways'));
     }
+
+    /** @var array A tray, a puppet's cross and a jar in one: all that can be said of how a thing is held. */
+    private const HELD = ['level' => ['tilted' => 20, 'spilt' => 40], 'fast' => 0.9, 'names' => ['hasty' => 'Hurry with the tray'],
+        'tips' => [['way' => 'away', 'name' => 'Nod'], ['way' => 'lowered', 'name' => 'Sit down']],
+        'shield' => ['left' => 'Hand to the left', 'right' => 'Hand to the right']];
+
+    /**
+     * A room with a tray that can be carried, and on it a crab.
+     *
+     * @param array $tray What is different with the tray.
+     * @param array $crab What is different with the crab.
+     * @return array
+     */
+    private static function carried(array $tray = [], array $crab = []): array {
+        $scene = scene_validator_test::valid_scene();
+        $box = ['kind' => 'grabbable', 'shape' => 'box', 'position' => [0, 1, 0]];
+        $scene['interactables'] = [
+            $tray + ['id' => 'tray', 'name' => 'The tray', 'physics' => ['mass' => 1, 'calm' => true], 'held' => self::HELD] + $box,
+            $crab + ['id' => 'crab', 'with' => 'tray'] + $box];
+        return $scene;
+    }
+
+    /**
+     * How a thing is held, what lies on it and what its button says, as the design's examples have them.
+     */
+    public function test_held_is_right(): void {
+        $this->assertSame([], scene_validator::validate(self::carried()));
+        $this->assertSame([], scene_validator::validate(self::carried(['held' => ['level' => true]])));
+        // An empty object, read from JSON.
+        $this->assertSame([], scene_validator::validate(self::carried(['held' => ['level' => []]])));
+        $this->assertSame([], scene_validator::validate(self::carried(['button' => 'Pull the bell rope'])));
+        // A hand can be kept beside what only stands there.
+        $still = self::carried(['held' => ['shield' => ['left' => 'Hand to the left']]]);
+        unset($still['interactables'][0]['physics']);
+        $this->assertSame([], scene_validator::validate($still));
+    }
+
+    /**
+     * Each thing wrong once.
+     *
+     * @return array[] [the tray's or the crab's, how it is held, the message]
+     */
+    public static function held_wrong(): array {
+        $only = 'interactables[0].held: only a 3D model or a thing to pick up, in a 3D room, that physics let one carry can be '
+            . 'held; without physics it can have a shield only';
+        $with = 'interactables[1].with: only a 3D model or a thing to pick up, in a 3D room, without physics and without a line, '
+            . 'can lie on another';
+        $number = ' must be a number from ';
+        $ways = 'must be a list of ways, each once, of: away, back, left, right, turned, raised, lowered';
+        $held = fn(array $held, string $message) => [['held' => $held], [], "interactables[0].held{$message}"];
+        return [
+            'nothing said' => $held(['names' => []], ' must have at least one of: level, fast, tips, shield'),
+            'tilted too soon' => $held(['level' => ['tilted' => 4]], ".level.tilted{$number}5 to 60"),
+            'spilt before it is tilted' => $held(['level' => ['tilted' => 50]], '.level: spilt must be more than tilted'),
+            'too slow to be hasty' => $held(['fast' => 0.2], ".fast{$number}0.3 to 3"),
+            'no way' => $held(['tips' => []], ".tips {$ways}"),
+            'another way' => $held(['tips' => [['way' => 'up', 'name' => 'Up']]], ".tips[0] {$ways}"),
+            'one way twice' => $held(['tips' => [['way' => 'back', 'name' => 'A'], ['way' => 'back', 'name' => 'B']]],
+                ".tips[1] {$ways}"),
+            'a way without a name' => $held(['tips' => [['way' => 'back']]], '.tips[0].name must be a text of 1 to 80 characters'),
+            'a hand above it' => $held(['shield' => ['above' => 'Hand above']],
+                '.shield must have a name for left, for right or for both, and nothing else'),
+            'a side without a name' => $held(['shield' => ['left' => '']], '.shield.left must be a text of 1 to 80 characters'),
+            'a name for what cannot happen' => $held(['fast' => 1, 'names' => ['spilt' => 'Spill it']],
+                '.names may name tilted and spilt (with level) and hasty (with fast) only'),
+            'nobody can carry it' => [['physics' => ['mass' => 1, 'carry' => false]], [], $only],
+            'a button without words' => [['button' => ' '], [], 'interactables[0].button must be a text of 1 to 80 characters'],
+            'on nothing' => [[], ['with' => 'table'], 'interactables[1].with must name another thing of the room by its id'],
+            'on itself' => [[], ['with' => 'crab'], 'interactables[1].with must name another thing of the room by its id'],
+            'on it, and physical' => [[], ['physics' => ['mass' => 1]], $with],
+        ];
+    }
+
+    /**
+     * What is wrong is refused, in words that say where.
+     *
+     * @param array $tray What is different with the tray.
+     * @param array $crab What is different with the crab.
+     * @param string $message The message.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('held_wrong')]
+    public function test_held_wrong(array $tray, array $crab, string $message): void {
+        $this->assertSame([$message], scene_validator::validate(self::carried($tray, $crab)));
+    }
+
+    /**
+     * Twelve things lie on one, and nothing on what lies on something itself.
+     */
+    public function test_what_lies_on_a_thing(): void {
+        $scene = self::carried();
+        $crab = $scene['interactables'][1];
+        for ($i = 2; $i <= 12; $i++) {
+            $scene['interactables'][$i] = ['id' => "crab-{$i}"] + $crab;
+        }
+        $this->assertSame([], scene_validator::validate($scene));
+        $scene['interactables'][] = ['id' => 'crab-13'] + $crab;
+        $this->assertSame(['At most 12 things can lie on "tray"'], scene_validator::validate($scene));
+        $scene = self::carried();
+        $scene['interactables'][] = ['id' => 'flea', 'with' => 'crab'] + $crab;
+        $this->assertSame(['interactables[2].with: what it lies on lies on something itself'], scene_validator::validate($scene));
+    }
+
+    /**
+     * What is done with a thing in the hand is called as its author calls it, and has ids short enough.
+     */
+    public function test_held_names_and_ids(): void {
+        $this->assertSame([
+            'tray-tilted' => 'The tray: tilted', 'tray-level' => 'The tray: held level', 'tray-spilt' => 'The tray: spilt',
+            'tray-hasty' => 'Hurry with the tray', 'tray-tipped-away' => 'Nod', 'tray-tipped-lowered' => 'Sit down',
+            'tray-shield-left' => 'Hand to the left', 'tray-shield-right' => 'Hand to the right',
+            'tray-shield-off' => 'The tray: no hand beside it',
+        ], room_actions::names(self::carried()));
+        // The longest here: "-tipped-lowered".
+        $this->assertSame(49, room_actions::max_id(self::carried()['interactables'][0]));
+        $scene = self::carried([], ['with' => str_repeat('x', 49)]);
+        $scene['interactables'][0]['id'] = str_repeat('x', 49);
+        $this->assertSame([], scene_validator::validate($scene));
+        $scene['interactables'][0]['id'] .= 'x';
+        $scene['interactables'][1]['with'] .= 'x';
+        $this->assertCount(1, scene_validator::validate($scene));
+        $scene = self::carried([], ['id' => 'tray-level']);
+        $this->assertSame(
+            ['The id "tray-level" is what hands do with a thing of this room; nothing else in the room can have it'],
+            scene_validator::validate($scene)
+        );
+    }
+
+    /**
+     * What the body does: known by its own id and by its end, named as its buttons are.
+     */
+    public function test_gestures(): void {
+        $scene = scene_validator_test::valid_scene();
+        $scene['zones'][] = ['id' => 'mirror', 'name' => 'The mirror', 'center' => [0, 1, 0], 'size' => [2, 2, 2]];
+        $scene['gestures'] = [
+            ['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down', 'after' => 'Stand up', 'zone' => 'mirror', 'for' => 0.5,
+                'ease' => 0.8],
+            ['id' => 'lean', 'is' => 'leaned-left', 'name' => 'Lean to the left']];
+        $this->assertSame([], scene_validator::validate($scene));
+        $this->assertSame(['duck' => 'Get down', 'duck-over' => 'Stand up', 'lean' => 'Lean to the left',
+            'lean-over' => 'Lean to the left: over'], room_actions::names($scene));
+
+        $wrong = function (array $change) use ($scene): array {
+            $scene['gestures'][1] = $change + $scene['gestures'][1];
+            return scene_validator::validate($scene);
+        };
+        $this->assertSame(['gestures[1].is must be one of: ' . implode(', ', room_actions::GESTURES)], $wrong(['is' => 'jumped']));
+        $this->assertSame(['gestures[1].name must be a text of 1 to 80 characters'], $wrong(['name' => '']));
+        $this->assertSame(['gestures[1].after must be a text of 1 to 80 characters'], $wrong(['after' => '']));
+        $this->assertSame(['gestures[1].zone does not name a zone of this scene'], $wrong(['zone' => 'cellar']));
+        $this->assertSame(['gestures[1].for must be a number from 0.2 to 10'], $wrong(['for' => 11]));
+        $this->assertSame(['gestures[1].ease must be a number from 0.5 to 1.5'], $wrong(['ease' => 2]));
+        $this->assertCount(1, $wrong(['id' => 'duck']));
+        $this->assertCount(1, $wrong(['id' => 'duck-over']));
+        $this->assertCount(1, $wrong(['id' => str_repeat('x', 60)]));
+        $this->assertSame([], $wrong(['id' => str_repeat('x', 59)]));
+        $scene['gestures'] = array_fill(0, 13, $scene['gestures'][0]);
+        $this->assertSame(['gestures must be a list of at most 12 gestures'], scene_validator::validate($scene));
+    }
+
+    /**
+     * Tasks and rules can name what is done with a thing in the hand and what the body does, and nothing that cannot happen.
+     */
+    public function test_tasks_and_rules_name_what_is_held_and_done(): void {
+        $this->resetAfterTest();
+        $scene = self::carried();
+        $scene['gestures'] = [['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down']];
+        $graph = fn(string $id) => ['schema' => 'vrroom-graph/1', 'hidden' => [], 'objectives' => [
+            ['id' => 'o1', 'type' => 'interact', 'title' => 'Do it', 'target' => $id, 'points' => 1, 'required' => true]],
+            'rules' => []];
+        $errors = fn(string $id) => array_filter(\mod_vrroom\local\story\checker::check([$scene], $graph($id)),
+            fn($problem) => $problem['severity'] === 'error');
+        foreach (['tray-spilt', 'tray-hasty', 'tray-tipped-away', 'tray-shield-off', 'duck', 'duck-over'] as $id) {
+            $this->assertSame([], editor_manager::cross_check([$scene], $graph($id), []), $id);
+            $this->assertSame([], $errors($id), $id);
+        }
+        foreach (['tray-tipped-left', 'crab-tilted', 'lean'] as $id) {
+            $this->assertNotSame([], editor_manager::cross_check([$scene], $graph($id), []), $id);
+            $this->assertNotSame([], $errors($id), $id);
+        }
+    }
 }
