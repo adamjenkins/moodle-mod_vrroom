@@ -21,8 +21,8 @@
  * parameter it changes, and how: kind 'turn' about the axis, 'slide' along it or 'ring' (drawn out from it, pressed in); either
  * from and to (the angle in radians or the metres where the parameter is at its min and max) or, for one without end, step and
  * travel (each travel of angle or metres adds step to the parameter). Axis and lengths are in the frame of the object's parent.
- * The module draws the handle from the value; here is only what the hand's way means. An author's own thing can have one too (worked.js); its axis may lie
- * beside the object's origin (pivot).
+ * The module draws the handle from the value; here is only what the hand's way means.
+ * An author's own thing can have one too (worked.js); its axis may lie beside the object's origin (pivot).
  *
  * Whatever points is a ray: the mouse's or finger's through the picture, a controller's. A hand of a headset that is at the handle
  * counts by its place and the roll of its wrist. No DOM here.
