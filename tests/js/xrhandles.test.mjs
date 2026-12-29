@@ -37,7 +37,7 @@ const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
  * Somebody in a headset with a controller (or tracked hand) on either side, before two cranks.
  *
  * @param {Object} [more] More options of the input.
- * @returns {Object} {values, at(i, place) (the hand goes there), send(i, type), input, picked, buzzes}
+ * @returns {Object} {values, at(i, place) (the hand goes there), turn(i, yaw, pitch) (rad), send(i, type), input, picked, buzzes}
  */
 const visitor = (more = {}) => {
     const values = [0, 0];
@@ -79,7 +79,8 @@ const visitor = (more = {}) => {
         controllers[i].position.set(...place);
         controllers[i].updateMatrixWorld(true);
         input.update(1 / 72);
-    }, send: (i, type) => controllers[i].dispatchEvent({type: type})};
+    }, turn: (i, yaw, pitch = 0) => controllers[i].rotation.set(pitch, yaw, 0, 'YXZ'),
+        send: (i, type) => controllers[i].dispatchEvent({type: type})};
 };
 const round = (x, deg, r = 0.35) => [x + r * Math.cos(deg * Math.PI / 180), 1 + r * Math.sin(deg * Math.PI / 180), -0.95];
 
@@ -111,6 +112,34 @@ test('One in each hand, at the same time', () => {
     v.send(0, 'squeezeend');
     v.at(1, round(0.5, 210));
     assert.deepEqual(v.values, [3, 7]);
+});
+
+test('The trigger is free while the squeeze holds a crank: a reply can be chosen, and nobody jumps', () => {
+    const card = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.1), new THREE.MeshBasicMaterial());
+    card.position.set(0, 1, 3);
+    card.updateMatrixWorld(true);
+    const [chosen, jumps] = [[], []];
+    const v = visitor({things: [card], teleportAllowed: () => true, onTeleport: (place) => jumps.push(place),
+        onSelect: (object) => {
+            chosen.push(object);
+            return !!object;
+        }});
+    v.at(1, round(0.5, 0));
+    v.send(1, 'squeezestart');
+    // Turned round, the other way, to the card behind.
+    v.turn(1, Math.PI);
+    v.at(1, [0, 1, 0]);
+    v.send(1, 'select');
+    assert.deepEqual(chosen, [card]);
+    // Down to the floor before one's feet.
+    v.turn(1, 0, -Math.PI / 4);
+    v.at(1, [0, 1, 1]);
+    v.send(1, 'select');
+    assert.deepEqual([chosen.length, jumps.length], [2, 0]);
+    v.send(1, 'squeezeend');
+    v.at(1, [0, 1, 1]);
+    v.send(1, 'select');
+    assert.equal(jumps.length, 1, 'with a free hand one does');
 });
 
 test('From further away the ray takes it, a little beside the crank too', () => {

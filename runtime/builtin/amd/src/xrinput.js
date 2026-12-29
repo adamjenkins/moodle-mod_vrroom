@@ -836,6 +836,11 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             entry.reticle.scale.setScalar(Math.max(0.1, Math.min(1, hit.distance / DOT_NEAR)));
             entry.reticle.visible = true;
             drawArc(entry, null);
+        } else if (entry.handling) {
+            // At its handle, and at nothing else: no ray, and nowhere to jump to.
+            entry.line.visible = false;
+            entry.reticle.visible = false;
+            drawArc(entry, null);
         } else if (teleportAllowed()) {
             // Nothing to point at: the teleport arc instead of the ray.
             entry.line.visible = false;
@@ -1014,7 +1019,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
                     drawArc(entry, null);
                     return;
                 }
-                if (entry.handling) {
+                if (entry.handling && entry.source.hand) {
                     // The hand is at its handle: no ray, and nowhere to jump to.
                     entry.line.visible = false;
                     entry.reticle.visible = false;
@@ -1025,7 +1030,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
                 if (object) {
                     pointed.push(object);
                 }
-                if (entry.source.gamepad) {
+                if (entry.source.gamepad && !entry.handling) {
                     flyButton(entry, entry.source.gamepad);
                 }
             });
@@ -1150,13 +1155,14 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             return;
         }
         // A pinch that took or put down a thing is not also a click (a hand's pinch is its select too).
-        if (entry.pinch.carrying || entry.handling || Date.now() - entry.pinch.ended < PINCH_SELECT_GAP) {
+        // (A controller's trigger is free while its squeeze holds a handle: a reply can be chosen with both hands full.)
+        if (entry.pinch.carrying || (entry.handling && entry.source.hand) || Date.now() - entry.pinch.ended < PINCH_SELECT_GAP) {
             return;
         }
         // The room model stops the select ray here (an item behind a wall is not selected).
         const hit = cast(entry, reach(), true);
         const handled = options.onSelect ? options.onSelect(hit ? hit.object : null, entry.controller) : false;
-        if (handled || !teleportAllowed()) {
+        if (handled || entry.handling || !teleportAllowed()) {
             return;
         }
         const arc = computeArc(entry, true);
