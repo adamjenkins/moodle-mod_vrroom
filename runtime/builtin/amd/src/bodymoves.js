@@ -139,6 +139,10 @@ export const createHeight = () => {
                 return 0;
             }
             known += dt;
+            if (known < KNOWN) {
+                // (Somebody who sits is as high as on the screen in the first picture: that is nobody's height.)
+                return 0;
+            }
             part += dt;
             if (!seconds.length || part >= 1) {
                 part = 0;
@@ -147,7 +151,7 @@ export const createHeight = () => {
             }
             seconds[seconds.length - 1] = Math.max(seconds[seconds.length - 1], height);
             const own = Math.max(...seconds);
-            return known < KNOWN ? 0 : (own - height) / own;
+            return (own - height) / own;
         },
     };
 };

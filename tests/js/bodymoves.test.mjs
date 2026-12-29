@@ -94,6 +94,17 @@ test('Somebody who has sat down is not down for ever', () => {
     assert.deepEqual(it.heard(), ['duck']);
 });
 
+test('Whoever sits is not down because the first pictures had the eyes of the screen', () => {
+    const it = body([DUCK]);
+    it.stay(0.1);
+    it.eyes = [0, 1.2, 0];
+    it.stay(3);
+    assert.deepEqual(it.heard(), []);
+    it.go([0, 0.94, 0], 0.5);
+    it.stay(0.5);
+    assert.deepEqual(it.heard(), ['duck']);
+});
+
 test('Nothing in the first second, after lost tracking, or elsewhere; easier when the author says so', () => {
     const it = body([DUCK]);
     it.stay(0.5);
