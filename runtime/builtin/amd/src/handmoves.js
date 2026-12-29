@@ -55,16 +55,20 @@ const TOP = 0.1;
 const AT_HEAD = 0.25;
 const HEAD = 0.1;
 
-/** @var {Object} Arms out: hands that rest are so far apart, so much further they must be; each so far from the head (likewise),
- *     and heights; so much closer together it is over. One hand alone: so far to its side. */
+/**
+ * @var {Object} Arms out: hands that rest are so far apart, so much further they must be; each so far from the head (likewise),
+ *     and heights; so much closer together it is over. One hand alone: so far to its side.
+ */
 const OUT = {rest: 0.55, more: 0.35, far: 0.25, farther: 0.08, low: -0.75, closer: 0.2, alone: 0.3, alonemore: 0.15};
 
 /** @var {number} Two hands on two sides of the head: the cosine of the angle between them at most. */
 const OPPOSITE = -0.34;
 
-/** @var {Object} A hand held out: so far from the head it is at rest, so much further it must be; its least height; within so many
+/**
+ * @var {Object} A hand held out: so far from the head it is at rest, so much further it must be; its least height; within so many
  *     degrees of what it is for, and by so many clearer than for anything else; so much nearer it is back. What is nearer than that
- *     to the head has no side. */
+ *     to the head has no side.
+ */
 const HELD_OUT = {rest: 0.27, more: 0.15, low: -0.6, within: 20, clearer: 5, back: 0.1, near: 0.3};
 
 /** @var {number} The shoulders are so far (m) to the sides. */
@@ -76,15 +80,19 @@ const QUIET = 0.06;
 /** @var {Object} A controller that has moved no further (m) than this for so long (s) lies somewhere: no hand is so still. */
 const LIES = {within: 0.001, after: 0.3};
 
-/** @var {Object} A wave: strokes of so far (m), so many changes of side within so long (s). A hand that changed sides so short a
- *     time ago (s) goes from side to side. */
+/**
+ * @var {Object} A wave: strokes of so far (m), so many changes of side within so long (s). A hand that changed sides so short a
+ *     time ago (s) goes from side to side.
+ */
 const WAVE = {stroke: 0.08, turns: 3, within: 2, swings: 0.8, over: 1};
 
 /** @var {Object} Still: head and hands stay within so far (m); it is over when they are further. */
 const STILL = {head: 0.06, hands: 0.1, headover: 0.15, handsover: 0.25};
 
-/** @var {number} A hand counts so long (s) after it was seen first, or found again somewhere else (m); one that is out of sight is
- *     where it was for so long. */
+/**
+ * @var {number} A hand counts so long (s) after it was seen first, or found again somewhere else (m); one that is out of sight is
+ *     where it was for so long.
+ */
 const KNOWN = 0.3;
 const JUMP = 0.5;
 const LOST = 0.5;
@@ -123,6 +131,8 @@ export const roomOf = (moves) => {
  *
  * @param {Object} hand (changed)
  * @param {Object} pose
+ * @param {number[]} pose.eyes
+ * @param {number[]} pose.ahead
  */
 const place = (hand, {eyes, ahead}) => {
     const [x, y, z] = hand.at.map((v, i) => v - eyes[i]);
@@ -138,6 +148,8 @@ const place = (hand, {eyes, ahead}) => {
  *
  * @param {Object} hand (changed)
  * @param {Object} pose
+ * @param {number[]} pose.eyes
+ * @param {number[]} pose.ahead
  * @param {number} stroke So far (m) it goes at least.
  * @param {number} time
  */
@@ -251,6 +263,10 @@ const swings = (hand, time) => hand.turns.some((turn) => time - turn <= WAVE.swi
  * Whether the arms are up.
  *
  * @param {Object} view createHands() step().
+ * @param {Object[]} view.free
+ * @param {boolean} view.alone
+ * @param {Object} view.room roomOf()
+ * @param {number} view.time
  * @param {number} ease
  * @param {boolean} on Whether they were: then less keeps it up.
  * @returns {boolean}

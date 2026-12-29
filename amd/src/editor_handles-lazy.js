@@ -45,7 +45,7 @@ const PLACES = ['editorpositionx', 'editorpositiony', 'editorpositionz'];
 /** What a handle begins with. */
 const ENDS = Object.freeze({turn: [0, 90], slide: [0, 0.3], ring: [0.1, 0.2]});
 
-/** Parts of a millimetre and of a degree are nobody's wish. */
+// Parts of a millimetre and of a degree are nobody's wish.
 const round3 = (v) => Math.round(v * 1000) / 1000 + 0;
 const list = (value) => (Array.isArray(value) ? value : []);
 const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);

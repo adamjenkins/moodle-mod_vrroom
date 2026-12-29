@@ -2944,6 +2944,25 @@ const run = (p) => { // eslint-disable-line complexity
         }
         return used;
     };
+    /**
+     * A click on what lies on another thing: before one takes that thing, or puts it down there.
+     *
+     * @param {Object} ndc
+     * @returns {boolean} Whether there was something
+     */
+    const clickLying = (ndc) => {
+        const top = lying.any() ? pick(ndc, Infinity) : null;
+        const below = top ? lying.on(top.id) : null;
+        if (!below) {
+            return false;
+        }
+        if (carry.holds().some((hold) => hold.key.split('#')[0] === below)) {
+            activate(top);
+        } else {
+            approach(top);
+        }
+        return true;
+    };
     const controls = attach(camera, canvas, {
         obstacles: walkMeshes,
         wide: wideMeshes,
@@ -2993,14 +3012,7 @@ const run = (p) => { // eslint-disable-line complexity
             ledwalk = false;
             leadfollow.stop();
             characters.stay();
-            // What lies on another thing: before one takes that thing, or puts it down there.
-            const top = lying.any() ? pick(ndc, Infinity) : null;
-            if (top && lying.on(top.id)) {
-                if (carry.holds().some((hold) => hold.key.split('#')[0] === lying.on(top.id))) {
-                    activate(top);
-                } else {
-                    approach(top);
-                }
+            if (clickLying(ndc)) {
                 return true;
             }
             // Getting on or off a thing ridden (ride.js), then picking up, putting down (physics): before the room's
@@ -5904,7 +5916,7 @@ const run = (p) => { // eslint-disable-line complexity
     });
     strikeroom.enter(current.handle, current.doc);
     // What lies on a hidden thing is not there either.
-    const isGone = (id) => [id, lying.on(id)].some((one) => session.getState().hidden.has(one));
+    const isGone = (id) => !!id && [String(id), lying.on(String(id))].some((one) => session.getState().hidden.has(one));
     worked = createWorked(THREE, {
         graph: session.graph,
         scenes: session.scenes || [],
@@ -6160,12 +6172,6 @@ const run = (p) => { // eslint-disable-line complexity
         point.applyMatrix4(camera.matrixWorldInverse);
         playAnnouncement(chimeFrom([point.x, point.y, point.z]));
     };
-
-    /**
-     * @param {string} [id] A character's id.
-     * @returns {boolean} Whether a rule has hidden them.
-     */
-    const isGone = (id) => !!id && session.getState().hidden.has(String(id));
 
     // (still: warn()'s, for a goal's hint.)
     const sayEffect = (effect, still = null) => {

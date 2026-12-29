@@ -244,7 +244,7 @@ test('When the room starts again one stands upright, and nothing ends in the new
     const it = room([LEFT], ['left', 'left-over']);
     const begin = () => {
         it.gestures.choose('left');
-        assert.deepEqual([it.sent.splice(0), it.stance.pop()], [['left'], [0, 0.35]]);
+        assert.deepEqual([it.sent.splice(0), it.stance.pop()], [['left'], [0, -0.35]]);
     };
     begin();
     it.gestures.forget();

@@ -198,7 +198,8 @@ test('What one can do here has a page while there is something, with the names o
     drawn.length = 0;
     v.press('choice:actions');
     assert.deepEqual(v.actions().filter((action) => action.startsWith('choice:')), ['choice:do:0', 'choice:do:1', 'choice:do:2']);
-    assert.ok(drawn.some((text) => text.startsWith('The tray: Pour')), drawn.join(' | '));
+    // (A long word goes on two lines.)
+    assert.ok(drawn.join(' ').includes('The tray: Pour'), drawn.join(' | '));
     v.press('choice:do:0');
     v.press('choice:do:2');
     assert.deepEqual(done, [['held', 'tray', 'tip:away'], ['move', '', 'duck']]);

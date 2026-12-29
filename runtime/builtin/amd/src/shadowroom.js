@@ -292,13 +292,16 @@ export const createShadowRoom = (THREE, env) => {
      * A thing held up there, its broadest side to the lamp.
      *
      * @param {Object} shadow copyOf()
+     * @param {Object} shadow.object
+     * @param {Object} shadow.box
      * @param {Object} spot heldUp()
      * @returns {Object} THREE.Matrix4: from where the thing is to there
      */
     const carryTo = ({object, box}, spot) => {
         const size = box.getSize(new THREE.Vector3());
         // What lies flat is held up by its lower edge.
-        const thin = size.y < Math.min(size.x, size.z) ? 'y' : (size.x < size.z ? 'x' : 'z');
+        const side = size.x < size.z ? 'x' : 'z';
+        const thin = size.y < Math.min(size.x, size.z) ? 'y' : side;
         const back = spot.to.clone().negate();
         const right = spot.up.clone().cross(back);
         const axes = {

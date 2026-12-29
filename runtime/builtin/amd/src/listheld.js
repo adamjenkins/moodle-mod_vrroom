@@ -182,7 +182,7 @@ export const createListHeld = (scenes, env) => {
             record(thing, thing.move.id);
         }
     };
-    /** Everything is as at the start, without a word: the room has started again. */
+    // Everything is as at the start, without a word: the room has started again.
     const clear = (thing) => {
         thing.on = false;
         thing.side = '';

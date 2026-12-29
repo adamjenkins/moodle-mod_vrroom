@@ -67,6 +67,9 @@ const freeThings = (scene) => shadowThings(scene)
  * Whether lamp and sheet are so that there is a shadow at all, as room_actions::validate_light() says.
  *
  * @param {Object} shadow
+ * @param {number[]} shadow.lamp
+ * @param {Object} shadow.sheet
+ * @param {number} [shadow.near]
  * @returns {boolean}
  */
 const isLight = ({lamp, sheet, near = NEAR}) => {
@@ -287,7 +290,9 @@ export const shadowTargets = (scene, words) => {
  *
  * @param {Object} scene The room.
  * @param {Object} str SHADOW_STRINGS.
- * @param {Object} make The inspector's builders {field(id, label, path, type, extra), option(value, label, selected)}
+ * @param {Object} make The inspector's builders
+ * @param {Function} make.field (id, label, path, type, extra)
+ * @param {Function} make.option (value, label, selected)
  * @returns {Object[]}
  */
 export const shadowFields = (scene, str, {field, option}) => {

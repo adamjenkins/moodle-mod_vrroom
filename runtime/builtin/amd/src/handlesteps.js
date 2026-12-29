@@ -73,6 +73,8 @@ export const stepEvent = (thing, stop) => `${thing}-at-${stop}`;
  */
 export const roundEvent = (thing, what) => `${thing}-${what}`;
 
+const list = (value) => (Array.isArray(value) ? value : []);
+
 /**
  * A thing's handle, read.
  *
@@ -100,9 +102,9 @@ export const handleSpec = (item) => {
     const share = (value) => clamp((Number(value) - from) / (to - from));
     const first = handle.start === undefined || handle.start === null ? from : Number(handle.start);
     return Object.assign(spec, {from: from, to: to, first: first, start: share(first), spring: handle.spring === true,
-        stops: (Array.isArray(handle.stops) ? handle.stops : []).map((stop) => ({id: String(stop.id),
+        stops: list(handle.stops).map((stop) => ({id: String(stop.id),
             name: String(stop.name || stop.id), at: share(stop.at)})).sort((a, b) => a.at - b.at),
-        moves: Array.isArray(handle.moves) ? handle.moves : []});
+        moves: list(handle.moves)});
 };
 
 /**

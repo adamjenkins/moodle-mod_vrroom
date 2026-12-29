@@ -545,6 +545,9 @@ export const textOf = (item) => {
     return item.kind === 'text' ? plainText(item.text || '') : '';
 };
 
+// What is picked up, what has a word of its own for it, and what a task asks for has a button.
+const isUsed = (item, usable) => item.kind === 'grabbable' || !!item.button || usable.has(String(item.id));
+
 /**
  * Template context of one item (labels that need strings are filled in later).
  *
@@ -562,7 +565,7 @@ const itemContext = (item, scene, hidden, usable) => {
     const plate = !!(item.physics && item.physics.plate);
     // A thing with a handle has a button for each of its stops instead (listworked.js).
     const stops = choicesOf(item).map((choice) => Object.assign({toggles: true}, choice));
-    const usebutton = !plate && !stops.length && (item.kind === 'grabbable' || !!item.button || usable.has(String(item.id)));
+    const usebutton = !plate && !stops.length && isUsed(item, usable);
     const title = plainText(item.kind === 'hotspot' ? (content.title || item.name) : item.name);
     return {
         id: item.id,
@@ -587,7 +590,7 @@ const itemContext = (item, scene, hidden, usable) => {
         // What is done with it in the hand has buttons too (listheld.js).
         choices: stops.concat(heldChoices(item)).map((choice) => Object.assign({itemid: item.id, sceneid: scene.id}, choice)),
         // The author's own words for it, else "Take" or "Use" (fillLabels()).
-        uselabel: usebutton && item.button ? plainText(item.button) : '',
+        uselabel: plainText(usebutton ? item.button : ''),
         isplate: plate,
         only3d: '',
         hidden: hidden.has(item.id),

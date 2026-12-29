@@ -103,7 +103,8 @@ export const createGestures = (env) => {
         if (next !== bent && env.screen()) {
             bent = next;
             stood = env.feet();
-            env.setStance(low ? (env.seated() ? LOW_SEATED : LOW) : 0, aside * ASIDE);
+            const down = env.seated() ? LOW_SEATED : LOW;
+            env.setStance(low ? down : 0, aside * ASIDE);
         }
     };
 

@@ -1107,6 +1107,26 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
     };
 
     /**
+     * A pinch has opened: what it held is let go.
+     *
+     * @param {Object} entry
+     */
+    const openPinch = (entry) => {
+        const {pinch} = entry;
+        if (entry.handling) {
+            pinch.ended = Date.now();
+            dropHandle(entry);
+        }
+        if (pinch.carrying) {
+            pinch.carrying = false;
+            pinch.ended = Date.now();
+            if (options.onLetGo) {
+                options.onLetGo(pinch.anchor);
+            }
+        }
+    };
+
+    /**
      * A tracked hand's pinch (index and thumb tips closer than PINCH_ON, open again past PINCH_OFF, as mod_vrmakerspace's
      * studio reads it): closing on a physical thing takes it (options.onPinch), opening lets go (options.onLetGo). The
      * anchor follows the middle of the pinch, turned as the wrist.
@@ -1136,16 +1156,8 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
                 pinch.carrying = !!options.onPinch(middle, pinch.anchor);
             }
         }
-        if (!closed && pinch.closed && entry.handling) {
-            pinch.ended = Date.now();
-            dropHandle(entry);
-        }
-        if (!closed && pinch.closed && pinch.carrying) {
-            pinch.carrying = false;
-            pinch.ended = Date.now();
-            if (options.onLetGo) {
-                options.onLetGo(pinch.anchor);
-            }
+        if (!closed && pinch.closed) {
+            openPinch(entry);
         }
         pinch.closed = closed;
     };
