@@ -3,7 +3,10 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.2.12] - 2026-12-29
+
+Version 2026122900, no database change. Released with it: `vrroomruntime_builtin` 0.2.12 (2026122900). The templates and the
+simulations are unchanged. For talking by voice in a headset use `vrroomcharacter_ai` 0.1.4 or later.
 
 ### Added
 
@@ -15,7 +18,7 @@ All notable changes to this plugin are documented here. The format follows
   the right one forwards and backwards the way one looks, and turns (sideways). Before, the left one flew where its controller pointed and
   the right one went up and down.
 - Characters with a brain (AI Characters) are talked to by voice in a headset. The site's AI policy and the microphone are asked for when
-  *Enter VR* is pressed. Without a microphone or a speech service they talk from their script. Needs AI Characters after 0.1.3.
+  *Enter VR* is pressed. Without a microphone or a speech service they talk from their script. Needs AI Characters 0.1.4 or later.
 - A rule can start the room again within the same visit: the action `start_again` with a start point of any room and what the
   student keeps (`keep.items`, `keep.tasks`: `"all"` or a list). All else goes back by itself. Marks are never lost and never earned twice;
   answered questions, hints and a finish are kept, as with a house rule's reset, which now runs the same code. In the room editor
