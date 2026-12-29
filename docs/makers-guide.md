@@ -663,6 +663,43 @@ Tasks and rules name a stop as `<thing>-at-<stop>` (arrived there, riding) and `
 riding): an `interact` task with the target `boat-at-island` is "Take the boat to the island". A thing with a `line` has no
 `physics`.
 
+**A thing that hands work.** A lever, a line to pull, a drawer, a pipe that is kept turning, a ring that gives a jar its belly:
+a model or a thing to pick up with a `handle`. It stays where it stands; it, or one part of it, moves under the hand. In the room
+editor it is "Moved by hand where it stands".
+
+```json
+{"id": "lever", "kind": "model", "file": "assets:9", "position": [2, 0, -1],
+ "handle": {"kind": "turn", "axis": "x", "part": "Arm", "from": 0, "to": 70,
+            "stops": [{"id": "up", "name": "Push the lever up", "at": 0},
+                      {"id": "down", "name": "Pull the lever down", "at": 70}]}}
+{"id": "pipe", "kind": "model", "file": "assets:10", "position": [0, 1, -1],
+ "handle": {"kind": "turn", "axis": "z", "round": true, "runs": 8, "name": "Turn the pipe"}}
+```
+
+| Key | What it is |
+|---|---|
+| `kind` | `turn` about the axis, `slide` along it, or `ring`: drawn out from the axis or pressed in, wherever one takes it |
+| `axis` | `x`, `y` or `z`, of the part when there is one, else of the thing |
+| `part` | The part of the model that moves, by its name; without it all of the thing |
+| `hinge` | `[x, y, z]` from the origin of the part (or the thing) to the axis, when it does not go through that origin |
+| `from`, `to` | The two ends: degrees (at most 3600 either way, so three times round is 0 to 1080), metres (at most 2) or, for a ring, its radius in metres (0.02 to 2) |
+| `start` | Where it stands at first; without it at `from`. The model is drawn as it stands there |
+| `stops` | 1 to 8: `id` (at most 20 letters a-z, digits and dashes), `name`, `at`. Let go, it settles on the nearest |
+| `spring` | `true`: let go, it goes back to where it stood at first |
+| `round`, `runs`, `name` | No ends and no stops: 30 degrees by hand or one click set it going, and it turns by itself for `runs` seconds (2 to 60, usually 6) after the last push. `name` is what its button says |
+| `moves` | At most 4 other things that change with it: `object`, `from` and `to` at the two ends. With `morph` it is that shape key of the model (-2 to 2), without it the thing's size (0.01 to 20, one number or three) |
+
+Name a stop as what one does: the name is a button on the screen and in the list view, so everything a hand does can be done with a
+key, a finger or one click as well. A click, Enter or the trigger takes the thing to its next stop, and it stays there, also with
+`spring`: so somebody with one hand can pull one line and then the other. In a headset each hand can hold a handle of its own.
+
+Tasks and rules name a stop as `<thing>-at-<stop>` (each time it is passed or reached), a thing that is kept turning as
+`<thing>-turning` and `<thing>-stopped`. "Both lines at once" is a meter: +1 at `left-at-pulled`, -1 at `left-at-slack`, the same
+for the right one, and a threshold at 2. Half a pull that is let go says nothing.
+
+A handle whose task is still locked does not move and says why. One that is hidden and shown again stands as at first: that is how
+a rule puts it back. In a live room everybody has their own. A thing with a `handle` has no `physics` and no `line`.
+
 **A thing that moves when a rule says so.** A stone rolls aside, a lamp comes down, a bridge swings over: once, gently at both
 ends, and it stays where it went. In the room editor: the rule action "Move a thing", which starts from where the thing stands
 and can take over the place of a start point or of another thing.

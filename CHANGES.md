@@ -1,5 +1,18 @@
 # Changes
 
+## Unreleased
+
+### New
+
+- **Things that hands work.** A model can be a lever, a line to pull, a drawer, a ring or a pipe that is kept turning: in the room
+  editor "Moved by hand where it stands". Each of its stops has a name, which is also its button on the screen and in the list view,
+  and tasks and rules can wait for it. Other things can change their shape or size with it.
+
+### Fixed
+
+- **The cranks and wheels of machines can be turned in a headset**, with the grip button or by pinching, one in each hand. Until now
+  they moved only with a mouse or a finger.
+
 ## 0.2.13 (2026-12-29) — BETA
 
 Needs Moodle 5.3 (5.3.0 or later). Better controls and a menu for VR headsets. No database change.

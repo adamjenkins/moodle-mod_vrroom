@@ -26,6 +26,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {handledBy} from 'vrroomruntime_builtin/handlesteps';
+
 const listOf = (value) => (Array.isArray(value) ? value.filter((v) => v && typeof v === 'object') : []);
 
 /** @var {string[]} The strings a guide speaks with (vrroomruntime_builtin). */
@@ -33,8 +35,9 @@ export const GUIDE_KEYS = Object.freeze(['guideask', 'guidenext', 'guidenextat',
     'guideonwardat']);
 
 /**
- * The thing a task's target is: the target itself, or the machine whose goal it is ("pizza-machine-goal-g3", the event a
- * machine sends when a goal of its is reached: exhibit.js eventId()). What really has such an id keeps it.
+ * The thing a task's target is: the target itself, the machine whose goal it is ("pizza-machine-goal-g3", the event a
+ * machine sends when a goal of its is reached: exhibit.js eventId()), or the thing whose handle is to be worked
+ * ("lever-at-down": handlesteps.js). What really has such an id keeps it.
  *
  * @param {string|null} target The task's target.
  * @param {Object[]} things A room's things ({id, kind}).
@@ -43,7 +46,8 @@ export const GUIDE_KEYS = Object.freeze(['guideask', 'guidenext', 'guidenextat',
 export const thingOf = (target, things) => {
     const id = String(target || '');
     return things.find((thing) => String(thing.id) === id)
-        || things.find((thing) => thing.kind === 'exhibit' && id.startsWith(`${thing.id}-goal-`)) || null;
+        || things.find((thing) => thing.kind === 'exhibit' && id.startsWith(`${thing.id}-goal-`))
+        || (handledBy(things, id) || {thing: null}).thing;
 };
 
 /**

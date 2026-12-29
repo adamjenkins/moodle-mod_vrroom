@@ -28,7 +28,8 @@ import assert from 'node:assert/strict';
 import {element} from './support/page.mjs';
 
 const {createWorked, moverOf} = await import('../../runtime/builtin/amd/src/worked.js');
-const {handleSpec} = await import('../../runtime/builtin/amd/src/handlesteps.js');
+const {handledBy, handleSpec} = await import('../../runtime/builtin/amd/src/handlesteps.js');
+const {thingOf} = await import('../../runtime/builtin/amd/src/guide.js');
 const {createHolds} = await import('../../runtime/builtin/amd/src/handleholds.js');
 const {createActionBar} = await import('../../runtime/builtin/amd/src/actionbar.js');
 const {sceneryOf} = await import('../../runtime/builtin/amd/src/xrinput.js');
@@ -273,6 +274,17 @@ test('Its buttons: of what one looks at, else of what was worked last while one 
     actions.show(null);
     assert.equal(bar.classList.contains('d-none'), true);
     assert.deepEqual(pressed, [['lever', 'up']]);
+});
+
+test('The way to a task leads to the thing whose handle it names', () => {
+    const lever = {id: 'lever', kind: 'model', name: 'The lever', handle: LEVER};
+    const pipe = {id: 'pipe', kind: 'model', name: 'The pipe', handle: PIPE};
+    const zone = {id: 'yard', name: 'Yard'};
+    assert.equal(thingOf('lever-at-down', [zone, pipe, lever]), lever);
+    assert.equal(thingOf('pipe-turning', [zone, pipe, lever]), pipe);
+    assert.equal(thingOf('lever-at-sideways', [zone, pipe, lever]), null);
+    assert.equal(handledBy([lever], 'lever-at-down').name, 'The down');
+    assert.equal(handledBy([pipe], 'pipe-stopped').name, 'Turn the pipe');
 });
 
 test('A model with a handle is not scenery, and a task that names a stop marks it', () => {

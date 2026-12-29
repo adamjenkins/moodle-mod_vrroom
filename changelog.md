@@ -3,6 +3,23 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- `handle` on a model or a thing to pick up (`room_actions.php`, `worked.js`, `handlesteps.js`): turned, slid, or drawn out as a ring,
+  with 1 to 8 named stops, or kept turning (`round`). Tasks, rules and conditions hear `<thing>-at-<stop>`, `<thing>-turning` and
+  `<thing>-stopped`. With `moves` a shape key or the size of up to four things follows.
+- A bar on the screen with a button for each stop (`actionbar.js`), the same buttons in the list view (`listworked.js`), Enter for the
+  next stop and Shift+Enter for the one before.
+- The room editor's fields for all this (`editor_handles-lazy.js`), and its stops among the things a task or a rule can name.
+
+### Fixed
+
+- The handles of a simulation's machine can be taken in a headset (`xrinput.js`): with the squeeze or a tracked hand's pinch, by the
+  place of the hand when it is at the handle, by the ray from further away, one in each hand. The controller buzzes at each notch
+  unless less movement is asked for.
+
 ## [0.2.13] - 2026-12-29
 
 Version 2026122901, no database change. Released with it: `vrroomruntime_builtin` 0.2.13 (2026122901). The templates are unchanged; in

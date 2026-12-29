@@ -34,6 +34,7 @@ import {clockTimes, fillTimes} from 'vrroomruntime_builtin/conditions';
 import {rulesOf, ruleStatus} from 'vrroomruntime_builtin/houserules';
 import {createQueue, buildStatement} from 'vrroomruntime_builtin/statements';
 import {createPreviewClock} from 'vrroomruntime_builtin/previewstate';
+import {handledBy} from 'vrroomruntime_builtin/handlesteps';
 import {createLate} from 'vrroomruntime_builtin/late';
 import {ASK_AGAIN} from 'vrroomruntime_builtin/glitch';
 import {plainText, isClosedError, NOT_SENT} from 'vrroomruntime_builtin/util';
@@ -1504,7 +1505,8 @@ class Session {
         }
         const lists = {zone: scene.zones, rule: scene.houserules};
         const list = lists[type] || scene.interactables;
-        const item = (Array.isArray(list) ? list : []).find((x) => x.id === id);
+        const things = Array.isArray(list) ? list : [];
+        const item = things.find((x) => x.id === id) || (type === 'object' ? handledBy(things, id) : null);
         return item ? plainText(item.name || '') : '';
     }
 

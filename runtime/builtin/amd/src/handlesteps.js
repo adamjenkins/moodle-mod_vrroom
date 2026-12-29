@@ -115,6 +115,24 @@ export const eventsOf = (spec) => (spec.round ? ['turning', 'stopped'].map((what
     : spec.stops.map((stop) => stepEvent(spec.id, stop.id)));
 
 /**
+ * The thing whose handle an event is of.
+ *
+ * @param {Object[]} things A room's things.
+ * @param {string} event The event's id.
+ * @returns {Object|null} {thing, name (what was done: the stop's name, or the button's)}
+ */
+export const handledBy = (things, event) => {
+    for (const thing of things) {
+        const spec = handleSpec(thing);
+        const at = spec ? eventsOf(spec).indexOf(event) : -1;
+        if (at >= 0) {
+            return {thing: thing, name: spec.round ? spec.label : spec.stops[at].name};
+        }
+    }
+    return null;
+};
+
+/**
  * What the story waits for: named by a task or a rule, or by what a room holds against conditions (people's talks, house rules,
  * screens, an exhibit's goals).
  *
