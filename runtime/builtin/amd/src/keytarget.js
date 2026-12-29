@@ -25,6 +25,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {eventsOf, handleSpec} from 'vrroomruntime_builtin/handlesteps';
 import {isDecal} from 'vrroomruntime_builtin/util';
 
 /** @var {number} How near, over the floor, a thing must be (m). */
@@ -83,6 +84,17 @@ export const nearestOf = (list) => {
 };
 
 /**
+ * What tasks hear of a thing's handle.
+ *
+ * @param {Object} item The thing.
+ * @returns {string[]}
+ */
+const eventsOfItem = (item) => {
+    const spec = handleSpec(item);
+    return spec ? eventsOf(spec) : [];
+};
+
+/**
  * What using the things of a room does now.
  *
  * @param {Object} graph The activity's tasks and rules.
@@ -105,8 +117,9 @@ export const usesOf = (graph, state) => {
     });
     const waits = JSON.stringify(((graph && graph.rules) || []).map((rule) => rule.on || null));
     return {
-        isWanted: (item) => wanted.has(item.id),
-        isIdle: (item) => item.kind === 'model' && !item.opens && !item.content && !item.line && !busy.has(item.id)
+        // (What is done with a thing's handle has the thing's id in front: handlesteps.js.)
+        isWanted: (item) => wanted.has(item.id) || eventsOfItem(item).some((event) => wanted.has(event)),
+        isIdle: (item) => item.kind === 'model' && !item.opens && !item.content && !item.line && !item.handle && !busy.has(item.id)
             && !waits.includes(JSON.stringify(item.id)),
     };
 };

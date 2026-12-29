@@ -191,7 +191,7 @@ export const keepClear = (stage) => {
     const corner = stage.querySelector('.vrroom-hud-topleft');
     const carry = stage.querySelector('[data-region="vrroom-carrybar"]');
     const flypad = stage.querySelector('[data-region="vrroom-fly-pad"]');
-    const feet = ['.vrroom-standup', '.vrroom-lecternbar', '.vrroom-tourbar', '.vrroom-coach',
+    const feet = ['.vrroom-standup', '.vrroom-lecternbar', '.vrroom-tourbar', '.vrroom-actionbar', '.vrroom-coach',
         '[data-region="vrroom-carrybar"][data-atfoot]'];
     const notices = stage.querySelector('[data-region="vrroom-notices"]');
     const badge = stage.querySelector('[data-region="vrroom-rolebadge"]');
@@ -240,19 +240,24 @@ export const keepClear = (stage) => {
         // their tops from these, so a bar on two rows (a phone in a live room) is not covered by them.
         stage.style.setProperty('--vrroom-bar-below', belowPx(barrect.bottom - stagetop));
         stage.style.setProperty('--vrroom-pill-below', belowPx(lowest));
-        // A tour's bar stands above Stand up and Raise hand (or the lectern's bar): one may want both.
-        const tour = stage.querySelector('.vrroom-tourbar');
-        if (tour) {
-            tour.style.bottom = '';
-            const own = parseFloat(window.getComputedStyle(tour).bottom) || 0;
-            const under = ['.vrroom-standup', '.vrroom-lecternbar'].map((selector) => stage.querySelector(selector))
+        // A tour's bar stands above Stand up and Raise hand (or the lectern's bar): one may want both. So does the bar of a
+        // thing's handle, above the tour's too.
+        [['.vrroom-tourbar', ['.vrroom-standup', '.vrroom-lecternbar']],
+            ['.vrroom-actionbar', ['.vrroom-standup', '.vrroom-lecternbar', '.vrroom-tourbar']]].forEach(([name, below]) => {
+            const foot = stage.querySelector(name);
+            if (!foot) {
+                return;
+            }
+            foot.style.bottom = '';
+            const own = parseFloat(window.getComputedStyle(foot).bottom) || 0;
+            const under = below.map((selector) => stage.querySelector(selector))
                 .filter((el) => el).map((el) => el.getBoundingClientRect());
-            const bottom = chipBottom({chipBottom: own, chip: tour.getBoundingClientRect(), bars: under,
+            const bottom = chipBottom({chipBottom: own, chip: foot.getBoundingClientRect(), bars: under,
                 stageBottom: stage.getBoundingClientRect().bottom});
             if (bottom !== own) {
-                tour.style.bottom = Math.round(bottom) + 'px';
+                foot.style.bottom = Math.round(bottom) + 'px';
             }
-        }
+        });
         // The keyboard chip at the foot: measured at its own place, then raised above a bar it would meet.
         const chip = stage.querySelector('[data-region="vrroom-keycapture"]');
         if (chip) {

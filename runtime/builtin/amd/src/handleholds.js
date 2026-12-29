@@ -22,10 +22,17 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {grab, handleOf} from 'vrroomruntime_builtin/handles';
+import {farFrom, grab, grabHand, handleOf} from 'vrroomruntime_builtin/handles';
 
 /** @var {number} A handle of which this much of the range is one step or more clicks at its steps (handles.js clicks: its own). */
 const CLICK_FROM = 1 / 50;
+
+/** @var {number} A hand this near to a handle (m) has it, wherever it points; a hand that points at one this near is at it too. */
+const TOUCH = 0.05;
+const NEAR = 0.25;
+
+/** @var {number} What is met this much further off (m) than something else may be the same thing: its handle and its body. */
+const AT_IT = 0.02;
 
 /** @var {number} For how long (ms) a handle found behind something is taken to be there still. */
 const LOOK_AGAIN = 250;
@@ -62,19 +69,37 @@ const isSeen = (object) => {
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {machines() → [{handles (usable()), value(index), set(index, value, final), hand (written here: {held, over,
- *     drag}), shown() (whether it is there to be touched)}], blocked(ray, distance, object) → whether something stands before it
+ *     drag}), shown() (whether it is there to be touched), may() (whether it can be moved now; optional), taken() (it has been;
+ *     optional)}], camera (for what stands turned to the eyes; optional), blocked(ray, distance, object) → whether something
+ *     stands before it
  * (optional),
  *     click(handle, holder) (a notch passed: a sound, a tap in the hand; optional), reach (m, optional)}
- * @returns {Object} {point(holder, ray or null) → handle or null, take(holder, ray, beside) → boolean, move(holder, ray),
- *     drop(holder), holding(holder),
- *     dropAll()}
+ * @returns {Object} {point(holder, ray or null) → handle or null, take(holder, ray, beside, hand) → boolean,
+ *     move(holder, ray, hand), drop(holder) → the machine or null, holding(holder), dropAll()}
  */
 export const createHolds = (THREE, env) => {
     const raycaster = new THREE.Raycaster();
+    raycaster.camera = env.camera || null;
     const holds = new Map();
     const pointed = new Map();
     // A handle that a pointer meets behind something, and until when that is not looked at again.
     const hidden = new Map();
+
+    const isThere = (machine) => typeof machine.shown !== 'function' || machine.shown();
+
+    // The handle a hand is at, wherever it points.
+    const touched = (place) => {
+        let best = null;
+        env.machines().filter(isThere).forEach((machine) => {
+            machine.handles.filter(({object}) => isSeen(object)).forEach((handle) => {
+                const distance = farFrom(THREE, handle.object, place);
+                if (distance <= TOUCH && (!best || distance < best.distance)) {
+                    best = {machine: machine, handle: handle, distance: distance, point: place.clone(), byhand: true};
+                }
+            });
+        });
+        return best;
+    };
 
     const meet = (ray) => {
         raycaster.ray.copy(ray);
@@ -82,7 +107,7 @@ export const createHolds = (THREE, env) => {
         raycaster.far = env.reach || 6;
         let best = null;
         env.machines().forEach((machine) => {
-            if (typeof machine.shown === 'function' && !machine.shown()) {
+            if (!isThere(machine)) {
                 return;
             }
             // What is hidden can't be taken (three.js would meet it).
@@ -164,29 +189,39 @@ export const createHolds = (THREE, env) => {
          * @param {*} holder
          * @param {Object} ray THREE.Ray
          * @param {Object[]} [beside] THREE.Ray: for a finger, which hides what it touches: rays round it, the nearest first.
+         * @param {Object} [hand] A headset's hand: {place: THREE.Vector3, turn: THREE.Quaternion} (world), most: only what is
+         *     nearer than this on the ray (m; something else is there), pinch: true for a tracked hand, which must be at the
+         *     handle}
          * @returns {boolean} Whether there was one.
          */
-        take(holder, ray, beside = []) {
+        take(holder, ray, beside = [], hand = null) {
             // One whose end was never heard of.
             api.drop(holder);
-            let found = null;
-            for (const r of [ray].concat(beside)) {
+            let found = hand ? touched(hand.place) : null;
+            const rays = found || (hand && hand.pinch) ? [] : [ray].concat(beside);
+            for (const r of rays) {
                 const met = meet(r);
-                if (met && !isBehind(r, met)) {
+                if (met && !(hand && met.distance > hand.most + AT_IT) && !isBehind(r, met)) {
                     found = met;
+                    found.byhand = !!hand && met.distance <= NEAR;
                     break;
                 }
             }
-            if (!found || isHeld(found.handle)) {
+            if (!found || isHeld(found.handle) || (typeof found.machine.may === 'function' && !found.machine.may())) {
                 return false;
             }
-            const hold = {machine: found.machine, handle: found.handle, drag: 0,
-                grab: grab(THREE, found.handle, found.machine.value(found.handle.index), ray, found.point)};
-            hold.notch = notch(hold, found.machine.value(found.handle.index));
+            const value = found.machine.value(found.handle.index);
+            const hold = {machine: found.machine, handle: found.handle, drag: 0, byhand: !!found.byhand,
+                grab: found.byhand ? grabHand(THREE, found.handle, value, hand)
+                    : grab(THREE, found.handle, value, ray, found.point)};
+            hold.notch = notch(hold, value);
             holds.set(holder, hold);
             pointed.delete(holder);
             lit(found.handle);
             tell(found.machine);
+            if (typeof found.machine.taken === 'function') {
+                found.machine.taken();
+            }
             return true;
         },
 
@@ -195,14 +230,15 @@ export const createHolds = (THREE, env) => {
          *
          * @param {*} holder
          * @param {Object} ray THREE.Ray
+         * @param {Object} [hand] As take()'s.
          */
-        move(holder, ray) {
+        move(holder, ray, hand = null) {
             const hold = holds.get(holder);
             if (!hold) {
                 return;
             }
             hold.grab.from(hold.machine.value(hold.handle.index));
-            const now = hold.grab.move(ray);
+            const now = hold.grab.move(hold.byhand ? hand : ray);
             hold.drag = now.drag;
             tell(hold.machine);
             hold.machine.set(hold.handle.index, now.value, false);
@@ -219,17 +255,19 @@ export const createHolds = (THREE, env) => {
          * Let go: the parameter settles on its step.
          *
          * @param {*} holder
+         * @returns {Object|null} The machine whose handle it was.
          */
         drop(holder) {
             const hold = holds.get(holder);
             if (!hold) {
-                return;
+                return null;
             }
             holds.delete(holder);
             hold.grab.from(hold.machine.value(hold.handle.index));
             hold.machine.set(hold.handle.index, hold.grab.end(), true);
             lit(hold.handle);
             tell(hold.machine);
+            return hold.machine;
         },
 
         holding: (holder) => holds.has(holder),

@@ -25,6 +25,7 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['actionbar'] = 'What you can do';
 $string['allrequireddone'] = 'You have completed everything that is required. You can finish your attempt now or keep exploring.';
 $string['announcement'] = 'Announcement';
 $string['announcementclose'] = 'Close the announcement';

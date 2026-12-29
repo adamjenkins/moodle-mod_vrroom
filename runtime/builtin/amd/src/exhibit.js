@@ -92,6 +92,10 @@ const SIM_SEND_EVERY = 250;
 /** @var {number} From how far (m) a handle can be taken: a machine one stands before, not one across the square. */
 const HANDS_REACH = 4;
 
+/** @var {number} A mouse or finger that has moved no further than this (px) since it came down has clicked. */
+const TAP = 5;
+const TAP_FINGER = 12;
+
 /** @var {number} An exhibit in the middle of the view is the one faced from this near (m; as far as Enter reaches). */
 const FACED = 6;
 
@@ -2908,11 +2912,16 @@ export const createExhibits = (THREE, env) => {
         return between.intersectObjects(bodies, false).length > 0
             || between.intersectObjects(things, true).some((hit) => !isPart(hit.object, grip) && isSolid(hit.object));
     };
-    const holds = createHolds(THREE, {reach: HANDS_REACH,
-        machines: () => Array.from(exhibits.values()).filter((x) => x.machine).map((x) => x.machine),
+    between.camera = camera;
+    const holds = createHolds(THREE, {reach: HANDS_REACH, camera: camera,
+        // And the room's own things that have a handle (worked.js).
+        machines: () => Array.from(exhibits.values()).filter((x) => x.machine).map((x) => x.machine)
+            .concat(typeof env.handles === 'function' ? env.handles() : []),
         click: (handle, holder) => (typeof env.notch === 'function' ? env.notch(holder) : undefined),
         blocked: (ray, distance, grip) => standsBefore(ray, distance, grip)});
     let gripped = false;
+    // Where a mouse or finger took a handle: let go where it came down, it was a click, for a machine that knows what one means.
+    const pressed = new Map();
 
     /**
      * The ray of a mouse or a finger through the picture.
@@ -2981,6 +2990,7 @@ export const createExhibits = (THREE, env) => {
                 || !holds.take(byhand(e), rayOf(e), besideFinger(e))) {
             return;
         }
+        pressed.set(byhand(e), {x: e.clientX, y: e.clientY});
         e.stopPropagation();
         e.preventDefault();
         // What any other press in the room does: a walk on its way ends (the view would move under the hand), the keyboard is
@@ -3008,6 +3018,10 @@ export const createExhibits = (THREE, env) => {
             return;
         }
         if (holds.holding(byhand(e))) {
+            const from = pressed.get(byhand(e));
+            if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > (e.pointerType === 'touch' ? TAP_FINGER : TAP)) {
+                pressed.delete(byhand(e));
+            }
             e.stopPropagation();
             holds.move(byhand(e), rayOf(e));
         }
@@ -3015,9 +3029,13 @@ export const createExhibits = (THREE, env) => {
     const onDrop = (e) => {
         if (holds.holding(byhand(e))) {
             e.stopPropagation();
-            holds.drop(byhand(e));
+            const machine = holds.drop(byhand(e));
+            if (e.type === 'pointerup' && pressed.has(byhand(e)) && machine && typeof machine.tapped === 'function') {
+                machine.tapped();
+            }
             canvas.style.cursor = '';
         }
+        pressed.delete(byhand(e));
     };
     const handlers = [['pointerdown', onTake], ['pointermove', onLead], ['pointerup', onDrop], ['pointercancel', onDrop],
         ['lostpointercapture', onDrop]];
@@ -3363,6 +3381,7 @@ export const createExhibits = (THREE, env) => {
 
         /**
          * Whether an exhibit is a machine with a handle that a mouse or finger can take from here.
+         * (A thing of the room's own keeps its outline: all of it may be the handle.)
          *
          * @param {string} id The item id.
          * @returns {boolean}

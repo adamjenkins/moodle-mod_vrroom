@@ -120,6 +120,13 @@ const FLOORLAG = 0.1;
 export const PINCH_ON = 0.015;
 export const PINCH_OFF = 0.025;
 
+/** @var {number} Rays this far (degrees) off a controller's own find a handle too: a crank's knob is small from two metres. */
+const ROUND = 1.5;
+
+/** @var {number} How long (ms) and how strongly a controller buzzes at a notch of a handle or at a stop. */
+const PULSE = 20;
+const PULSE_STRENGTH = 0.3;
+
 /** @var {number} After a pinch lets go of a thing, ms in which the hand's select (the same pinch) is not a click. */
 const PINCH_SELECT_GAP = 400;
 
@@ -171,7 +178,7 @@ export const sceneryOf = (doc, graph) => {
     const asked = wordsIn({objectives: (graph || {}).objectives, rules: (graph || {}).rules}, ['actions'], new Set());
     wordsIn(list(doc.characters), ['point', 'look'], asked);
     return list(doc.interactables).filter((item) => item.kind === 'model' && !item.opens && !item.physics && !item.content
-        && !asked.has(item.id)).map((item) => item.id);
+        && !item.handle && !asked.has(item.id)).map((item) => item.id);
 };
 
 /**
@@ -191,6 +198,10 @@ export const sceneryOf = (doc, graph) => {
  * (arcwall.js); usable(object3d) → whether a trigger does something with it, not only scenery; movement() → 'walk', 'fly'
  * or 'noclip'; flight() → how one flies in this room (flight.js roomFlight(); none: as usual); reducedMotion() → bool;
  * scenery() → Object3D[] among the targets that are only there to be seen: a ray goes through them;
+ * onHandle(holder, ray, beside, hand) → true when the squeeze or a tracked hand's pinch took a handle (handleholds.js take()),
+ * onHandleMove(holder, ray, hand), onHandleEnd(holder), onHandlePoint(holder, ray or null) (a controller or hand that holds
+ * nothing), isWorked(itemid) → whether a thing has a handle of its own and is never picked up; a holder is xr0 or xr1, one for
+ * each hand;
  * onFlyToggle() (the B or Y button was pressed). The sticks do the same on foot and in the air: the right one goes forward, back
  * and to either side, the way the head looks; the left one turns, smoothly, and goes up and down in the air (forward and back on
  * foot). A single controller goes forward and back and turns. Pressed in, a stick is faster.
@@ -202,7 +213,7 @@ export const sceneryOf = (doc, graph) => {
  * @param {Object} rig The group holding the camera.
  * @param {Object} options Options.
  * @returns {Object} XrInput {update(dt), isFast(), isRunning(), dispose(), releaseAll(), moveHeadTo(position, yawdeg), turn(deg),
- *     getGrip(handedness), getHands(), getRays()}
+ *     getGrip(handedness), getHands(), getRays(), pulse(holder)}
  */
 export const createXrInput = (THREE, renderer, rig, options = {}) => {
     const raycaster = new THREE.Raycaster();
@@ -322,6 +333,72 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         const solid = hits.findIndex((hit) => !hit.object.userData.vrroomWide);
         const people = solid < 0 ? hits : hits.slice(0, solid);
         return people.length ? heldAt(people, hits[solid], entry) : hits[0] || null;
+    };
+
+    /**
+     * The ray of a controller.
+     *
+     * @param {Object} entry Controller entry.
+     * @returns {Object} THREE.Ray
+     */
+    const rayOf = (entry) => {
+        aim(entry, REACH);
+        return raycaster.ray.clone();
+    };
+
+    // Rays round it.
+    const besideRay = (entry) => {
+        const {origin} = rayOf(entry);
+        const off = Math.tan(ROUND * Math.PI / 180);
+        return Array.from({length: 6}, (_, i) => new THREE.Ray(origin.clone(), new THREE.Vector3(off * Math.cos(i * Math.PI / 3),
+            off * Math.sin(i * Math.PI / 3), -1).normalize().applyMatrix4(rotation)));
+    };
+
+    // The hand of a controller: where one holds it (its grip), which is not where its ray starts; a tracked hand's pinch.
+    const handOf = (entry, most = Infinity) => {
+        const pinch = !!entry.source && !!entry.source.hand;
+        const held = !!entry.source && !!entry.source.gripSpace;
+        const object = pinch ? entry.pinch.anchor : (held && entry.grip) || entry.controller;
+        object.updateWorldMatrix(true, false);
+        return {place: new THREE.Vector3().setFromMatrixPosition(object.matrixWorld),
+            turn: object.getWorldQuaternion(new THREE.Quaternion()), most: most, pinch: pinch};
+    };
+
+    /**
+     * Take a handle with this hand.
+     *
+     * @param {Object} entry Controller entry.
+     * @param {number} most Something else is met on the ray this far off (m).
+     * @returns {boolean} Whether there was one.
+     */
+    const takeHandle = (entry, most) => {
+        if (!options.onHandle) {
+            return false;
+        }
+        // (Beside the ray only where the ray itself meets nothing to take.)
+        const beside = most === Infinity ? besideRay(entry) : [];
+        entry.handling = !!options.onHandle(entry.holder, rayOf(entry), beside, handOf(entry, most));
+        return entry.handling;
+    };
+
+    const dropHandle = (entry) => {
+        if (entry.handling) {
+            entry.handling = false;
+            options.onHandleEnd(entry.holder);
+        }
+    };
+
+    // Once a frame: a held handle follows the hand, a free hand lights up what it could take.
+    const leadHandle = (entry) => {
+        if (!options.onHandle) {
+            return;
+        }
+        if (entry.handling) {
+            options.onHandleMove(entry.holder, rayOf(entry), handOf(entry));
+        } else {
+            options.onHandlePoint(entry.holder, entry.pointer && !entry.grabbed && !entry.carrying && !entry.pinch.carrying
+                && !entry.source.hand ? rayOf(entry) : null);
+        }
     };
 
     const inBounds = (point) => {
@@ -853,9 +930,26 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             });
         },
 
-        /** Put every held object back into its room. */
+        /**
+         * A short buzz of the controller that holds a handle: a notch, a stop. (A tracked hand has none.)
+         *
+         * @param {string} holder xr0 or xr1.
+         */
+        pulse(holder) {
+            const entry = entries.find((e) => e.holder === holder);
+            const pad = entry && entry.source ? entry.source.gamepad : null;
+            const buzzer = pad && Array.isArray(pad.hapticActuators) ? pad.hapticActuators[0] : null;
+            if (buzzer && typeof buzzer.pulse === 'function') {
+                Promise.resolve(buzzer.pulse(PULSE_STRENGTH, PULSE)).catch(() => undefined);
+            }
+        },
+
+        /** Put every held object back into its room, and let go of every handle. */
         releaseAll() {
-            entries.forEach((entry) => release(entry));
+            entries.forEach((entry) => {
+                dropHandle(entry);
+                release(entry);
+            });
         },
 
         /**
@@ -874,7 +968,17 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             const pointed = [];
             entries.forEach((entry) => {
                 readPinch(entry);
+                if (entry.source) {
+                    leadHandle(entry);
+                }
                 if (!entry.source || !entry.pointer) {
+                    entry.reticle.visible = false;
+                    drawArc(entry, null);
+                    return;
+                }
+                if (entry.handling) {
+                    // The hand is at its handle: no ray, and nowhere to jump to.
+                    entry.line.visible = false;
                     entry.reticle.visible = false;
                     drawArc(entry, null);
                     return;
@@ -985,9 +1089,13 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             pinch.anchor.quaternion.copy(rig.getWorldQuaternion(new THREE.Quaternion()).invert()
                 .multiply(wrist.getWorldQuaternion(new THREE.Quaternion())));
             pinch.anchor.updateMatrixWorld(true);
-            if (closed && !pinch.closed && !entry.carrying && options.onPinch) {
+            if (closed && !pinch.closed && !entry.carrying && !takeHandle(entry, Infinity) && options.onPinch) {
                 pinch.carrying = !!options.onPinch(middle, pinch.anchor);
             }
+        }
+        if (!closed && pinch.closed && entry.handling) {
+            pinch.ended = Date.now();
+            dropHandle(entry);
         }
         if (!closed && pinch.closed && pinch.carrying) {
             pinch.carrying = false;
@@ -1004,7 +1112,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             return;
         }
         // A pinch that took or put down a thing is not also a click (a hand's pinch is its select too).
-        if (entry.pinch.carrying || Date.now() - entry.pinch.ended < PINCH_SELECT_GAP) {
+        if (entry.pinch.carrying || entry.handling || Date.now() - entry.pinch.ended < PINCH_SELECT_GAP) {
             return;
         }
         // The room model stops the select ray here (an item behind a wall is not selected).
@@ -1019,12 +1127,24 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         }
     };
 
+    // A thing a squeeze picks up: a physical one, or one to pick up that has no handle.
+    const isLoose = (object) => {
+        for (let o = object; o; o = o.parent) {
+            if (o.userData.vrroomBody !== undefined || o.userData.vrroomKind === 'grabbable') {
+                return typeof options.isWorked !== 'function' || !options.isWorked(o.userData.vrroomItem);
+            }
+        }
+        return false;
+    };
+
     const onGrab = (entry) => {
-        if (disposed || !entry.source || entry.grabbed) {
+        if (disposed || !entry.source || entry.grabbed || entry.handling) {
             return;
         }
         const hit = cast(entry, REACH);
-        if (!hit) {
+        // A handle the hand is at or points at goes before a thing behind it; a thing to pick up before it goes first.
+        const loose = hit && isLoose(hit.object);
+        if ((!entry.source.hand && takeHandle(entry, loose ? hit.distance : Infinity)) || !hit) {
             return;
         }
         // A physical thing (physics.js marks it vrroomBody) is carried by the room's physics, not attached here.
@@ -1117,6 +1237,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         anchor.name = 'vrroom-xr-pinch';
         rig.add(anchor);
         const entry = {controller, grip, hand, line, reticle, gripmesh, handmodel, source: null, grabbed: null,
+            holder: `xr${i}`, handling: false,
             pointer: false, arc, arcring, arcpoints, headroom: null, flypressed: false,
             pinch: {anchor: anchor, closed: false, carrying: false, ended: 0}};
         entries.push(entry);
@@ -1134,6 +1255,10 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         });
         listen(controller, 'disconnected', () => {
             const handedness = entry.source ? entry.source.handedness : null;
+            dropHandle(entry);
+            if (options.onHandlePoint) {
+                options.onHandlePoint(entry.holder, null);
+            }
             release(entry);
             entry.source = null;
             entry.pointer = false;
@@ -1149,6 +1274,10 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         listen(controller, 'select', () => onSelect(entry));
         listen(controller, 'squeezestart', () => onGrab(entry));
         listen(controller, 'squeezeend', () => {
+            // (A tracked hand takes a handle by its pinch, which readPinch() ends.)
+            if (entry.handling && !(entry.source && entry.source.hand)) {
+                dropHandle(entry);
+            }
             if (entry.carrying) {
                 entry.carrying = false;
                 if (options.onLetGo) {

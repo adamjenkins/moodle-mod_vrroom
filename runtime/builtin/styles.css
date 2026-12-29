@@ -291,6 +291,32 @@ html.vrroom-noscroll body {
     display: none;
 }
 
+/* What hands can do with the thing one stands at, at the foot of the room: a button for each stop of its handle. */
+.vrroom-carrybar.vrroom-actionbar {
+    width: max-content;
+    top: auto;
+    bottom: 0.75rem;
+    align-items: center;
+    background-color: var(--a11y-surface1, rgba(0, 0, 0, 0.6));
+}
+
+.vrroom-actionbar .vrroom-actionbar-name {
+    padding: 0 0.5rem;
+    color: var(--a11y-text, #fff);
+}
+
+.vrroom-actionbar .vrroom-actionbar-btn {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+}
+
+.vrroom-actionbar .vrroom-actionbar-btn[aria-pressed="true"] {
+    outline: 2px solid var(--a11y-text, #fff);
+    outline-offset: -4px;
+    font-weight: 700;
+    text-decoration: underline;
+}
+
 /* A guided tour's bar, at the foot of the room: where one is in it, Pause, Follow, Leave. */
 .vrroom-carrybar.vrroom-tourbar {
     width: max-content;

@@ -467,8 +467,8 @@ export const movementAllowed = (config) => {
  *
  * Options: bounds {min, max}; eyeHeight (default 1.6); stick (HTMLElement of the virtual stick);
  * rig (THREE.Object3D that holds the camera; optional); onClick(ndc {x, y}) → true when the click
- * hit something (no walking then); onActivate() (Enter); pageKeys() → whether something else uses Page Up and Page Down
- * now (the slides at a lectern): they don't tilt the view then; onKey(KeyboardEvent) → true when it used a key the
+ * hit something (no walking then); onActivate(back) (Enter; Shift: back); pageKeys() → whether something else uses Page
+ * Up and Page Down now (the slides at a lectern): they don't tilt the view then; onKey(KeyboardEvent) → true when it used a key the
  * walker does not (carrying); holding() → whether something is carried in front of the view (a right-button or
  * Shift drag then calls onDragTurn(dx, dy) instead of looking); onWheel(WheelEvent) → true when it used the wheel
  * (carrying); canSlide(ndc) → whether a drag from there slides a thing (carrying: a rod lying on a table), and then
@@ -3356,7 +3356,7 @@ export const attach = (camera, canvas, options = {}) => {
         } else if (e.key === 'Enter') {
             e.preventDefault();
             if (options.onActivate) {
-                options.onActivate();
+                options.onActivate(e.shiftKey);
             }
         }
     });
