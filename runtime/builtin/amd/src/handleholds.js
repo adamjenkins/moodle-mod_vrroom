@@ -75,7 +75,7 @@ const isSeen = (object) => {
  * (optional),
  *     click(handle, holder) (a notch passed: a sound, a tap in the hand; optional), reach (m, optional)}
  * @returns {Object} {point(holder, ray or null) → handle or null, take(holder, ray, beside, hand) → boolean,
- *     move(holder, ray, hand), drop(holder) → the machine or null, holding(holder), dropAll()}
+ *     move(holder, ray, hand), drop(holder) → the machine or null, holding(holder), held(), dropAll()}
  */
 export const createHolds = (THREE, env) => {
     const raycaster = new THREE.Raycaster();
@@ -271,6 +271,9 @@ export const createHolds = (THREE, env) => {
         },
 
         holding: (holder) => holds.has(holder),
+
+        /** @returns {Object[]} The Object3D of each handle that is held, by whomever. */
+        held: () => Array.from(holds.values()).map((hold) => hold.handle.object),
 
         /** Everybody lets go (another room, the page goes away). */
         dropAll() {

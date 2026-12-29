@@ -85,6 +85,25 @@ export const nearestOf = (list) => {
 };
 
 /**
+ * What one has just worked stays what Enter works while one neither goes nor looks anywhere else: a lever that has leaned out of
+ * the middle of the view is still the one that is pulled further.
+ *
+ * @returns {Object} {keep(id, from) (from: where the eyes are, THREE.Matrix4), at(from) → the id of the thing, or ''}
+ */
+export const createStaying = () => {
+    let kept = null;
+    return {
+        keep(id, from) {
+            kept = {id: id, from: from.clone()};
+        },
+        at(from) {
+            kept = kept && kept.from.equals(from) ? kept : null;
+            return kept ? kept.id : '';
+        },
+    };
+};
+
+/**
  * What tasks hear of a thing's handle, and of how it is held.
  *
  * @param {Object} item The thing.

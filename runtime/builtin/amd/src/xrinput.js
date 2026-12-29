@@ -200,8 +200,8 @@ export const sceneryOf = (doc, graph) => {
  * scenery() → Object3D[] among the targets that are only there to be seen: a ray goes through them;
  * onHandle(holder, ray, beside, hand) → true when the squeeze or a tracked hand's pinch took a handle (handleholds.js take()),
  * onHandleMove(holder, ray, hand), onHandleEnd(holder), onHandlePoint(holder, ray or null) (a controller or hand that holds
- * nothing), isWorked(itemid) → whether a thing has a handle of its own and is never picked up; a holder is xr0 or xr1, one for
- * each hand;
+ * nothing), inHand() → the Object3D of each handle that is held, isWorked(itemid) → whether a thing has a handle of its own and
+ * is never picked up; a holder is xr0 or xr1, one for each hand;
  * onFlyToggle() (the B or Y button was pressed). The sticks do the same on foot and in the air: the right one goes forward, back
  * and to either side, the way the head looks; the left one turns, smoothly, and goes up and down in the air (forward and back on
  * foot). A single controller goes forward and back and turns. Pressed in, a stick is faster.
@@ -322,11 +322,14 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         const targets = (options.getTargets ? options.getTargets() : []).concat(withblockers ? getBlockers() : []);
         const scenery = options.scenery ? options.scenery() : [];
         const seen = scenery.length ? targets.filter((target) => !scenery.includes(target)) : targets;
+        const isIn = (object, whole) => object === whole || (!!object.parent && isIn(object.parent, whole));
+        // One points past the handle in one's hand, never at it.
+        const inhand = entry.handling && options.inHand ? options.inHand() : [];
         const hits = raycaster.intersectObjects(seen, true)
-            .filter((hit) => isMet(hit) && !hit.object.isSprite && !hit.object.isLine && !hit.object.isLineSegments);
+            .filter((hit) => isMet(hit) && !hit.object.isSprite && !hit.object.isLine && !hit.object.isLineSegments
+                && !inhand.some((handle) => isIn(hit.object, handle)));
         if (hits.length && hits[0].object.userData.vrroomXray) {
             // An exhibit's layer made see-through: what is in it is meant.
-            const isIn = (object, whole) => object === whole || (!!object.parent && isIn(object.parent, whole));
             const whole = seen.find((target) => isIn(hits[0].object, target));
             return meant(hits.filter((hit) => isIn(hit.object, whole)));
         }

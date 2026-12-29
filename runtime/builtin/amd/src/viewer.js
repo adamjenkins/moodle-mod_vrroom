@@ -60,7 +60,7 @@ import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
 import {createStagebar, isStageFullscreen} from 'vrroomruntime_builtin/stagebar';
 import {createKeyCapture} from 'vrroomruntime_builtin/keycapture';
-import {createKeyTarget, edgeOf, edgePoint, firstMet, nearestOf, usesOf} from 'vrroomruntime_builtin/keytarget';
+import {createKeyTarget, createStaying, edgeOf, edgePoint, firstMet, nearestOf, usesOf} from 'vrroomruntime_builtin/keytarget';
 import {goesBefore} from 'vrroomruntime_builtin/clickorder';
 import {createCoach} from 'vrroomruntime_builtin/coach';
 import {createRolePlay, spotsOf} from 'vrroomruntime_builtin/rolecard';
@@ -1430,12 +1430,18 @@ const run = (p) => { // eslint-disable-line complexity
         isWanted: (item) => usesOf(session.graph, session.getState()).isWanted(item),
         isIdle: (item) => usesOf(session.graph, session.getState()).isIdle(item),
     });
+    const staying = createStaying();
     /**
      * What Enter would take now.
      *
-     * @returns {Object|null} {item} or {person: a character's id}; middle: whether the middle of the view holds it; box
+     * @returns {Object|null} {item} or {person: a character's id}; middle: whether the middle of the view holds it; box; same: it
+     *     is the handle worked last, from here
      */
     const keyTarget = () => {
+        const same = current.handle.items.get(staying.at(camera.matrixWorld));
+        if (same && same.group.visible) {
+            return {item: same.item, middle: true, same: true};
+        }
         const middle = middleOf(camera);
         const held = pick(middle, isPanorama() ? PANORAMA_REACH : REACH);
         if (held && (isPanorama() || !sceneryNow().includes(held.id))) {
@@ -1452,7 +1458,6 @@ const run = (p) => { // eslint-disable-line complexity
         }
         return nearestOf(keyfinder.nearest().concat(characters.near() || [])) || (held ? {item: held, middle: true} : null);
     };
-    // The last answer, and from where: it holds for a moment while the visitor stands still.
     // The things of the room that hands work (worked.js), once the session is there.
     let worked = null;
     // What is done with the things one carries (heldthings.js), what the body does (gestures.js), and the buttons for all that.
@@ -1464,6 +1469,7 @@ const run = (p) => { // eslint-disable-line complexity
     // What lies on another thing and goes along with it.
     const lying = createLying(THREE, {root: () => current.handle.root, objectOf: (id) => objectOf(id)});
     lying.enter(current.doc);
+    // The last answer to what Enter takes, and from where: it holds for a moment while the visitor stands still.
     let keylast = {at: -Infinity, from: camera.matrixWorld.clone(), target: null};
     const keyhint = createKeyHint(stage, canvas, camera, (text) => announce(root, text));
 
@@ -3056,7 +3062,7 @@ const run = (p) => { // eslint-disable-line complexity
             const target = keyTarget();
             const item = target && target.item ? target.item : null;
             // (One in the middle of the view is met by its own parts too, where no thing of the room is.)
-            if ((!target || target.middle) && exhibits.activate(middle, item, reach)) {
+            if ((!target || (target.middle && !target.same)) && exhibits.activate(middle, item, reach)) {
                 return;
             }
             if (item && item.handle && worked && worked.click(item.id, back ? -1 : 1)) {
@@ -5423,6 +5429,7 @@ const run = (p) => { // eslint-disable-line complexity
             onHandleMove: (holder, ray, hand) => exhibits.holds.move(holder, ray, hand),
             onHandleEnd: (holder) => exhibits.holds.drop(holder),
             onHandlePoint: (holder, ray) => exhibits.holds.point(holder, ray),
+            inHand: () => exhibits.holds.held(),
             isWorked: (itemid) => !!worked && worked.has(itemid),
         });
         return xrinput;
@@ -5930,6 +5937,10 @@ const run = (p) => { // eslint-disable-line complexity
         resets: () => session.resets(),
         reduced: () => reducedMotion(),
         said: (text) => announce(root, text),
+        began: (id) => {
+            staying.keep(id, camera.matrixWorld);
+            keylast.at = -Infinity;
+        },
     });
     worked.enter(current.doc);
     // What both ask of the room and of the attempt.

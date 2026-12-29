@@ -315,6 +315,9 @@ export const createShadowRoom = (THREE, env) => {
             .multiply(object.matrixWorld.clone().invert());
     };
 
+    // What buttons hold up now, things and hands: each has a place of its own on the sheet.
+    const heldByButton = () => casters.filter((caster) => caster.state.chosen());
+
     const handMesh = (i) => {
         if (!hands[i]) {
             hands[i] = new THREE.InstancedMesh(bone, material, BONES.length);
@@ -363,10 +366,11 @@ export const createShadowRoom = (THREE, env) => {
      * @returns {number} How many
      */
     const drawHands = (pose) => {
-        const caster = casters.find((one) => one.id === 'hands');
+        const held = heldByButton();
+        const caster = held.find((one) => one.id === 'hands');
         const chosen = caster ? caster.state.chosen() : '';
         if (chosen) {
-            const spot = heldUp('near', 0, 1);
+            const spot = heldUp('near', held.indexOf(caster), held.length);
             const flat = spot.up.clone().cross(spot.to);
             const many = chosen === 'two' ? [-1, 1] : [0];
             many.forEach((side, i) => {
@@ -400,7 +404,7 @@ export const createShadowRoom = (THREE, env) => {
         const holds = env.holds();
         const pose = env.pose();
         const things = casters.filter((caster) => caster.id !== 'hands');
-        const chosen = things.filter((caster) => caster.state.chosen());
+        const chosen = heldByButton();
         const wanted = new Map();
         things.filter((caster) => !caster.hidden).forEach((caster) => {
             const hold = holds.find((one) => one.key.split('#')[0] === caster.id);

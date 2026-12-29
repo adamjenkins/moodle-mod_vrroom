@@ -50,7 +50,7 @@ const near = (a, b) => a.forEach((x, i) => assert.ok(Math.abs(x - b[i]) < 1e-3, 
  */
 const room = (items, waits = []) => {
     const groups = new Map();
-    const it = {ms: 0, resets: 0, events: [], sent: [], locked: [], refused: [], hidden: new Set(), said: [], groups: groups};
+    const it = {ms: 0, resets: 0, events: [], sent: [], locked: [], refused: [], hidden: new Set(), said: [], began: [], groups: groups};
     const load = (item) => {
         const group = new THREE.Group();
         group.position.set(...(item.position || [0, 0, 0]));
@@ -77,7 +77,7 @@ const room = (items, waits = []) => {
             return 'recorded';
         }, used: (id) => it.events.some((event) => event.id === id), locked: (id) => it.locked.includes(id),
         showLocked: (id) => it.refused.push(id), hidden: (id) => it.hidden.has(id), resets: () => it.resets,
-        reduced: () => false, said: (text) => it.said.push(text), now: () => it.ms});
+        reduced: () => false, said: (text) => it.said.push(text), began: (id) => it.began.push(id), now: () => it.ms});
     it.load = load;
     it.run = (seconds) => {
         for (let i = 0; i < Math.round(seconds * 20); i++) {
@@ -103,6 +103,7 @@ test('A click turns the lever and tells the rule, the next one turns it back', (
     assert.deepEqual(it.sent.slice(2), ['lever-at-up']);
     assert.deepEqual(it.said, ['The down', 'The up']);
     assert.equal(it.worked.click('nothing'), false);
+    assert.deepEqual(it.began, ['lever', 'lever'], 'Enter goes on with it, wherever it leans now');
 });
 
 test('What nobody waits for is not recorded, but for the thing itself, once', () => {

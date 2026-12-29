@@ -26,7 +26,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 
 const THREE = await import('../../runtime/builtin/amd/src/three.js');
-const {createKeyTarget, edgeOf, firstMet, nearestOf, usesOf} = await import('../../runtime/builtin/amd/src/keytarget.js');
+const {createKeyTarget, createStaying, edgeOf, firstMet, nearestOf, usesOf} = await import('../../runtime/builtin/amd/src/keytarget.js');
 
 const box = (name, size, at, material = 'solid') => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshBasicMaterial({name: material}));
@@ -46,6 +46,20 @@ const taken = (things, others = [], uses = {}) => {
     const found = nearestOf(finder.nearest());
     return found && found.item.id;
 };
+
+test('what one has just worked stays what Enter works, until one goes or looks elsewhere', () => {
+    const staying = createStaying();
+    const here = new THREE.Matrix4().setPosition(0, 1.6, 0);
+    assert.equal(staying.at(here), '');
+    staying.keep('lever', here);
+    assert.equal(staying.at(here.clone()), 'lever');
+    const there = new THREE.Matrix4().setPosition(0, 1.6, 0.1);
+    assert.equal(staying.at(there), '');
+    assert.equal(staying.at(here), '', 'coming back is no reason');
+    staying.keep('lever', here);
+    here.copy(there);
+    assert.equal(staying.at(here), '', 'the eyes themselves are not kept, only where they were');
+});
 
 test('a bowl on the ground, and a bell overhead', () => {
     assert.equal(taken([box('bowl', [0.3, 0.2, 0.3], [0.2, 0.1, -1.2])]), 'bowl');

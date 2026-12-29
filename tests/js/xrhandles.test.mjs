@@ -71,6 +71,7 @@ const visitor = (more = {}) => {
         onHandleMove: (holder, ray, hand) => holds.move(holder, ray, hand),
         onHandleEnd: (holder) => holds.drop(holder),
         onHandlePoint: (holder, ray) => holds.point(holder, ray),
+        inHand: () => holds.held(),
         onGrabStart: (id) => !!picked.push(id), ...more});
     controllers.forEach((controller, i) => controller.dispatchEvent({type: 'connected', data: {targetRayMode: 'tracked-pointer',
         handedness: i ? 'right' : 'left', gamepad: {axes: [0, 0, 0, 0], buttons: [],
@@ -140,6 +141,22 @@ test('The trigger is free while the squeeze holds a crank: a reply can be chosen
     v.at(1, [0, 1, 1]);
     v.send(1, 'select');
     assert.equal(jumps.length, 1, 'with a free hand one does');
+});
+
+test('What is behind the handle in the hand is what the trigger chooses', () => {
+    const card = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.1), new THREE.MeshBasicMaterial());
+    card.name = 'card';
+    card.position.set(0.7, 1, -3);
+    card.updateMatrixWorld(true);
+    const chosen = [];
+    const v = visitor({things: [card], onSelect: (object) => !!chosen.push(object ? object.name : null)});
+    v.at(1, [0.7, 1, -0.9]);
+    v.send(1, 'select');
+    assert.deepEqual(chosen, [''], 'an empty hand meets the crank itself');
+    v.send(1, 'squeezestart');
+    v.at(1, [0.7, 1, -0.9]);
+    v.send(1, 'select');
+    assert.deepEqual(chosen, ['', 'card']);
 });
 
 test('From further away the ray takes it, a little beside the crank too', () => {

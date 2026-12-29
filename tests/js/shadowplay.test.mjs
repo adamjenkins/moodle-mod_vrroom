@@ -233,6 +233,23 @@ test('Buttons near the light do the same; away from it there are none', () => {
     assert.deepEqual(it.play.shown(), []);
 });
 
+test('What buttons hold up together, things and hands, each has its own place on the sheet', () => {
+    const it = attic();
+    it.held = false;
+    it.play.choose('dog:near');
+    it.play.choose('hands:one');
+    it.at([5, 0, 0], 0.1);
+    const group = it.above.getObjectByName('vrroom-shadows');
+    const hand = group.children.find((mesh) => mesh.isInstancedMesh);
+    const dog = group.children.find((mesh) => mesh !== hand);
+    const places = [new THREE.Vector3().setFromMatrixPosition(dog.matrixWorld)];
+    const matrix = new THREE.Matrix4();
+    hand.getMatrixAt(0, matrix);
+    places.push(new THREE.Vector3().setFromMatrixPosition(matrix));
+    const [a, b] = places.map((place) => fallsOn([0, 0, 7], [place.x, place.y - 1.5, place.z + 4])[0]);
+    assert.ok(Math.abs(a - b) > 1, `${a.toFixed(2)} and ${b.toFixed(2)} on a sheet five metres wide`);
+});
+
 test('What the page was left with is out of the light; the view leaves nothing behind', () => {
     const it = attic(ALL, [{verb: 'interacted', id: 'beam-dog-near', scene: 'attic'}]);
     assert.deepEqual(it.heard(), ['beam-dog-off']);

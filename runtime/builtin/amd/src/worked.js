@@ -202,7 +202,7 @@ const createGlow = (THREE, node) => {
  * @param {Object} env {graph, scenes (the activity's rooms), objectOf(id) → the thing's object or null,
  *     events() → [{verb, id, scene}] recorded since the room last started, record(event, scene id) → its status, used(id),
  *     locked(id), showLocked(id), hidden(id), resets() → how often the room has started anew, reduced(), said(text) (what a click
- *     or a button does, for whoever does not see it), now() (ms; optional)}
+ *     or a button does, for whoever does not see it), began(id) (something is done with a thing), now() (ms; optional)}
  * @returns {Object}
  */
 export const createWorked = (THREE, env) => {
@@ -218,6 +218,10 @@ export const createWorked = (THREE, env) => {
     let latest = null;
 
     const keyOf = (id) => `${sceneid}/${id}`;
+    const begin = (thing) => {
+        latest = thing;
+        env.began(thing.spec.id);
+    };
 
     /**
      * The machine for the hands (handleholds.js) of a thing.
@@ -251,7 +255,7 @@ export const createWorked = (THREE, env) => {
             may: () => teller.lockedBy() === '',
             taken() {
                 was = steps.where();
-                latest = thing;
+                begin(thing);
                 teller.touch();
             },
             tapped: () => steps.step(1, was),
@@ -495,7 +499,7 @@ export const createWorked = (THREE, env) => {
                 return false;
             }
             if (!api.refuse(id) && !isHeld(thing)) {
-                latest = thing;
+                begin(thing);
                 thing.teller.touch();
                 act(thing.steps);
                 const chosen = thing.steps.choices().find((one) => one.on);
