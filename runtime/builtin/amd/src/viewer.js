@@ -87,6 +87,9 @@ import {waysOf} from 'vrroomruntime_builtin/onfoot';
 import {leastSize, nearSmall} from 'vrroomruntime_builtin/leastsize';
 import {createRail, createShowing, createTourRide} from 'vrroomruntime_builtin/tourride';
 import {createActionBar} from 'vrroomruntime_builtin/actionbar';
+import {createGestures} from 'vrroomruntime_builtin/gestures';
+import {createHeldThings} from 'vrroomruntime_builtin/heldthings';
+import {createLying} from 'vrroomruntime_builtin/lieswith';
 import {createTourBar} from 'vrroomruntime_builtin/tourbar';
 import {createWorked} from 'vrroomruntime_builtin/worked';
 import {inSight as isWorthDrawing} from 'vrroomruntime_builtin/rounds';
@@ -1451,6 +1454,13 @@ const run = (p) => { // eslint-disable-line complexity
     // The last answer, and from where: it holds for a moment while the visitor stands still.
     // The things of the room that hands work (worked.js), once the session is there.
     let worked = null;
+    // What is done with the things one carries (heldthings.js), what the body does (gestures.js), and the buttons for all that.
+    let heldthings = null;
+    let gestures = null;
+    let actionbar = null;
+    // What lies on another thing and goes along with it.
+    const lying = createLying(THREE, {root: () => current.handle.root, objectOf: (id) => objectOf(id)});
+    lying.enter(current.doc);
     let keylast = {at: -Infinity, from: camera.matrixWorld.clone(), target: null};
     const keyhint = createKeyHint(stage, canvas, camera, (text) => announce(root, text));
 
@@ -1472,7 +1482,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
             const {target} = keylast;
             const name = characters.mark(target && target.person ? target.person : null);
-            keyhint.show(target, target && target.item ? plainText(target.item.name || '') : name);
+            keyhint.show(target, target && target.item ? plainText(target.item.button || target.item.name || '') : name);
             return target && target.item ? target.item : null;
         },
         unkeyed: () => {
@@ -1832,7 +1842,9 @@ const run = (p) => { // eslint-disable-line complexity
     // What is not there now: what the rules hide, with the pieces they used up (a set's first piece is the scene's own prop, which
     // this would show), and the gate of a stop whose ride is there.
     const showHidden = () => {
-        current.handle.setHidden(new Set([...session.getState().hidden, ...usedUpPieces(), ...openGates()]));
+        const gone = new Set([...session.getState().hidden, ...usedUpPieces(), ...openGates()]);
+        lying.hides(gone).forEach((id) => gone.add(id));
+        current.handle.setHidden(gone);
         // Ways looked for meanwhile still had what has just gone (a door that opens).
         obstacleversion++;
     };
@@ -2088,12 +2100,15 @@ const run = (p) => { // eslint-disable-line complexity
             controls.setBounds(handle.environment.bounds);
             buildPads();
             applyLook();
+            lying.enter(doc);
             applyState();
             // Its lamps are there from the first picture on: another number of lights means other shaders.
             looks.frame(session.getMeters(), objectOf);
             strikeroom.enter(handle, doc);
             exhibits.holds.dropAll();
             worked.enter(doc);
+            heldthings.enter(doc);
+            gestures.enter(doc);
             applyRoomKind();
             placeAtSpawn(spawnid);
             if (typeof after === 'function') {
@@ -2368,7 +2383,9 @@ const run = (p) => { // eslint-disable-line complexity
             }
         });
         handle.items.forEach((record) => {
-            if (record.kind === 'model' && !moves(record.item) && !(record.item.line && isUnderWay(record.item.id))) {
+            // (What lies on another thing goes where that goes: no wall either.)
+            if (record.kind === 'model' && !moves(record.item) && !record.item.with
+                    && !(record.item.line && isUnderWay(record.item.id))) {
                 add(record.group, isRide(record.item));
             }
         });
@@ -2908,13 +2925,28 @@ const run = (p) => { // eslint-disable-line complexity
             return [h[0], Number.isFinite(floor) ? floor : h[1] - EYE, h[2]];
         });
     };
+    /**
+     * 1 to 9: the buttons for what one can do here, in their order.
+     *
+     * @param {KeyboardEvent} e
+     * @returns {boolean} Whether there is one
+     */
+    const actionKey = (e) => {
+        const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code || '');
+        const used = !!digit && !!actionbar && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey
+            && actionbar.press(Number(digit[1]));
+        if (used) {
+            e.preventDefault();
+        }
+        return used;
+    };
     const controls = attach(camera, canvas, {
         obstacles: walkMeshes,
         wide: wideMeshes,
         // X, Backspace, P, V, the turn and hold keys carry things (carry.js); only on the canvas, never in a field.
         pageKeys: () => screens.usesPageKeys(),
         onKey: (e) => letGoHelp(e) || ride.key(e) || (e.code === 'KeyX' && !e.repeat && linerides.getOff()) || carry.key(e)
-            || (!!pointer && pointer.key(e))
+            || actionKey(e) || (!!pointer && pointer.key(e))
             || (!!inventory && inventory.key(e)),
         // While a thing is held: a right-button or Shift drag turns it, the wheel holds it nearer or further.
         holding: () => carry.holdingInView(),
@@ -2957,6 +2989,16 @@ const run = (p) => { // eslint-disable-line complexity
             ledwalk = false;
             leadfollow.stop();
             characters.stay();
+            // What lies on another thing: before one takes that thing, or puts it down there.
+            const top = lying.any() ? pick(ndc, Infinity) : null;
+            if (top && lying.on(top.id)) {
+                if (carry.holds().some((hold) => hold.key.split('#')[0] === lying.on(top.id))) {
+                    activate(top);
+                } else {
+                    approach(top);
+                }
+                return true;
+            }
             // Getting on or off a thing ridden (ride.js), then picking up, putting down (physics): before the room's
             // things, so a carried thing goes where clicked.
             if ((!carriedAlong() && ride.click(ndc)) || carry.click(ndc)) {
@@ -4766,6 +4808,8 @@ const run = (p) => { // eslint-disable-line complexity
         },
         mayMove: (key) => heavyMayMove(key),
         carryPose: (key) => carryPose(key),
+        onTip: (key, way) => !!heldthings && heldthings.onTip(key, way),
+        reduced: () => reducedMotion(),
     });
     // Things ridden (physics.ride: a bicycle, a cart; ride.js): got on like a seat, driven with the move keys or the stick.
     const ride = createRide(THREE, {
@@ -5326,6 +5370,9 @@ const run = (p) => { // eslint-disable-line complexity
                 if (!item || item.kind !== 'grabbable') {
                     return false;
                 }
+                if (lying.on(itemid)) {
+                    return false;
+                }
                 if (item.handle) {
                     // It stays where it is. (Its handle was not taken: its task may be locked.)
                     if (worked) {
@@ -5346,7 +5393,12 @@ const run = (p) => { // eslint-disable-line complexity
             },
             onGrabEnd: () => undefined,
             // A physical thing is carried by the room's physics (carry.js), thrown with the hand's speed.
-            onCarry: (object, controller, point) => carry.grab(object, controller, point),
+            // (By what lies on it one takes hold of the thing below.)
+            onCarry: (object, controller, point) => {
+                const found = current.handle.findPickable(object);
+                const below = found && found.kind === 'interactable' ? physics.get(lying.on(found.id)) : null;
+                return carry.grab(below && below.object ? below.object : object, controller, point);
+            },
             onLetGo: (controller) => carry.letGo(controller),
             onPinch: (point, anchor) => carry.pinch(point, anchor),
             // Handles: a machine's crank, a lever of the room, one in each hand.
@@ -5434,6 +5486,7 @@ const run = (p) => { // eslint-disable-line complexity
                 && one.status === 'available'),
             askHint: (id) => session.requestHint(id).catch((error) => session.reportError(error)),
             bag: () => (inventory ? bagword : ''), openBag: () => xrbag.open(),
+            actions: actionsNow, act: doAction,
             muted: () => isMuted(), mute: (on) => setMuted(on),
             mayDance: () => !!dance && dance.allowed(),
             moves: () => dance.offer().then(({moves, note}) => Promise.all([moves,
@@ -5553,6 +5606,8 @@ const run = (p) => { // eslint-disable-line complexity
             if (stopped) {
                 return;
             }
+            gestures.stop();
+            heldthings.reset();
             xrmode = mode;
             // The head is somewhere of its own from now on: no step from where the visitor stood on the screen.
             portalwalk.placed();
@@ -5616,6 +5671,7 @@ const run = (p) => { // eslint-disable-line complexity
             }
             const head = camera.getWorldPosition(new THREE.Vector3());
             const headyaw = userYaw() / DEG;
+            gestures.stop();
             xrmode = null;
             placed = false;
             placement = null;
@@ -5855,18 +5911,87 @@ const run = (p) => { // eslint-disable-line complexity
         said: (text) => announce(root, text),
     });
     worked.enter(current.doc);
-    const actionbar = createActionBar(region(root, 'vrroom-actionbar'), (id, choice) => worked.choose(id, choice));
-    let actionsat = 0;
-    /** The buttons of the handle one is at: looked for a few times a second. */
+    // What both ask of the room and of the attempt.
+    const deeds = {
+        graph: session.graph,
+        scenes: session.scenes || [],
+        events: () => session.allEvents().slice(session.roundStart()),
+        record: (event, room) => session.record('interacted', 'object', event, room || sceneid()),
+        locked: (id) => session.isObjectLocked(id),
+        showLocked: (id) => showLocked(id),
+        said: (text) => announce(root, text),
+    };
+    /** @returns {Object|null} How one stands and holds one's hands, in a headset that is on. */
+    const poseNow = () => (xrmode && xrinput && !xrhidden ? xrinput.getPose() : null);
+    heldthings = createHeldThings(THREE, Object.assign({
+        objectOf: (id) => objectOf(id),
+        hidden: (id) => session.getState().hidden.has(id),
+        resets: () => session.resets(),
+        reduced: () => reducedMotion(),
+        holds: () => carry.holds(),
+        tip: (key, way) => carry.tip(key, way),
+        lean: (key, degrees) => carry.lean(key, degrees),
+        pose: poseNow,
+        rig: rig,
+        eyes: () => camera.getWorldPosition(new THREE.Vector3()),
+        feet: () => ({at: controls.getPosition(), yaw: controls.getYaw(), free: !xrmode && !switching && !carriedAlong()
+            && !cutscene.playing() && !controls.isWalking() && !controls.isMounted() && !controls.isRiding()}),
+        running: () => !!xrinput && xrinput.isRunning(),
+    }, deeds));
+    heldthings.enter(current.doc);
+    // Where a room is seen from outside, or from its middle only, the body says nothing: there are the buttons.
+    const seenFromOutside = () => isPanorama() || xrmode === 'ar' || (xrmode === 'mr' && !placed);
+    const movewords = {stop: ''};
+    getString('gesturestop', 'vrroomruntime_builtin').then((text) => {
+        movewords.stop = text;
+        return undefined;
+    }).catch((error) => Log.debug(error));
+    gestures = createGestures(Object.assign({
+        words: movewords,
+        pose: () => (seenFromOutside() ? null : poseNow()),
+        paused: () => !!switching || cutscene.playing(),
+        inZone: (id) => inside.has(id) || seenFromOutside(),
+        feet: () => controls.getPosition(),
+        seated: () => seats.current() > 0,
+        setStance: (low, aside) => controls.setStance(low, aside, reducedMotion()),
+        screen: () => !xrmode,
+    }, deeds));
+    gestures.enter(current.doc);
+    /**
+     * What one can do here now by a button: with the handle one is at, with what one carries, and with the body.
+     *
+     * @returns {Object[]} As actionbar.js show() has them
+     */
+    const actionsNow = () => {
+        if (switching || cutscene.playing()) {
+            return [];
+        }
+        const seen = !xrmode && keylast.target && keylast.target.item ? keylast.target.item.id : null;
+        const handle = worked.shown(seen, camera.getWorldPosition(new THREE.Vector3()));
+        const moves = gestures.shown();
+        return [
+            ...(handle ? [Object.assign(handle, {kind: 'handle', name: plainText(handle.name)})] : []),
+            ...heldthings.shown().map((thing) => Object.assign(thing, {kind: 'held', name: plainText(thing.name)})),
+            ...(moves.length ? [{kind: 'move', id: '', name: '', choices: moves}] : []),
+        ];
+    };
+    const doAction = (kind, id, choice) => {
+        if (kind === 'move') {
+            gestures.choose(choice);
+        } else {
+            (kind === 'held' ? heldthings : worked).choose(id, choice);
+        }
+        actionsat = -Infinity;
+    };
+    actionbar = createActionBar(region(root, 'vrroom-actionbar'), doAction);
+    let actionsat = -Infinity;
+    /** The buttons for what one can do: looked for a few times a second. */
     const updateActions = () => {
         if (performance.now() - actionsat < ACTIONS_EVERY) {
             return;
         }
         actionsat = performance.now();
-        const seen = keylast.target && keylast.target.item ? keylast.target.item.id : null;
-        const shown = xrmode || switching || cutscene.playing() ? null
-            : worked.shown(seen, camera.getWorldPosition(new THREE.Vector3()));
-        actionbar.show(shown ? Object.assign(shown, {name: plainText(shown.name)}) : null);
+        actionbar.show(xrmode ? [] : actionsNow());
     };
     // Sizes and lights set before this view (a rule at the start) hold from the start.
     session.standing()
@@ -6128,6 +6253,8 @@ const run = (p) => { // eslint-disable-line complexity
             moving.dispose();
             strikeroom.enter(current.handle, current.doc);
             worked.reset();
+            heldthings.reset();
+            gestures.stop();
             notes.forget();
             // The way back to the first room, if there is one, begins only now: what the start says waits for it.
             unseen.arrive();
@@ -6512,6 +6639,9 @@ const run = (p) => { // eslint-disable-line complexity
         spreadIfJoined(dt);
         current.handle.update(dt, timer.getElapsed());
         updatePhysics(dt);
+        heldthings.update(dt);
+        gestures.update(dt);
+        lying.update();
         if (typeof current.handle.declutter === 'function') {
             // In a headset no decluttering (each eye sees the labels apart): the room's labels are drawn as built.
             current.handle.declutter(xrmode ? null : viewCamera(), dt, canvas.clientHeight);
@@ -6782,6 +6912,9 @@ const run = (p) => { // eslint-disable-line complexity
         currentScene: () => sceneid(),
         // How a thing with a handle stands.
         handleState: (id) => worked.state(id),
+        // What one can do here by a button, and doing it.
+        actions: () => actionsNow(),
+        act: (kind, id, choice) => doAction(kind, id, choice),
         // Stand somewhere, read where, and find a room point on the page: a test then clicks there for real.
         place: (position, yawdeg) => controls.teleport(position, yawdeg),
         position: () => controls.getPosition(),
@@ -7136,6 +7269,8 @@ const run = (p) => { // eslint-disable-line complexity
             turning.dispose();
             moving.dispose();
             worked.dispose();
+            heldthings.dispose();
+            gestures.stop();
             stage.removeEventListener('click', onHudClick);
             stage.removeEventListener('pointerdown', primeSound);
             stage.removeEventListener('keydown', primeSound);

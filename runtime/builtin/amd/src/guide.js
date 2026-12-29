@@ -26,7 +26,9 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {doneBy} from 'vrroomruntime_builtin/bodymoves';
 import {handledBy} from 'vrroomruntime_builtin/handlesteps';
+import {heldBy} from 'vrroomruntime_builtin/held';
 
 const listOf = (value) => (Array.isArray(value) ? value.filter((v) => v && typeof v === 'object') : []);
 
@@ -37,7 +39,7 @@ export const GUIDE_KEYS = Object.freeze(['guideask', 'guidenext', 'guidenextat',
 /**
  * The thing a task's target is: the target itself, the machine whose goal it is ("pizza-machine-goal-g3", the event a
  * machine sends when a goal of its is reached: exhibit.js eventId()), or the thing whose handle is to be worked
- * ("lever-at-down": handlesteps.js). What really has such an id keeps it.
+ * ("lever-at-down": handlesteps.js) or carried in some way ("tray-spilt": held.js). What really has such an id keeps it.
  *
  * @param {string|null} target The task's target.
  * @param {Object[]} things A room's things ({id, kind}).
@@ -47,7 +49,19 @@ export const thingOf = (target, things) => {
     const id = String(target || '');
     return things.find((thing) => String(thing.id) === id)
         || things.find((thing) => thing.kind === 'exhibit' && id.startsWith(`${thing.id}-goal-`))
-        || (handledBy(things, id) || {thing: null}).thing;
+        || (handledBy(things, id) || heldBy(things, id) || {thing: null}).thing;
+};
+
+/**
+ * The zone in which a gesture is made that a task asks for ("duck": bodymoves.js).
+ *
+ * @param {string|null} target The task's target.
+ * @param {Object} scene A room.
+ * @returns {Object|null} {zone (its document, or null: anywhere in the room)}; null when the room has no such gesture
+ */
+export const gesturePlace = (target, scene) => {
+    const done = doneBy(scene, String(target || ''));
+    return done ? {zone: listOf(scene.zones).find((zone) => String(zone.id) === done.move.zone) || null} : null;
 };
 
 /**
@@ -69,6 +83,10 @@ const whereOf = (scenes, task) => {
                 || thingOf(id, listOf(scene.interactables).concat(listOf(scene.zones)));
             if (found) {
                 return {target: String(found.id), name: String(found.name || ''), scene: scene};
+            }
+            const place = gesturePlace(id, scene);
+            if (place) {
+                return {target: place.zone ? String(place.zone.id) : '', name: String((place.zone || {}).name || ''), scene: scene};
             }
         }
     }

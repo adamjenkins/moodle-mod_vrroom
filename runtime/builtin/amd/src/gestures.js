@@ -1,0 +1,160 @@
+// This file is part of Moodle - https://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * The gestures of the room one is in (its "gestures", room_actions.php): what the body does in a headset, and what the buttons with
+ * the author's names do everywhere. What counts is bodymoves.js; here is where one stands, what is recorded, and that on a screen
+ * the view bends down and leans over, so that one sees under and round something. In a headset no gesture moves the view.
+ *
+ * @module     vrroomruntime_builtin/gestures
+ * @copyright  2026 Adam Jenkins <adam@wisecat.net>
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+import {createMoves, moveEvents, movesOf} from 'vrroomruntime_builtin/bodymoves';
+import {askedBy} from 'vrroomruntime_builtin/handlesteps';
+
+/** @var {number} On a screen: how far (m) the eyes go down, sitting down less far, and how far aside. */
+const LOW = 0.5;
+const LOW_SEATED = 0.3;
+const ASIDE = 0.35;
+
+/** @var {number} Whoever has gone further (m) than this leans no more. */
+const GONE = 0.4;
+
+/**
+ * @param {Object} env {graph, scenes, events() (the attempt's, since the room last started), record(event, scene), locked(id),
+ *     showLocked(id), said(text), words: {stop}, pose() (xrinput.js getPose(); null on a screen, and where only buttons count),
+ *     paused() (a cut scene, a room that changes), inZone(id), feet() → [x, y, z], seated(), setStance(low, aside) (on a screen
+ *     only), screen() → whether the room is on a screen, now() (ms; optional)}
+ * @returns {Object}
+ */
+export const createGestures = (env) => {
+    const asked = askedBy(env.graph, env.scenes);
+    let moves = null;
+    let list = [];
+    let sceneid = '';
+    // Where one stood as the view last bent or leaned, and how: 'low aside'.
+    let stood = null;
+    let bent = '0 0';
+    const here = (move) => !move.zone || env.inZone(move.zone);
+
+    /**
+     * What has happened is recorded, when somebody waits for it.
+     *
+     * @param {string} event
+     */
+    const say = (event) => {
+        if (asked(event)) {
+            env.record(event, sceneid);
+        }
+    };
+
+    /** On a screen the view goes along with what a button did. */
+    const stand = () => {
+        const {low, aside} = moves.stance();
+        const next = `${Number(low)} ${aside}`;
+        if (next !== bent && env.screen()) {
+            bent = next;
+            stood = env.feet();
+            env.setStance(low ? (env.seated() ? LOW_SEATED : LOW) : 0, aside * ASIDE);
+        }
+    };
+
+    const api = {
+        /**
+         * A room is shown.
+         *
+         * @param {Object} doc The room.
+         */
+        enter(doc) {
+            if (moves) {
+                moves.stop();
+                stand();
+            }
+            sceneid = String(doc.id);
+            list = movesOf(doc).filter((move) => moveEvents(move).some(asked));
+            moves = createMoves(list, {say: say, now: typeof env.now === 'function' ? env.now : () => performance.now()});
+            // The page was left with something under way: it is over.
+            const before = env.events().filter((event) => event.verb === 'interacted'
+                && (!event.scene || String(event.scene) === sceneid));
+            list.forEach((move) => {
+                const [done, over] = moveEvents(move);
+                const last = before.filter((event) => event.id === done || event.id === over).pop();
+                if (last && last.id === done) {
+                    say(over);
+                }
+            });
+        },
+
+        /**
+         * Once a frame.
+         *
+         * @param {number} dt Seconds.
+         */
+        update(dt) {
+            if (!list.length) {
+                return;
+            }
+            moves.step(env.paused() ? null : env.pose(), here, dt);
+            if (stood && env.screen() && moves.stance().aside) {
+                const feet = env.feet();
+                if (Math.hypot(feet[0] - stood[0], feet[2] - stood[2]) > GONE) {
+                    moves.shown(() => true).filter(({move, on}) => on && move.is !== 'ducked')
+                        .forEach(({move}) => moves.choose(move.id));
+                }
+            }
+            stand();
+        },
+
+        /**
+         * A button.
+         *
+         * @param {string} id The gesture's.
+         */
+        choose(id) {
+            const move = list.find((one) => one.id === id);
+            if (!move || env.paused()) {
+                return;
+            }
+            const locked = moveEvents(move).filter(asked);
+            if (locked.every((event) => env.locked(event))) {
+                env.showLocked(locked[0]);
+                return;
+            }
+            const event = moves.choose(id);
+            env.said(event === id ? move.name : move.after || env.words.stop);
+            stand();
+        },
+
+        /**
+         * What buttons there are now.
+         *
+         * @returns {Object[]} [{id, name}]
+         */
+        shown: () => (moves && !env.paused() ? moves.shown(here) : []).map(({move, on}) => ({id: move.id,
+            name: on ? move.after || env.words.stop : move.name})),
+
+        /** The headset is put on or taken off, or the room starts again: nothing goes on. */
+        stop() {
+            if (moves) {
+                moves.stop();
+                moves.forget();
+                stand();
+            }
+        },
+    };
+    return api;
+};

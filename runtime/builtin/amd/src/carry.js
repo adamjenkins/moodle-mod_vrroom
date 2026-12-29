@@ -79,6 +79,11 @@ export const LIFT_MOST = 1;
 const HOLD_STEP = 0.1;
 /** @var {number} Radians a pixel of a turning drag turns a held thing. */
 const DRAG_TURN = 0.01;
+/** @var {number} How long (ms) a thing before the view is tipped, turned or lifted for a moment (held.js), how far, and back. */
+const TIP_FOR = 1000;
+const TIP_TURN = 35;
+const TIP_LIFT = 0.18;
+
 /** @var {number[]} Speeds (m/s) of a push (V) and a hard push (Shift+V). */
 export const PUSH_SPEEDS = [3, 6];
 /** @var {number} Fastest (m/s) a thing is let go with. */
@@ -134,6 +139,13 @@ export const TURNS = {
     rollright: [[0, 0, 1], 1], rollleft: [[0, 0, 1], -1],
 };
 
+/** @var {Object} The turns that a thing tipped one way for a moment makes (held.js WAYS); the others lift it. */
+const TIPS = {away: 'tiltaway', back: 'tiltback', left: 'rollleft', right: 'rollright', turned: 'turnleft'};
+
+/** @var {Object} The way (held.js WAYS) of each turn, and of up and down: a key or a button for it tips a thing that can be. */
+const WAYS_OF = {tiltaway: 'away', tiltback: 'back', rollleft: 'left', rollright: 'right', turnleft: 'turned',
+    turnright: 'turned', up: 'raised', down: 'lowered'};
+
 /** @var {Object} Keys that turn a held thing. */
 const TURN_KEYS = {KeyJ: 'turnleft', KeyL: 'turnright', KeyI: 'tiltaway', KeyK: 'tiltback', KeyU: 'rollleft',
     KeyO: 'rollright'};
@@ -184,6 +196,8 @@ export const tiltOf = (THREE, q) => {
  * may follow, deliveries.js); root() → the room's root (positions given to physics are in its frame); mayMove(key) →
  * false while a held thing waits where it is (a heavy one without enough hands on it, heavy.js); carryPose(key) →
  * {position, quaternion} (world) where a held thing goes instead of the view's hold point (one several carry), or null;
+ * onTip(key, way) → true when the author gave that way of tipping it a meaning (heldthings.js): it is then no turn;
+ * reduced() → whether less movement is asked for;
  * now() → ms, the clock a held thing's speed is measured with (default performance.now(); tests give a fixed step).
  *
  * @param {Object} THREE three.js namespace.
@@ -194,7 +208,9 @@ export const createCarry = (THREE, o) => {
     const clock = typeof o.now === 'function' ? o.now : () => performance.now();
     const raycaster = new THREE.Raycaster();
     // What this visitor holds: {key, hand: null (the view) or a controller, rel (its orientation in the frame of the
-    // view or the hand), ahead and lift (m, in front of the view), last ([p, t] for its speed), velocity}.
+    // view or the hand), ahead and lift (m, in front of the view), last ([p, t] for its speed), velocity, lean (degrees it
+    // sways over before the view), tip ({way, from (ms)}: tipped for a moment, or null), pose ({turn, at}, world: how it is
+    // held, without that moment)}.
     let held = null;
     // A second thing held (at most worldsync MAX_HELD = 2): in the other headset hand, or beside the first in front of
     // the view (Shift and a click on it). The keys, the bar, put and drop act on `held`; when it goes, this one is next.
@@ -525,6 +541,32 @@ export const createCarry = (THREE, o) => {
     };
 
     /**
+     * How far a thing is on its way of being tipped for a moment: there and back.
+     *
+     * @param {Object} h held or other
+     * @returns {number} 0 to 1
+     */
+    const tipOf = (h) => {
+        const part = h.tip ? (clock() - h.tip.from) / TIP_FOR : 1;
+        if (part >= 1) {
+            h.tip = null;
+            return 0;
+        }
+        if (typeof o.reduced === 'function' && o.reduced()) {
+            return 1;
+        }
+        return Math.sin(Math.PI * part);
+    };
+
+    /**
+     * A turn, or up or down, that means something with what is held: it is tipped that way for a moment instead.
+     *
+     * @param {string} what A key of TURNS, up or down.
+     * @returns {boolean}
+     */
+    const isTip = (what) => !!WAYS_OF[what] && typeof o.onTip === 'function' && !!o.onTip(held.key, WAYS_OF[what]);
+
+    /**
      * Move a held thing with the view or the hand (update()).
      *
      * @param {Object} h held or other
@@ -550,7 +592,19 @@ export const createCarry = (THREE, o) => {
             }
         }
         // Turned as the person chose, in the frame of the view or the hand (a hand turns it one to one).
-        const q = frameOf(h.hand).multiply(h.rel).normalize();
+        const frame = frameOf(h.hand);
+        const rel = h.rel.clone();
+        if (h.lean) {
+            turnHeld(THREE, rel, 'rollright', h.lean);
+        }
+        h.pose = {turn: frame.clone().multiply(rel), at: p.clone()};
+        const tip = tipOf(h);
+        if (tip && TIPS[h.tip.way]) {
+            turnHeld(THREE, rel, TIPS[h.tip.way], TIP_TURN * tip);
+        } else if (tip) {
+            p.y += (h.tip.way === 'raised' ? 1 : -1) * TIP_LIFT * tip;
+        }
+        const q = frame.multiply(rel).normalize();
         // Held by the point it was taken by: the hand or the hold point is there, the thing round it.
         if (h.grip) {
             p.sub(h.grip.clone().applyQuaternion(q));
@@ -655,7 +709,7 @@ export const createCarry = (THREE, o) => {
             ? at.clone().sub(body.object.getWorldPosition(new THREE.Vector3())).applyQuaternion(now.clone().invert())
             : new THREE.Vector3();
         held = {key: key, hand: hand, rel: frameOf(hand).invert().multiply(now).normalize(), ahead: HOLD_AHEAD, lift: 0,
-            last: null, velocity: [0, 0, 0], tipped: tiltOf(THREE, now) > POUR_REARM, grip: grip};
+            last: null, velocity: [0, 0, 0], tipped: tiltOf(THREE, now) > POUR_REARM, grip: grip, lean: 0, tip: null, pose: null};
         showBar();
         o.say('carrytaken');
         return true;
@@ -763,6 +817,9 @@ export const createCarry = (THREE, o) => {
             return;
         }
         const what = button.dataset.carry;
+        if (isTip(what)) {
+            return;
+        }
         if (TURNS[what]) {
             api.turn(what, TURN_STEP);
         } else if (what === 'nearer' || what === 'further') {
@@ -820,6 +877,9 @@ export const createCarry = (THREE, o) => {
         if (!held || held.hand) {
             return false;
         }
+        if (isTip(TURN_KEYS[e.code] || {KeyY: 'up', KeyH: 'down'}[e.code])) {
+            return true;
+        }
         if (TURN_KEYS[e.code]) {
             api.turn(TURN_KEYS[e.code], e.shiftKey ? 90 : TURN_STEP);
             return true;
@@ -839,6 +899,44 @@ export const createCarry = (THREE, o) => {
          * @returns {string|null}
          */
         holding: () => (held ? held.key : null),
+
+        /**
+         * How what is held is held.
+         *
+         * @returns {Object[]} [{key, hand (null: before the view), turn: THREE.Quaternion, at: THREE.Vector3}] in the world, as it
+         *     is held: a moment's tipping left out, what it sways with
+         */
+        holds: () => [held, other].filter((h) => h && h.pose).map((h) => ({key: h.key, hand: h.hand, turn: h.pose.turn,
+            at: h.pose.at})),
+
+        /**
+         * Tip, turn or lift what is held before the view for a moment, and back.
+         *
+         * @param {string} key
+         * @param {string} way One of held.js WAYS.
+         * @returns {boolean} Whether it is held there, and not tipped already
+         */
+        tip(key, way) {
+            const h = [held, other].find((one) => one && one.key === key && !one.hand);
+            if (!h || h.tip) {
+                return false;
+            }
+            h.tip = {way: way, from: clock()};
+            return true;
+        },
+
+        /**
+         * Let what is held before the view sway over to one side.
+         *
+         * @param {string} key
+         * @param {number} degrees
+         */
+        lean(key, degrees) {
+            const h = [held, other].find((one) => one && one.key === key && !one.hand);
+            if (h) {
+                h.lean = degrees;
+            }
+        },
 
         /**
          * Pick a thing up by its key (in front of the view).

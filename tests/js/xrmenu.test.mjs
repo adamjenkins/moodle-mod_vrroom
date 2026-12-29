@@ -186,3 +186,24 @@ test('The wrist has a Menu button beside Exit; while the menu is open the board 
     wrist.putAway(false);
     assert.equal(wrist.getTargets().length, 3);
 });
+
+test('What one can do here has a page of its own while there is something, with the names of the things when there are several', () => {
+    const now = [{kind: 'held', id: 'tray', name: 'The tray', choices: [{id: 'tip:away', name: 'Pour'},
+        {id: 'shield:left', name: 'Shield it', on: true}]}, {kind: 'move', id: '', name: '', choices: [{id: 'duck', name: 'Get down'}]}];
+    let groups = now;
+    const done = [];
+    const v = wearing({actions: () => groups, act: (...what) => done.push(what)});
+    v.menu.open();
+    drawn.length = 0;
+    v.press('choice:actions');
+    assert.deepEqual(v.actions().filter((action) => action.startsWith('choice:')), ['choice:do:0', 'choice:do:1', 'choice:do:2']);
+    assert.ok(drawn.some((text) => text.startsWith('The tray: Pour')), drawn.join(' | '));
+    v.press('choice:do:0');
+    v.press('choice:do:2');
+    assert.deepEqual(done, [['held', 'tray', 'tip:away'], ['move', '', 'duck']]);
+    assert.ok(v.menu.isOpen(), 'it stays: one can do it again');
+    groups = [];
+    v.menu.refresh();
+    assert.equal(v.menu.state().shown, 'menu', 'one has gone away from it');
+    assert.ok(!v.actions().includes('choice:actions'));
+});

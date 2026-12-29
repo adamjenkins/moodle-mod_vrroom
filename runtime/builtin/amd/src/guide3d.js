@@ -37,7 +37,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {thingOf} from 'vrroomruntime_builtin/guide';
+import {gesturePlace, thingOf} from 'vrroomruntime_builtin/guide';
 
 /** @var {number} The amber of the shared chrome (#ffc107). */
 const AMBER = 0xffc107;
@@ -410,7 +410,7 @@ export const placeOf = (THREE, doc, handle, objective, here) => {
             box: null, view: view};
     }
     const zoneid = objective.type === 'visit_zone' && objective.zone ? objective.zone : null;
-    const zone = zoneid ? zones.find((z) => z.id === zoneid) || null : null;
+    const zone = zoneid ? zones.find((z) => z.id === zoneid) || null : (gesturePlace(objective.target, doc) || {}).zone || null;
     if (zone) {
         const c = triple(zone.center);
         const s = triple(zone.size);

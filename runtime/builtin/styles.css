@@ -310,7 +310,21 @@ html.vrroom-noscroll body {
     min-height: 2.75rem;
 }
 
-.vrroom-actionbar .vrroom-actionbar-btn[aria-pressed="true"] {
+/* The key that presses it. */
+.vrroom-actionbar .vrroom-actionbar-btn[data-key]::before {
+    content: attr(data-key) / "";
+    margin-right: 0.4rem;
+    font-size: 0.75em;
+    opacity: 0.75;
+}
+
+@media (hover: none) {
+    .vrroom-actionbar .vrroom-actionbar-btn[data-key]::before {
+        content: none;
+    }
+}
+
+.vrroom-actionbar .vrroom-actionbar-btn[data-on="true"] {
     outline: 2px solid var(--a11y-text, #fff);
     outline-offset: -4px;
     font-weight: 700;

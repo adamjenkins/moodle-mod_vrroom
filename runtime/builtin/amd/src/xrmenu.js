@@ -147,7 +147,7 @@ export const guideRows = (now) => {
 export const WORDS = ['xrmenu', 'xrguidetitle', 'guidedone', 'previewtasks', 'dance', 'dancestop', 'backtostart', 'soundmute',
     'switchtolist', 'exitxr', 'takemethere', 'gethint', 'movewalk', 'moverun', 'movefly', 'movenoclip', 'xrguideturn',
     'xrguiderise', 'xrguidego', 'xrguideoneturn', 'xrguideonego', 'xrguidefaster', 'xrguidefly', 'xrguidetrigger',
-    'xrguidetriggeronly', 'xrguidegrip', 'xrguidemenu'];
+    'xrguidetriggeronly', 'xrguidegrip', 'xrguidemenu', 'actionbar'];
 
 /** What a pace is called. */
 const PACES = {walk: 'movewalk', run: 'moverun', fly: 'movefly', noclip: 'movenoclip'};
@@ -161,6 +161,7 @@ const PACES = {walk: 'movewalk', run: 'moverun', fly: 'movefly', noclip: 'moveno
  *     onOpen(open) (the board makes room), controls() → guideRows()'s now, paces() → [pace] allowed here, pace(), choosePace(pace),
  *     tasks() → [{id, title, status, hint (one may be asked for), hints: [text]}], mayGo(id) → whether one can be taken there,
  *     takeThere(id),
+ *     actions() → what one can do here by a button (actionbar.js show()), act(kind, id, choice),
  *     askHint(id) → a promise, bag() → what the button of the things carried says, or '', openBag(), muted(), mute(on),
  *     mayDance(), moves() → a promise of {moves: [{name, label}], note}, dance(name) → a promise of why not, or '',
  *     dancing(), stopDance(),
@@ -180,13 +181,16 @@ export const createXrMenu = (THREE, env) => {
     env.parent.add(guide.group);
     const stand = createStand(THREE, env, guide);
     let guiding = false;
-    // What the hand shows: '' (nothing), 'menu', 'tasks', 'task', 'dance' or 'controls'; of which task, which page of a list.
+    // What the hand shows: '' (nothing), 'menu', 'tasks', 'task', 'actions', 'dance' or 'controls'; of which task, which page of a
+    // list.
     let shown = '';
     let task = '';
     // Whether one can be taken to that task: worked out as it opens, as it measures things of the room.
     let reachable = false;
     let page = 0;
     let offered = {moves: [], note: ''};
+    // What the buttons of the page of actions do, as they were drawn.
+    let deeds = [];
     let drawn = '';
     let told = '';
     let wait = 0;
@@ -199,6 +203,12 @@ export const createXrMenu = (THREE, env) => {
         rows: guideRows(env.controls()).map((row) => ({text: words[row.key], draw: pictureOf(row.what)})),
         buttons: closed,
     });
+    // What one can do here: with several things, each says which.
+    const actionsOf = () => {
+        const groups = typeof env.actions === 'function' ? env.actions() : [];
+        return groups.flatMap((group) => group.choices.map((choice) => ({kind: group.kind, id: group.id, choice: choice.id,
+            on: choice.on === true, label: groups.length > 1 && group.name ? `${group.name}: ${choice.name}` : choice.name})));
+    };
     // A long list goes page by page.
     const paged = (list, most) => {
         page = Math.max(0, Math.min(page, Math.ceil(list.length / most) - 1));
@@ -221,6 +231,7 @@ export const createXrMenu = (THREE, env) => {
                     // there is nothing to choose.
                     paces.length > 1 ? button('pace', words[PACES[env.pace()]], env.pace() !== 'walk') : null,
                     env.tasks().length ? button('tasks', words.previewtasks) : null,
+                    actionsOf().length ? button('actions', words.actionbar) : null,
                     bag ? button('bag', bag) : null,
                     env.mayDance() && env.dancing() ? button('stopdance', words.dancestop, true) : null,
                     env.mayDance() && !env.dancing() ? button('dance', words.dance) : null,
@@ -247,6 +258,17 @@ export const createXrMenu = (THREE, env) => {
             return {title: titleOf(one), paragraphs: one.hints.map((text) => ({text: text, style: 'aside'})),
                 choices: [reachable ? button('there', words.takemethere) : null, one.hint ? button('hint', words.gethint) : null]
                     .filter((each) => each)};
+        },
+        actions: () => {
+            deeds = actionsOf();
+            if (!deeds.length) {
+                // One has gone away from it.
+                shown = 'menu';
+                return cards.menu();
+            }
+            const {part, buttons} = paged(deeds, MOVES);
+            return {title: words.actionbar, columns: 2, choices: part.map((one) => button('do:' + deeds.indexOf(one), one.label,
+                one.on)), buttons: buttons};
         },
         dance: () => {
             const {part, buttons} = paged(offered.moves, MOVES);
@@ -313,6 +335,13 @@ export const createXrMenu = (THREE, env) => {
     };
     const staying = {
         tasks: () => show('tasks'),
+        actions: () => show('actions'),
+        'do': (i) => {
+            const one = deeds[Number(i)];
+            if (one) {
+                env.act(one.kind, one.id, one.choice);
+            }
+        },
         controls: () => show('controls'),
         dance: () => offerMoves(),
         stopdance: () => env.stopDance(),

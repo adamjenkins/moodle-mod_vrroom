@@ -178,7 +178,7 @@ export const sceneryOf = (doc, graph) => {
     const asked = wordsIn({objectives: (graph || {}).objectives, rules: (graph || {}).rules}, ['actions'], new Set());
     wordsIn(list(doc.characters), ['point', 'look'], asked);
     return list(doc.interactables).filter((item) => item.kind === 'model' && !item.opens && !item.physics && !item.content
-        && !item.handle && !asked.has(item.id)).map((item) => item.id);
+        && !item.handle && !item.held && !item.button && !asked.has(item.id)).map((item) => item.id);
 };
 
 /**
@@ -213,7 +213,7 @@ export const sceneryOf = (doc, graph) => {
  * @param {Object} rig The group holding the camera.
  * @param {Object} options Options.
  * @returns {Object} XrInput {update(dt), isFast(), isRunning(), dispose(), releaseAll(), moveHeadTo(position, yawdeg), turn(deg),
- *     getGrip(handedness), getHands(), getRays(), pulse(holder)}
+ *     getGrip(handedness), getHands(), getPose(), getRays(), pulse(holder)}
  */
 export const createXrInput = (THREE, renderer, rig, options = {}) => {
     const raycaster = new THREE.Raycaster();
@@ -915,6 +915,30 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
          * @returns {Object[]} [{handedness, grip}]
          */
         getHands: () => entries.filter((e) => e.source && e.pointer).map((e) => ({handedness: e.source.handedness, grip: e.grip})),
+
+        /**
+         * How one stands, in one's own space (the rig's, its floor at 0): for what is seen in how a head and hands move.
+         *
+         * @returns {Object|null} {eyes: [x, y, z], ahead: [x, z] (where the head looks over the floor, one long), hands: [{at:
+         *     [x, y, z], holds: the Object3D that things in this hand go with (carry.js), busy (it holds a thing or a handle)}]};
+         *     null while the head is not known
+         */
+        getPose() {
+            if (!worn) {
+                return null;
+            }
+            const look = new THREE.Vector3(0, 0, -1).applyQuaternion(worn.quaternion);
+            if (Math.hypot(look.x, look.z) < 0.3) {
+                // Straight down or up: the top of the head says where ahead is.
+                look.set(0, look.y < 0 ? 1 : -1, 0).applyQuaternion(worn.quaternion);
+            }
+            const far = Math.hypot(look.x, look.z) || 1;
+            return {eyes: worn.position.toArray(), ahead: [look.x / far, look.z / far],
+                hands: entries.filter((entry) => entry.source && entry.controller.visible).map((entry) => ({
+                    at: rig.worldToLocal(handOf(entry).place).toArray(),
+                    holds: entry.pinch.carrying ? entry.pinch.anchor : entry.controller,
+                    busy: !!(entry.grabbed || entry.carrying || entry.pinch.carrying || entry.handling)}))};
+        },
 
         /**
          * The rays of the connected controllers, in world space (the person menu's pointing).

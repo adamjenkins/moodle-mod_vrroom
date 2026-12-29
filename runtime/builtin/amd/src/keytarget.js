@@ -26,6 +26,7 @@
  */
 
 import {eventsOf, handleSpec} from 'vrroomruntime_builtin/handlesteps';
+import {heldEvents, heldSpec} from 'vrroomruntime_builtin/held';
 import {isDecal} from 'vrroomruntime_builtin/util';
 
 /** @var {number} How near, over the floor, a thing must be (m). */
@@ -84,14 +85,15 @@ export const nearestOf = (list) => {
 };
 
 /**
- * What tasks hear of a thing's handle.
+ * What tasks hear of a thing's handle, and of how it is held.
  *
  * @param {Object} item The thing.
  * @returns {string[]}
  */
 const eventsOfItem = (item) => {
-    const spec = handleSpec(item);
-    return spec ? eventsOf(spec) : [];
+    const handle = handleSpec(item);
+    const held = heldSpec(item);
+    return (handle ? eventsOf(handle) : []).concat(held ? heldEvents(held).map((event) => event.id) : []);
 };
 
 /**
@@ -119,8 +121,8 @@ export const usesOf = (graph, state) => {
     return {
         // (What is done with a thing's handle has the thing's id in front: handlesteps.js.)
         isWanted: (item) => wanted.has(item.id) || eventsOfItem(item).some((event) => wanted.has(event)),
-        isIdle: (item) => item.kind === 'model' && !item.opens && !item.content && !item.line && !item.handle && !busy.has(item.id)
-            && !waits.includes(JSON.stringify(item.id)),
+        isIdle: (item) => item.kind === 'model' && !item.opens && !item.content && !item.line && !item.handle && !item.button
+            && !busy.has(item.id) && !waits.includes(JSON.stringify(item.id)),
     };
 };
 

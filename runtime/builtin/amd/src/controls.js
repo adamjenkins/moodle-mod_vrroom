@@ -253,6 +253,10 @@ const NEAR_MESH = 1;
 const MOVEMENTS = ['walk', 'fly', 'noclip'];
 /** @var {number} Running: walking speed times this (5 m/s), with or without Shift. */
 const RUN = 2;
+/** @var {number} How long (s) bending down or leaning over takes, its least way (m), and how far (m) from a wall the eyes stay. */
+const BEND_TIME = 0.3;
+const BEND_LEAST = 0.05;
+const BEND_CLEAR = 0.15;
 /** @var {number} Shift while running: a further factor (7.5 m/s, under the live snap speed of 8 m/s). */
 const RUNBOOST = 1.5;
 /** @var {string[]} The paces a visitor chooses from, in the HUD button's order. */
@@ -501,8 +505,8 @@ export const movementAllowed = (config) => {
  *     getPosition(), getYaw(), setBounds(bounds), setInvert(x, y), setLockY(locked), setEnabled(enabled),
  *     setWalk(on), setPitchLimit(degrees), setMotionLook(on) → Promise<boolean>, isMotionLook(),
  *     walkToGoal(position, opts), walkToView(view, opts), inView(view), findViewPath(view), findPath(position, opts),
- *     floorAt(x, z, nearY), getRoute(), stopWalk(), getPace(), setPace(pace), cyclePace(), nextPace(), click(ndc) (tests),
- *     detach()}
+ *     floorAt(x, z, nearY), getRoute(), stopWalk(), setStance(low, aside, atonce), getPace(), setPace(pace), cyclePace(),
+ *     nextPace(), click(ndc) (tests), detach()}
  */
 export const attach = (camera, canvas, options = {}) => {
     const eye = Number.isFinite(options.eyeHeight) ? options.eyeHeight : 1.6;
@@ -543,6 +547,9 @@ export const attach = (camera, canvas, options = {}) => {
     let nudge = null;
     let pushing = false;
     let lastbump = -Infinity;
+    // Bending down and leaning over: how far the eyes are from where one stands ([x, down, z], in the world), where they go, how
+    // far that is, and whether at once.
+    const stance = {now: [0, 0, 0], goal: [0, 0, 0], way: [0, 0, 0], atonce: false};
     // The unstick rule: the last position on the walk mesh, and since when held keys have got nowhere.
     let lastgood = null;
     let held = null;
@@ -2882,6 +2889,21 @@ export const attach = (camera, canvas, options = {}) => {
         bodyView();
     };
 
+    /**
+     * Take the eyes further to where one bends or leans.
+     *
+     * @param {number} dt Seconds.
+     */
+    const bend = (dt) => {
+        const {now, goal} = stance;
+        const left = goal.map((v, i) => v - now[i]);
+        const far = Math.hypot(...left);
+        if (far > 0) {
+            const share = stance.atonce ? 1 : Math.min(1, dt / BEND_TIME * Math.max(BEND_LEAST, Math.hypot(...stance.way)) / far);
+            stance.now = now.map((v, i) => v + left[i] * share);
+        }
+    };
+
     const apply = () => {
         // The bump: a short give-back, out and in again.
         let ox = 0;
@@ -2894,14 +2916,16 @@ export const attach = (camera, canvas, options = {}) => {
         if (rig) {
             rig.position.set(position.x + ox, showny, position.z + oz);
             rig.rotation.set(0, carriedTurn ? 0 : yaw, 0);
-            camera.position.set(0, eye, 0);
+            const [x, low, z] = stance.now;
+            const [cos, sin] = [Math.cos(rig.rotation.y), Math.sin(rig.rotation.y)];
+            camera.position.set(x * cos - z * sin, eye - low, x * sin + z * cos);
             camera.rotation.set(pitch, 0, 0, 'YXZ');
             if (carriedTurn) {
                 camera.quaternion.copy(carriedTurn);
             }
             rig.updateMatrixWorld(true);
         } else {
-            camera.position.set(position.x + ox, showny + eye, position.z + oz);
+            camera.position.set(position.x + ox + stance.now[0], showny + eye - stance.now[1], position.z + oz + stance.now[2]);
             camera.rotation.set(pitch, yaw, 0, 'YXZ');
             if (carriedTurn) {
                 camera.quaternion.copy(carriedTurn);
@@ -3800,6 +3824,7 @@ export const attach = (camera, canvas, options = {}) => {
             const step = Math.min(0.1, Math.max(0, dt));
             tick(step);
             tiltByPage(step);
+            bend(step);
             if (carried) {
                 if (orbit) {
                     // Riding along: the turn keys turn the view round, the forward keys come nearer or go further.
@@ -4448,6 +4473,25 @@ export const attach = (camera, canvas, options = {}) => {
          */
         isRiding() {
             return ride !== null;
+        },
+
+        /**
+         * Bend down, or lean to one side, where one stands: only the eyes go there. A wall stops them.
+         *
+         * @param {number} low So far (m) lower; 0: upright.
+         * @param {number} aside So far (m) to the right as one looks now (negative: to the left).
+         * @param {boolean} [atonce] Without a way there (less movement asked for).
+         */
+        setStance(low, aside, atonce = false) {
+            const side = [Math.sign(aside) * Math.cos(yaw), -Math.sign(aside) * Math.sin(yaw)];
+            let far = Math.abs(aside);
+            if (far > 0) {
+                const wall = nearestWall(side[0], side[1], far + BEND_CLEAR);
+                far = wall ? Math.max(0, Math.min(far, wall.distance - BEND_CLEAR)) : far;
+            }
+            stance.goal = [side[0] * far, low, side[1] * far];
+            stance.way = stance.goal.map((v, i) => v - stance.now[i]);
+            stance.atonce = atonce;
         },
 
         /** End a click-to-walk on its way. */

@@ -60,7 +60,10 @@ import {createNotices} from 'vrroomruntime_builtin/notices';
 import {BADGES, region, plainText, announce, showMessage, clearMessage, startScene} from 'vrroomruntime_builtin/util';
 import {createMeterHud, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createRoleChoice} from 'vrroomruntime_builtin/rolechoice';
-import {carryActions, carryOnce} from 'vrroomruntime_builtin/listcarry';
+import {askedBy} from 'vrroomruntime_builtin/handlesteps';
+import {hiddenWith} from 'vrroomruntime_builtin/lieswith';
+import {carryable, carryActions, carryOnce} from 'vrroomruntime_builtin/listcarry';
+import {createListHeld, heldChoices, moveChoices} from 'vrroomruntime_builtin/listheld';
 import {choicesOf, createListWorked} from 'vrroomruntime_builtin/listworked';
 
 /** @var {number} Up to so many choices are named one by one, more as from the first to the last. */
@@ -558,8 +561,8 @@ const itemContext = (item, scene, hidden, usable) => {
     // A plate (physics, 0.2.6) is pressed by weight in the 3D room only: the list says so and offers no button.
     const plate = !!(item.physics && item.physics.plate);
     // A thing with a handle has a button for each of its stops instead (listworked.js).
-    const choices = choicesOf(item);
-    const usebutton = !plate && !choices.length && (item.kind === 'grabbable' || usable.has(String(item.id)));
+    const stops = choicesOf(item).map((choice) => Object.assign({toggles: true}, choice));
+    const usebutton = !plate && !stops.length && (item.kind === 'grabbable' || !!item.button || usable.has(String(item.id)));
     const title = plainText(item.kind === 'hotspot' ? (content.title || item.name) : item.name);
     return {
         id: item.id,
@@ -581,8 +584,10 @@ const itemContext = (item, scene, hidden, usable) => {
         portaltarget: item.kind === 'portal' && item.target ? String(item.target.scene || '') : '',
         portaltext: '',
         usebutton: usebutton,
-        choices: choices.map((choice) => Object.assign({itemid: item.id, sceneid: scene.id}, choice)),
-        uselabel: '',
+        // What is done with it in the hand has buttons too (listheld.js).
+        choices: stops.concat(heldChoices(item)).map((choice) => Object.assign({itemid: item.id, sceneid: scene.id}, choice)),
+        // The author's own words for it, else "Take" or "Use" (fillLabels()).
+        uselabel: usebutton && item.button ? plainText(item.button) : '',
         isplate: plate,
         only3d: '',
         hidden: hidden.has(item.id),
@@ -601,7 +606,7 @@ const fillLabels = (items, scenenames) => {
     const requests = [];
     const targets = [];
     items.forEach((item) => {
-        if (item.usebutton) {
+        if (item.usebutton && !item.uselabel) {
             requests.push({key: item.kind === 'grabbable' ? 'pickup' : 'useitem', component: 'vrroomruntime_builtin',
                 param: item.name || item.title});
             targets.push([item, 'uselabel']);
@@ -786,15 +791,17 @@ const buildStrikes = (root, listview, config, scenes, session) => {
 };
 
 /**
- * The things with a handle, in the list view (listworked.js): which of a thing's buttons is where it stands now is marked.
+ * The things with a handle, in the list view (listworked.js), what is done with things in the hand and with the body
+ * (listheld.js): which of a thing's buttons is where it stands now is marked.
  *
  * @param {HTMLElement} listview The list view.
  * @param {Object[]} scenes The rooms.
  * @param {Object} session The session.
- * @returns {Object|null} {press(button) → what came of it (listworked.js press()), update()}; null when no thing has a handle
+ * @param {string} stop What a button says that ends a gesture without a name for that.
+ * @returns {Object|null} {press(button) → what came of it (listworked.js press()), update()}; null when no room has any
  */
-const buildWorked = (listview, scenes, session) => {
-    const worked = createListWorked(scenes, {
+const buildWorked = (listview, scenes, session, stop) => {
+    const env = {
         graph: session.graph,
         events: () => session.allEvents().slice(session.roundStart()),
         record: (event, sceneid) => session.record('interacted', 'object', event, sceneid),
@@ -803,28 +810,36 @@ const buildWorked = (listview, scenes, session) => {
         hidden: (id) => session.getState().hidden.has(id),
         resets: () => session.resets(),
         now: () => performance.now(),
-    });
-    if (!worked) {
+        stop: () => stop,
+    };
+    const worked = createListWorked(scenes, env);
+    const heldones = createListHeld(scenes, env);
+    if (!worked && !heldones) {
         return null;
     }
+    // (A stop of a handle has no colon in its id, and a gesture is no thing.)
+    const of = (item, choice) => (!item || choice.includes(':') ? heldones : worked);
     const show = () => listview.querySelectorAll('[data-action="vrroom-work-item"]').forEach((button) => {
         const {item, scene, choice} = button.dataset;
-        const now = worked.choices(scene, item).find((one) => one.id === choice);
+        const now = of(item, choice).choices(scene, item).find((one) => one.id === choice);
         const pressed = now && now.on ? 'true' : 'false';
-        if (button.getAttribute('aria-pressed') !== pressed) {
+        if (button.hasAttribute('aria-pressed') && button.getAttribute('aria-pressed') !== pressed) {
             button.setAttribute('aria-pressed', pressed);
+        }
+        if (!item && now && button.textContent !== plainText(now.name)) {
+            button.textContent = plainText(now.name);
         }
     });
     show();
     return {
         press(button) {
             const {item, scene, choice} = button.dataset;
-            const result = worked.press(scene, item, choice);
+            const result = of(item, choice).press(scene, item, choice);
             show();
             return result;
         },
         update() {
-            worked.update();
+            [worked, heldones].filter((one) => one).forEach((one) => one.update());
             show();
         },
     };
@@ -1332,6 +1347,7 @@ export const start = (root, session, config) => {
         {key: 'talkquestionwrong', component: 'vrroomruntime_builtin'},
         {key: 'talkquestionfailed', component: 'vrroomruntime_builtin'},
         {key: 'listtalkover', component: 'vrroomruntime_builtin'},
+        {key: 'gesturestop', component: 'vrroomruntime_builtin'},
     ];
     // Each person's conversation by their id (played in the list by "Talk to").
     const dialogues = new Map();
@@ -1375,10 +1391,15 @@ export const start = (root, session, config) => {
         const [persongone, personhere] = strings.slice(12, 14);
         const askwords = {right: strings[14], wrong: strings[15], failed: strings[16]};
         const talkover = strings[17];
-        const roomlabels = strings.slice(18);
+        const stopword = strings[18];
+        const roomlabels = strings.slice(19);
         const labels = {locked: locked, available: available, completed: completed};
         const state = session.getState();
         const usable = usableIds(session.graph);
+        const asked = askedBy(session.graph, scenes);
+        const hiddennow = hiddenWith(scenes, state.hidden);
+        const movesIn = (scene, zoneid) => moveChoices(scene, asked, zoneid)
+            .map((choice) => ({id: choice.id, name: plainText(choice.name), itemid: '', sceneid: scene.id, toggles: false}));
         const scenenames = new Map(scenes.map((s) => [s.id, plainText(s.name || '')]));
         const allitems = [];
 
@@ -1405,12 +1426,13 @@ export const start = (root, session, config) => {
 
         const stations = [];
         const others = [];
+        const roommoves = [];
         scenes.forEach((scene, index) => {
             const zones = Array.isArray(scene.zones) ? scene.zones : [];
             const interactables = Array.isArray(scene.interactables) ? scene.interactables : [];
             zones.forEach((zone) => {
                 const items = interactables.filter((i) => i.zone === zone.id)
-                    .map((i) => itemContext(i, scene, state.hidden, usable));
+                    .map((i) => itemContext(i, scene, hiddennow, usable));
                 const slots = [];
                 items.forEach((ctx) => {
                     if (ctx.slot !== null && !slots.some((s) => s.slot === ctx.slot)) {
@@ -1429,15 +1451,20 @@ export const start = (root, session, config) => {
                     badgeclass: BADGES[status],
                     hidden: state.hidden.has(zone.id),
                     items: items,
+                    bodymoves: movesIn(scene, zone.id),
                     slots: slots,
                 });
             });
             interactables.filter((i) => !i.zone || !zones.some((z) => z.id === i.zone)).forEach((i) => {
-                const ctx = itemContext(i, scene, state.hidden, usable);
+                const ctx = itemContext(i, scene, hiddennow, usable);
                 ctx.roomlabel = multiroom ? roomlabels[index] : '';
                 others.push(ctx);
                 allitems.push(ctx);
             });
+            const choices = movesIn(scene, '');
+            if (choices.length) {
+                roommoves.push({roomlabel: multiroom ? roomlabels[index] : '', choices: choices});
+            }
         });
 
         // The slides on the rooms' screens, page by page (lazy-loaded pictures).
@@ -1488,6 +1515,8 @@ export const start = (root, session, config) => {
             stations: stations,
             hasothers: others.length > 0,
             others: others,
+            hasmoves: roommoves.length > 0,
+            moves: roommoves,
             hasscreens: screens.length > 0,
             screens: screens,
         };
@@ -1898,6 +1927,13 @@ export const start = (root, session, config) => {
                 }
                 session.setScene(button.dataset.scene);
                 session.record('interacted', 'object', itemid, button.dataset.scene);
+                // Taken is taken, for a rule that waits for it.
+                const scene = scenes.find((one) => String(one.id) === button.dataset.scene);
+                const item = scene ? (scene.interactables || []).find((one) => String(one.id) === itemid) : null;
+                if (item && carryable(item.physics) && (session.graph && session.graph.rules ? session.graph.rules : [])
+                    .some((rule) => rule && rule.on && rule.on.verb === 'took' && rule.on.id === itemid)) {
+                    session.record('took', 'object', itemid, button.dataset.scene, itemid);
+                }
             };
 
             // A button of a thing with a handle: "Pull the lever down".
@@ -2017,8 +2053,9 @@ export const start = (root, session, config) => {
                         item.hidden = current.hidden.has(zoneid);
                     }
                 });
+                const hiddenthings = hiddenWith(scenes, current.hidden);
                 listview.querySelectorAll('[data-interactable]').forEach((el) => {
-                    el.hidden = current.hidden.has(el.dataset.interactable);
+                    el.hidden = hiddenthings.has(el.dataset.interactable);
                 });
                 const footsay = onFootWords(scenes, message.effects, footwords);
                 updatePeople((name, gone, id) => {
@@ -2095,7 +2132,7 @@ export const start = (root, session, config) => {
             const weatherchanged = buildWeather(root, listview, Array.isArray(config.scenes) ? config.scenes : [],
                 config.weather, session);
             const strikes = buildStrikes(root, listview, config, scenes, session);
-            worked = buildWorked(listview, scenes, session);
+            worked = buildWorked(listview, scenes, session, stopword);
             const tellmoved = buildMoved(root, listview, scenes, session);
             stopclock = buildClock(root, listview, session, scenes);
             // In a live room: who holds which thing (the 3D room's name tags), in words.

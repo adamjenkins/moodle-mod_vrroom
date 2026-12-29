@@ -279,6 +279,7 @@ $string['followviewoff'] = 'Follow view off: you see through your own eyes again
 $string['followviewon'] = 'Follow view on: you see your own avatar from behind as you walk, run and fly. Press T to see through your own eyes again; Shift+T goes over the other shoulder, then further back to see your whole avatar.';
 $string['followviewright'] = 'Follow view over your right shoulder. Shift+T switches to your left shoulder.';
 $string['fullscreen'] = 'Fullscreen';
+$string['gesturestop'] = 'Stop';
 $string['gethint'] = 'Get a hint';
 $string['glitchagain'] = 'Sorry, what was that?';
 $string['glitchfast'] = 'Too fast';

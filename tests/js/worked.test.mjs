@@ -257,23 +257,43 @@ test('Its buttons: of what one looks at, else of what was worked last while one 
     const bar = element();
     bar.className = 'd-none';
     const pressed = [];
-    const actions = createActionBar(bar, (id, choice) => {
-        pressed.push([id, choice]);
+    const actions = createActionBar(bar, (kind, id, choice) => {
+        pressed.push([kind, id, choice]);
         it.worked.choose(id, choice);
     });
-    actions.show(it.worked.shown('lever', here));
+    const shown = () => [Object.assign(it.worked.shown('lever', here), {kind: 'handle'})];
+    actions.show(shown());
     assert.equal(bar.classList.contains('d-none'), false);
     const buttons = bar.children.filter((child) => child.tag === 'button');
     assert.deepEqual(buttons.map((button) => button.textContent), ['The up', 'The down']);
     assert.deepEqual(buttons.map((button) => button.attributes['aria-pressed']), ['false', 'true']);
-    actions.show(it.worked.shown('lever', here));
+    actions.show(shown());
     assert.equal(bar.children.filter((child) => child.tag === 'button')[0], buttons[0], 'the keyboard stays on its button');
     buttons[0].click();
-    actions.show(it.worked.shown('lever', here));
+    actions.show(shown());
     assert.deepEqual(buttons.map((button) => button.attributes['aria-pressed']), ['true', 'false']);
-    actions.show(null);
+    assert.equal(actions.press(2), true, 'the key 2');
+    assert.equal(actions.press(3), false);
+    actions.show([]);
     assert.equal(bar.classList.contains('d-none'), true);
-    assert.deepEqual(pressed, [['lever', 'up']]);
+    assert.equal(actions.press(1), false);
+    assert.deepEqual(pressed, [['handle', 'lever', 'up'], ['handle', 'lever', 'down']]);
+});
+
+test('The bar has the buttons of several things one after the other, and lights one up that is done in a moment', () => {
+    const bar = element();
+    const pressed = [];
+    const actions = createActionBar(bar, (...what) => pressed.push(what));
+    actions.show([{kind: 'held', id: 'cross', name: 'The puppet', choices: [{id: 'tip:away', name: 'Nod'}]},
+        {kind: 'move', id: '', name: '', choices: [{id: 'duck', name: 'Get down'}]}]);
+    const buttons = bar.children.filter((child) => child.tag === 'button');
+    assert.deepEqual(bar.children.map((child) => child.textContent), ['The puppet', 'Nod', 'Get down']);
+    assert.deepEqual(buttons.map((button) => [button.dataset.key, button.attributes['aria-pressed']]), [['1', undefined],
+        ['2', undefined]]);
+    actions.press(1);
+    assert.equal(buttons[0].dataset.on, 'true');
+    buttons[1].click();
+    assert.deepEqual(pressed, [['held', 'cross', 'tip:away'], ['move', '', 'duck']]);
 });
 
 test('The way to a task leads to the thing whose handle it names', () => {

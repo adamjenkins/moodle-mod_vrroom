@@ -153,3 +153,11 @@ test('a thing with the standard physical settings has its button, however they w
         assert.equal(carryActions(graph, scenes).length, 1, JSON.stringify(physics));
     });
 });
+
+test('a thing of its own that can be carried has its button as a prop has', () => {
+    const scenes = [{id: 'room1', zones: [{id: 'shelf', name: 'Shelf'}], interactables: [
+        {id: 'cup', name: 'Cup', kind: 'grabbable', physics: {mass: 1}}, {id: 'vase', name: 'Vase', kind: 'model'}]}];
+    const graph = {schema: 'vrroom-graph/1', meters: [], objectives: [], rules: ['cup', 'vase'].map((id) => (
+        {id: `put-${id}`, on: {on: 'carried_into', object: id, zone: 'shelf'}, actions: []}))};
+    assert.deepEqual(carryActions(graph, scenes).map((a) => [a.thing, a.thingname, a.pieces]), [['cup', 'Cup', ['cup']]]);
+});

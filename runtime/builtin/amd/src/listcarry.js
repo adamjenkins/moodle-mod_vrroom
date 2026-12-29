@@ -15,7 +15,7 @@
 
 /**
  * Carrying in the list view (room mechanics): each carried_into rule, and each collect task counted in a zone, whose
- * thing is a carryable prop gets a button
+ * thing can be carried (a prop, or a thing of its own) gets a button
  * ("Carry Log to Fire pit", or the rule's own label) that records what walking it there records, a took and a carried
  * naming one free piece. The same rules count it: the piece must be taken again after its last delivery, min_interval,
  * a meter's max_rate, and a used-up piece is not free until it is back (the server refuses it as well). So the list
@@ -57,10 +57,10 @@ export const piecesOf = (prop) => {
 
 /**
  * The list view's carrying actions: one per thing and zone of a carried_into rule or a collect task counted in a zone
- * ("into"), whose thing is a carryable prop of a room that has the zone. A rule's label names its button.
+ * ("into"), whose thing is a carryable prop or interactable of a room that has the zone. A rule's label names its button.
  *
  * @param {Object} graph The activity's graph.
- * @param {Object[]} scenes The rooms (props, zones).
+ * @param {Object[]} scenes The rooms (props, interactables, zones).
  * @returns {Object[]} [{rule, thing, thingname, zone, zonename, scene, label, pieces, respawn}]
  */
 export const carryActions = (graph, scenes) => {
@@ -81,7 +81,8 @@ export const carryActions = (graph, scenes) => {
     wanted.forEach((on) => {
         const thing = thingOf(on.object);
         (Array.isArray(scenes) ? scenes : []).forEach((scene) => {
-            const prop = (Array.isArray(scene.props) ? scene.props : []).find((p) => p && String(p.id) === thing);
+            const prop = [scene.props, scene.interactables].flatMap((list) => (Array.isArray(list) ? list : []))
+                .find((p) => p && String(p.id) === thing);
             const zone = (Array.isArray(scene.zones) ? scene.zones : []).find((z) => z && String(z.id) === on.zone);
             const key = `${scene.id}|${thing}|${on.zone}`;
             if (!prop || !zone || !carryable(prop.physics) || seen.has(key)) {
