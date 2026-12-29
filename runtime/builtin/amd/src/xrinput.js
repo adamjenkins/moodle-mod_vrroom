@@ -213,7 +213,7 @@ export const sceneryOf = (doc, graph) => {
  * @param {Object} rig The group holding the camera.
  * @param {Object} options Options.
  * @returns {Object} XrInput {update(dt), isFast(), isRunning(), dispose(), releaseAll(), moveHeadTo(position, yawdeg), turn(deg),
- *     getGrip(handedness), getHands(), getPose(), getRays(), pulse(holder)}
+ *     getGrip(handedness), getHands(), drawn(), getPose(), getRays(), pulse(holder)}
  */
 export const createXrInput = (THREE, renderer, rig, options = {}) => {
     const raycaster = new THREE.Raycaster();
@@ -254,6 +254,9 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
     const middle = new THREE.Vector3();
     // Where the headset has the head, in the rig's space: {position, quaternion} as of the last frame, or null before the first.
     let worn = null;
+    // The same as three.js has just drawn it: before the first picture, and while the next room is made ready, the camera is where
+    // it was on the screen, and nobody's eyes are there.
+    let drawnhead = null;
 
     // Point a raycaster along a controller's ray.
     const aim = (entry, far) => {
@@ -934,6 +937,11 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
          */
         getHands: () => entries.filter((e) => e.source && e.pointer).map((e) => ({handedness: e.source.handedness, grip: e.grip})),
 
+        /** A picture has been drawn from the head: three.js has put the headset's place on the camera for it. */
+        drawn() {
+            drawnhead = {position: camera.position.clone(), quaternion: camera.quaternion.clone()};
+        },
+
         /**
          * How one stands, in one's own space (the rig's, its floor at 0): for what is seen in how a head and hands move.
          *
@@ -943,16 +951,16 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
          *     null}]}; null while the head is not known
          */
         getPose() {
-            if (!worn) {
+            if (!drawnhead) {
                 return null;
             }
-            const look = new THREE.Vector3(0, 0, -1).applyQuaternion(worn.quaternion);
+            const look = new THREE.Vector3(0, 0, -1).applyQuaternion(drawnhead.quaternion);
             if (Math.hypot(look.x, look.z) < 0.3) {
                 // Straight down or up: the top of the head says where ahead is.
-                look.set(0, look.y < 0 ? 1 : -1, 0).applyQuaternion(worn.quaternion);
+                look.set(0, look.y < 0 ? 1 : -1, 0).applyQuaternion(drawnhead.quaternion);
             }
             const far = Math.hypot(look.x, look.z) || 1;
-            return {eyes: worn.position.toArray(), ahead: [look.x / far, look.z / far],
+            return {eyes: drawnhead.position.toArray(), ahead: [look.x / far, look.z / far],
                 hands: entries.filter((entry) => entry.source && isSeen(entry)).map((entry) => ({
                     at: rig.worldToLocal(palmOf(entry)).toArray(),
                     side: ['left', 'right'].includes(entry.source.handedness) ? entry.source.handedness : '',
@@ -992,6 +1000,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
 
         /** Put every held object back into its room, and let go of every handle. */
         releaseAll() {
+            drawnhead = null;
             entries.forEach((entry) => {
                 dropHandle(entry);
                 release(entry);

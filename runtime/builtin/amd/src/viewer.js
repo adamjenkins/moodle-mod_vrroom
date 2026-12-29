@@ -6816,6 +6816,9 @@ const run = (p) => { // eslint-disable-line complexity
                 }
             }
             look3d.render(scene3, drawfrom);
+            if (xrmode && xrinput && drawfrom === camera) {
+                xrinput.drawn();
+            }
         } finally {
             nearlimit.after();
             director.afterRender();

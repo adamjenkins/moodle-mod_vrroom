@@ -267,3 +267,29 @@ test('bug: who has really turned round or stepped aside is put where the next ro
     assert.ok(Math.hypot(head.x - 2, head.z + 0.1) < 0.001, 'stands where it says: ' + head.toArray().map((v) => v.toFixed(2)));
     input.dispose();
 });
+
+test('How one stands is what the headset has drawn, never where the camera was on the screen', () => {
+    const rig = new THREE.Group();
+    const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 300);
+    rig.add(camera);
+    const input = createXrInput(THREE, fakeRenderer(), rig, {camera: camera, getTargets: () => [], getBlockers: () => []});
+    const picture = (screen) => {
+        if (screen) {
+            camera.position.set(0, 1.6, 0);
+        }
+        input.update(1.5);
+        const pose = input.getPose();
+        // Somebody who sits: three.js puts the headset's place on the camera as it draws.
+        camera.position.set(0, 1.2, 0);
+        if (input.drawn) {
+            input.drawn();
+        }
+        return pose ? pose.eyes[1] : null;
+    };
+    assert.equal(picture(true), null, 'the first picture');
+    assert.equal(picture(false), 1.2);
+    assert.equal(picture(true), 1.2, 'the next room is made ready');
+    input.releaseAll();
+    assert.equal(picture(true), null, 'the headset was off');
+    input.dispose();
+});
