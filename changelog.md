@@ -20,7 +20,13 @@ All notable changes to this plugin are documented here. The format follows
 - `button` on any thing: what its button says.
 - `gestures` of a room (`bodymoves.js`, `gestures.js`): `ducked`, `leaned-left` and `leaned-right`, with `<id>-over`. The own height is
   learnt, so standing, sitting and a child need no setting. Nothing of where head and hands are is sent or kept.
-- The bar on the screen has the buttons of handles, held things and gestures together, on the keys 1 to 9, and the menu on the hand
+- `gestures` of the hands (`handmoves.js`): `arms-up`, `arms-out` and `still`, with `<id>-over`; `arms-down`, `toward` (with `at`, a
+  station, thing or person) and `wave`, done in a moment. Told from the height of the eyes, with one hand where there is only one, and
+  not while a hand carries something or a panel is open. The story check has a notice for two `toward` less than 15 degrees apart.
+- `shadow` of a room (`room_actions.php`, `shadowplay.js`, `shadowroom.js`): a lamp, a sheet, hands and up to 12 things. Tasks and
+  rules hear `<shadow>-<thing>-near`, `-far`, `-off`, `<shadow>-hands-one`, `-two`, `-off`. The shadows are drawn by a shader of
+  their own that throws each point on the sheet; no light is added. Its fields in the room editor are `editor_shadow-lazy.js`.
+- The bar on the screen has the buttons of handles, held things, gestures and the shadow play together, on the keys 1 to 9, and the menu on the hand
   has them in a page of its own.
 - The list view's buttons to carry something are there for things of their own too, not for blocks only (`listcarry.js`).
 - The room editor's fields for these (`editor_held-lazy.js`). A thing keeps its place in the room when it is laid on another, taken

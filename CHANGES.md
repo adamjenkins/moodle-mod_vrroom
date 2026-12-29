@@ -11,6 +11,10 @@
   cross is tipped, a hand shields a flame. In the room editor "In the hand"; a thing can also lie on another one and go along with it.
 - **Getting down and leaning.** A room can ask for it, and tasks and rules can wait for it. In a headset the body does it, sitting or
   standing; on the screen, on the keys 1 to 9, in the menu on the hand and in the list view there is a button with the same name.
+- **Arms and hands.** Raise both arms and lower them, hold them out like a rope walker, hold a hand out to somebody, wave, or keep still:
+  a room can wait for each of these too. One hand is enough for somebody with one controller, and each has a button of the same name.
+- **Shadow play.** A lamp throws the shadows of your own hands and of cut-outs on a sheet, bigger the nearer they are to the lamp, and
+  the story can wait for them. In the room editor "Shadow play" in the settings of the room.
 - **A button's own word.** A thing can say "Pull the bell rope" instead of "Use".
 - The list view carries everything now that can be carried in the room.
 

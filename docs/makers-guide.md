@@ -741,22 +741,63 @@ waits for it.
 ```json
 "gestures": [
   {"id": "duck", "is": "ducked", "name": "Get down", "after": "Stand up", "zone": "mirror-1"},
-  {"id": "peep", "is": "leaned-left", "name": "Look round the corner"}]
+  {"id": "peep", "is": "leaned-left", "name": "Look round the corner"},
+  {"id": "flutes-in", "is": "toward", "at": "flutes", "name": "Bring in the flutes"}]
 ```
 
 | Key | What it is |
 |---|---|
-| `is` | `ducked`: the eyes about a sixth lower than usual, standing, sitting or as a child. `leaned-left`, `leaned-right`: the head 18 cm to the side within a second and a half |
+| `is` | `ducked`: the eyes about a sixth lower than usual, standing, sitting or as a child. `leaned-left`, `leaned-right`: the head 18 cm to the side within a second and a half. `arms-up`: both hands at the height of the shoulders or higher. `arms-down`: down again after that. `arms-out`: both arms out to the sides, low or level. `toward`: one hand held out to something. `wave`: one hand from side to side, about three times. `still`: head and hands keep still |
+| `at` | For `toward`, and needed there: the id of the station, thing or person the hand is held out to |
 | `name`, `after` | What the button says that does it, and the one that ends it (without `after`: "Stop") |
 | `zone` | The station where it counts; without it everywhere in the room |
-| `for` | How long it has to last, 0.2 to 10 seconds. Usually 0.25 for `ducked`, 0.2 for leaning |
+| `for` | How long it has to last, 0.2 to 10 seconds. Usually 0.25 for `ducked`, 0.2 for leaning, 0.3 for arms up and down, 0.5 for arms out and `toward`, 2 for `still`. A wave has a time of its own |
 | `ease` | How far one has to go, 0.5 to 1.5 times as far as usual. Smaller is easier |
 
-Tasks and rules hear the `id` of a gesture, and `<id>-over` when it is over. In a headset the body does it; the same names are
+Tasks and rules hear the `id` of a gesture, and `<id>-over` when it is over. `arms-down`, `toward` and `wave` are done in a moment and
+have no `-over`. In a headset the body does it; the same names are
 buttons on the screen, on the keys 1 to 9, in the menu on the hand and in the list view, only while there is something to do. The
 view goes down or aside then, so one really sees under a beam and round a corner. A lean is over after eight seconds at the latest,
 and a step aside in one's own room counts as one too: never punish it. In augmented reality and in a 360 degree photo there are
 only the buttons. The room gets to know that it was done, never how tall somebody is or where their hands are.
+
+What the hands do is told from the height of the eyes, so it is the same for whoever stands or sits, and for somebody with one
+controller one hand is enough. Hands that swing, reach for something, scratch a head, talk or put the controllers down are meant to be
+no gesture, and neither is a hand that carries something or answers a panel. Some rules of thumb:
+
+- Never let anybody hold their arms up for long: let what they began go on until `arms-down`, or until the next gesture.
+- Put what hands are held out to at least 15 degrees apart, seen from where one stands. Only the direction over the floor counts, not
+  the height. The story check says when two are closer. Of two that are close the one that is looked at is meant.
+- An arm that does not go far enough, or a headset that loses sight of a hand, must cost nothing: no room may be lost because a gesture
+  was not seen. The button does the same at any time.
+
+**A shadow play.** One for each room: a lamp, a sheet, and what is held between them. In the room editor it is in the settings of the
+room, under "Shadow play".
+
+```json
+"shadow": {"id": "beam", "lamp": [0, 1.5, 3], "near": 1.2,
+  "sheet": {"position": [0, 2.2, -4], "rotation": [0, 0, 0], "size": [5, 3]},
+  "hands": {"one": "Hold up a hand", "two": "Hold up both hands"},
+  "things": [{"object": "card-dog", "near": "Hold the dog near the lamp", "far": "Hold the dog near the sheet"}]}
+```
+
+| Key | What it is |
+|---|---|
+| `id` | At most 20 characters |
+| `lamp` | Where the light comes from, in metres |
+| `sheet` | The middle of the sheet, its turn in degrees and its width and height. It can be seen from both sides. The sheet itself is part of the room: this says only where shadows fall |
+| `near` | What is nearer to the lamp than this counts as near, 0.2 to 10 metres. Usually 1.2 |
+| `hands` | What the buttons for bare hands say: `one`, `two` or both |
+| `things` | At most 12 models or things to pick up, by their ids (at most 38 characters), each with a name for `near`, for `far` or both |
+
+The sheet shows the shadow of the visitor's hands and of whatever they carry, bigger the nearer it is to the lamp. Tracked hands show
+their fingers, controllers an open hand. Tasks and rules hear `beam-card-dog-near`, `beam-card-dog-far` and `beam-card-dog-off` after a
+good half second in the light or out of it, and `beam-hands-one`, `beam-hands-two` (both hands together) and `beam-hands-off`. Only what
+has a name is heard, and `-off`. Which animal the hands make is not told: for a picture that the story needs use a cut-out, or let
+people say in a reply what it is. A cut-out is flat, 20 to 40 cm wide, with `physics` so that it can be carried.
+
+The names are buttons too, within four metres of the light, and in the list view. A button holds the thing up in the light until it is
+pressed again, so two shadows can be there together, and nobody has to hold an arm up. There is no shadow play in a 360 degree photo.
 
 **A thing that moves when a rule says so.** A stone rolls aside, a lamp comes down, a bridge swings over: once, gently at both
 ends, and it stays where it went. In the room editor: the rule action "Move a thing", which starts from where the thing stands
