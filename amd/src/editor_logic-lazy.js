@@ -1086,6 +1086,46 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             spec: {number: Number.isFinite(delay) ? delay : '', min: 0, max: MAX_DELAY, placeholder: 0, col: 'col-6 col-md-3'}})]);
     };
 
+    /**
+     * What an action can be done to, for its menu.
+     *
+     * @param {Object} doc The document.
+     * @param {string} what The action's do ('' when it has none).
+     * @param {Object} action The action.
+     * @returns {Object[]} groups (none for an action without a target)
+     */
+    const targetGroups = (doc, what, action) => {
+        const target = what && action.target ? String(action.target) : null;
+        switch (what) {
+            case 'show':
+            case 'hide':
+                return hideableGroups(doc, target, true);
+            case 'teleport': {
+                const special = isSpecialPlace(action.target);
+                const stands = groups(doc, (scene) => standsOf(doc, scene, action.character), special ? null : target, !special);
+                return action.character ? [personSpecials(str, action.target)].concat(stands) : stands;
+            }
+            case 'start_again':
+                return groups(doc, spawnsOf, target, true);
+            case 'play_media':
+                return groups(doc, mediaOf, target, true);
+            case 'unlock': {
+                const objectives = objectivesOf(doc);
+                const options = [{value: '', label: str.logicnone, selected: !action.objective}]
+                    .concat(objectives.map((o, i) => ({value: String(o.id), label: objectiveLabel(o, i),
+                        selected: String(o.id) === String(action.objective)})));
+                return [{label: '', options: options}];
+            }
+            case 'open_question': {
+                const options = slotOptions(doc, action.slot);
+                options.unshift({value: '', label: str.logicnone, selected: !options.some((o) => o.selected)});
+                return [{label: '', options: options}];
+            }
+            default:
+                return [];
+        }
+    };
+
     const actionContext = (doc, actions, index, ruleindex) => {
         const action = actions[index];
         const what = isObject(action) ? String(action.do || '') : '';
@@ -1096,46 +1136,13 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             uid: uid,
             dooptions: ACTIONS.map((a) => ({value: a, label: str[`logicaction_${a}`], selected: a === what})),
             hastarget: what !== 'finish' && what !== 'end_attempt' && what !== '' && !FIELD_ACTIONS.includes(what),
-            targetgroups: [],
+            targetgroups: targetGroups(doc, what, action),
             fields: (FIELD_ACTIONS.includes(what) || TARGET_FIELDS.includes(what)
                 ? mechanicsFields(doc, 'action', `vrroom-logic-${uid}-r${ruleindex}-a${index}`, what, action) : [])
                 .concat(DELAYED.includes(what)
                     ? waitFields(doc, actions, index, `vrroom-logic-${uid}-r${ruleindex}-a${index}`) : []),
         };
         ctx.hasfields = ctx.fields.length > 0;
-        switch (what) {
-            case 'show':
-            case 'hide':
-                ctx.targetgroups = hideableGroups(doc, action.target ? String(action.target) : null, true);
-                break;
-            case 'teleport':
-                ctx.targetgroups = groups(doc, (scene) => standsOf(doc, scene, action.character),
-                    action.target && !isSpecialPlace(action.target) ? String(action.target) : null, !isSpecialPlace(action.target));
-                if (action.character) {
-                    ctx.targetgroups.unshift(personSpecials(str, action.target));
-                }
-                break;
-            case 'start_again':
-                ctx.targetgroups = groups(doc, spawnsOf, action.target ? String(action.target) : null, true);
-                break;
-            case 'play_media':
-                ctx.targetgroups = groups(doc, mediaOf, action.target ? String(action.target) : null, true);
-                break;
-            case 'unlock': {
-                const objectives = objectivesOf(doc);
-                const options = [{value: '', label: str.logicnone, selected: !action.objective}]
-                    .concat(objectives.map((o, i) => ({value: String(o.id), label: objectiveLabel(o, i),
-                        selected: String(o.id) === String(action.objective)})));
-                ctx.targetgroups = [{label: '', options: options}];
-                break;
-            }
-            case 'open_question': {
-                const options = slotOptions(doc, action.slot);
-                options.unshift({value: '', label: str.logicnone, selected: !options.some((o) => o.selected)});
-                ctx.targetgroups = [{label: '', options: options}];
-                break;
-            }
-        }
         return ctx;
     };
 

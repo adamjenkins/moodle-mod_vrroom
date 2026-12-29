@@ -3975,8 +3975,8 @@ html[data-a11y-colour] .vrroom-keycapture.vrroom-keycapture-faded {
         bottom: calc(45% + 0.5rem);
     }
 
-    .vrroom-stage:not(.vrroom-working):has(.vrroom-exhibit.vrroom-exhibit-collapsed:not(.d-none, .vrroom-exhibit-left)) .vrroom-stick,
-    .vrroom-stage:not(.vrroom-working):has(.vrroom-exhibit.vrroom-exhibit-collapsed:not(.d-none, .vrroom-exhibit-left)) .vrroom-fly-pad {
+    .vrroom-stage:not(.vrroom-working):has(.vrroom-exhibit-collapsed:not(.d-none, .vrroom-exhibit-left)) .vrroom-stick,
+    .vrroom-stage:not(.vrroom-working):has(.vrroom-exhibit-collapsed:not(.d-none, .vrroom-exhibit-left)) .vrroom-fly-pad {
         /* stylelint-disable-next-line csstree/validator -- max() is valid CSS this validator does not know. */
         bottom: max(15rem, 25%);
     }

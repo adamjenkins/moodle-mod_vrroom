@@ -360,6 +360,44 @@ const setCommon = (meter, value) => {
 };
 
 /**
+ * Whether a meter waits while the student is away. Only a student's own meter can; not waiting is the default: nothing stored.
+ *
+ * @param {Object} meter (changed in place)
+ * @param {string} value wait, or anything else
+ */
+const setAway = (meter, value) => {
+    if (value === 'wait' && scopeOf(meter) === 'personal') {
+        meter.away = value;
+    } else {
+        delete meter.away;
+    }
+};
+
+/**
+ * Move one end of a meter; its start and thresholds are kept between the two. An end that is no number, or beyond the other
+ * end, changes nothing.
+ *
+ * @param {Object} meter (changed in place)
+ * @param {string} field min or max
+ * @param {string} value the form value
+ * @param {number} min the lower end now
+ * @param {number} max the upper end now
+ */
+const setEnd = (meter, field, value, min, max) => {
+    const n = Number(value);
+    if (!Number.isFinite(n) || String(value).trim() === '' || (field === 'min' ? n >= max : n <= min)) {
+        return;
+    }
+    meter[field] = n;
+    const lo = field === 'min' ? n : min;
+    const hi = field === 'max' ? n : max;
+    meter.start = Math.min(hi, Math.max(lo, Number(meter.start) || lo));
+    list(meter.thresholds).filter(isObject).forEach((t) => {
+        t.at = Math.min(hi, Math.max(lo, Number(t.at) || 0));
+    });
+};
+
+/**
  * Change one field of a meter, keeping it valid: min below max, start and thresholds within them.
  *
  * @param {Object} meter (changed in place)
@@ -385,11 +423,7 @@ export const setMeterField = (meter, field, value) => {
             }
             break;
         case 'away':
-            if (value === 'wait' && scopeOf(meter) === 'personal') {
-                meter.away = value;
-            } else {
-                delete meter.away;
-            }
+            setAway(meter, value);
             break;
         case 'common':
             setCommon(meter, value);
@@ -401,20 +435,9 @@ export const setMeterField = (meter, field, value) => {
             meter.decay = bounded(value, Number(meter.decay) || 0, 0, 1000);
             break;
         case 'min':
-        case 'max': {
-            const n = Number(value);
-            if (!Number.isFinite(n) || String(value).trim() === '' || (field === 'min' ? n >= max : n <= min)) {
-                break;
-            }
-            meter[field] = n;
-            const lo = field === 'min' ? n : min;
-            const hi = field === 'max' ? n : max;
-            meter.start = Math.min(hi, Math.max(lo, Number(meter.start) || lo));
-            list(meter.thresholds).filter(isObject).forEach((t) => {
-                t.at = Math.min(hi, Math.max(lo, Number(t.at) || 0));
-            });
+        case 'max':
+            setEnd(meter, field, value, min, max);
             break;
-        }
     }
 };
 

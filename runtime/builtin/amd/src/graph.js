@@ -1605,15 +1605,9 @@ class Run {
             case 'hide':
                 this.hide(str(action.target), action.keepdone === true);
                 break;
-            case 'unlock': {
-                const id = str(action.objective);
-                if (this.index.has(id) && this.status[this.index.get(id)] === OBJECTIVE.LOCKED
-                        && this.mine(this.index.get(id))) {
-                    this.status[this.index.get(id)] = OBJECTIVE.AVAILABLE;
-                    this.queue.push({on: 'objective_unlocked', objective: id});
-                }
+            case 'unlock':
+                this.unlockObjective(str(action.objective));
                 break;
-            }
             case 'finish':
                 this.finished = true;
                 break;
@@ -1656,6 +1650,18 @@ class Run {
                 break;
             default:
                 this.presentationEffect(i, ruleId, what, action);
+        }
+    }
+
+    /**
+     * A rule opens a task: one that is locked, and this student's to do.
+     *
+     * @param {string} id the objective's id
+     */
+    unlockObjective(id) {
+        if (this.index.has(id) && this.status[this.index.get(id)] === OBJECTIVE.LOCKED && this.mine(this.index.get(id))) {
+            this.status[this.index.get(id)] = OBJECTIVE.AVAILABLE;
+            this.queue.push({on: 'objective_unlocked', objective: id});
         }
     }
 
@@ -1796,7 +1802,7 @@ class Run {
     }
 
     /**
-     * advance(), over a stretch in which the student is there or away all the time.
+     * As advance(), over a stretch in which the student is there or away all the time.
      *
      * @param {number} to Seconds into the attempt.
      * @param {number} i Index of the event about to be processed (the number of events, after them).

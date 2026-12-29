@@ -239,8 +239,8 @@ final class id_paths_test extends \basic_testcase {
         [, $graph] = self::documents()['every-id-graph'];
         $found = id_paths::collect($graph, id_paths::GRAPH);
         $this->assertNotContains('boarding_pass', $found['object'] ?? [], 'a showed item taken for an object');
-        // Shown, given and taken by the rule on it, and held in another rule's condition.
-        $this->assertSame(array_fill(0, 4, 'boarding_pass'), $found['item'] ?? null);
+        // Shown, given and taken by the rule on it, held in another rule's condition, and kept when the room starts again.
+        $this->assertSame(array_fill(0, 5, 'boarding_pass'), $found['item'] ?? null);
         [, $scene] = self::documents()['every-id-scene'];
         $found = id_paths::collect($scene, id_paths::SCENE);
         $this->assertSame(['boarding_pass', 'boarding_pass', 'boarding_pass'], $found['item'] ?? null);

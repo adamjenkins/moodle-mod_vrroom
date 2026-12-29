@@ -1204,6 +1204,16 @@ export const buildLabels = (listview, scenes, multiroom) => {
 };
 
 /**
+ * Says which room the student is in now.
+ *
+ * @param {HTMLElement} root The activity's region.
+ * @param {Object} scene The room.
+ * @returns {Promise}
+ */
+const sayScene = (root, scene) => getString('scenechanged', 'vrroomruntime_builtin', plainText(scene.name || ''))
+    .then((text) => showMessage(root, text, 'info')).catch((e) => Log.debug(e));
+
+/**
  * Says "You show: <item>" once (DESIGN-carry-and-show §4).
  *
  * @param {HTMLElement} root The list view's root, holding its live region.
@@ -1613,8 +1623,7 @@ export const start = (root, session, config) => {
                 const scene = scenes.find((s) => (Array.isArray(s.spawn) ? s.spawn : []).some((one) => one.id === effect.target));
                 if (scene && scene.id !== session.sceneid) {
                     session.setScene(scene.id);
-                    getString('scenechanged', 'vrroomruntime_builtin', plainText(scene.name || ''))
-                        .then((text) => showMessage(root, text, 'info')).catch((e) => Log.debug(e));
+                    sayScene(root, scene);
                 }
             };
             const stopAsking = (id) => {

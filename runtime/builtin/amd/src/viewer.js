@@ -5437,6 +5437,16 @@ const run = (p) => { // eslint-disable-line complexity
     // Who has a brain is talked to by voice in a headset: what must be asked for that is asked on the page, before it goes on.
     const speakready = createSpeakReady({scenes: scenes, load: loadBrain, failed: (error) => Log.debug(error)});
     /**
+     * One more button to go in with.
+     *
+     * @returns {Promise<boolean>} Whether it was pressed.
+     */
+    const pressAgain = () => ModalSaveCancel.create({title: strings.entervr, body: '', buttons: {save: strings.entervr}, show: true,
+        removeOnClose: true}).then((modal) => new Promise((resolve) => {
+        modal.getRoot().on(ModalEvents.save, () => resolve(true));
+        modal.getRoot().on(ModalEvents.hidden, () => resolve(false));
+    }));
+    /**
      * Ask it, and wait for a press the browser still counts: reading a question may take longer than it lets one wait to go in.
      *
      * @returns {Promise<boolean>} Whether to go in.
@@ -5445,11 +5455,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (!navigator.userActivation || navigator.userActivation.isActive) {
             return true;
         }
-        return ModalSaveCancel.create({title: strings.entervr, body: '', buttons: {save: strings.entervr}, show: true,
-            removeOnClose: true}).then((modal) => new Promise((resolve) => {
-            modal.getRoot().on(ModalEvents.save, () => resolve(true));
-            modal.getRoot().on(ModalEvents.hidden, () => resolve(false));
-        }));
+        return pressAgain();
     });
 
     let enteringxr = false;
@@ -5828,6 +5834,26 @@ const run = (p) => { // eslint-disable-line complexity
     });
     session.late.holds(() => unseen.waits());
 
+    // The round is over: its talks, its notes and what the bag shows of it.
+    const closeRound = () => {
+        endRound();
+        notes.forget();
+        if (inventory) {
+            inventory.update();
+        }
+        if (xrbag) {
+            xrbag.refresh();
+        }
+    };
+    // What was said of a locked thing goes, on the page and in a headset.
+    const unsayLocked = () => {
+        unnotify(lockedsaid);
+        if (xrstatus && lockedsaid && xrstatus.textContent === lockedsaid) {
+            xrstatus.textContent = '';
+            xrstatus.classList.add('d-none');
+        }
+    };
+
     // What the room says of a talk that did not count, until the student talks to that person again.
     let refusednotice = '';
     const unsubscribe = session.on((message) => {
@@ -5873,14 +5899,7 @@ const run = (p) => { // eslint-disable-line complexity
         // The room has started again: the old one stays as it is until the new one takes its place, and nobody has taken anything.
         const again = message.effects.some((effect) => effect.do === 'start_again');
         if (again) {
-            endRound();
-            notes.forget();
-            if (inventory) {
-                inventory.update();
-            }
-            if (xrbag) {
-                xrbag.refresh();
-            }
+            closeRound();
         } else {
             applyState(message.effects);
         }
@@ -5897,11 +5916,7 @@ const run = (p) => { // eslint-disable-line complexity
         }
         if (message.unlocked.length) {
             // Whatever was locked may be open now: the message what comes first goes.
-            unnotify(lockedsaid);
-            if (xrstatus && lockedsaid && xrstatus.textContent === lockedsaid) {
-                xrstatus.textContent = '';
-                xrstatus.classList.add('d-none');
-            }
+            unsayLocked();
         }
         // A zone unlocked while the walker stands in it is entered with their next step (underfoot.js). Where they stand is
         // read again: this message can arrive in the middle of testZones (entering one zone unlocks
@@ -6157,6 +6172,33 @@ const run = (p) => { // eslint-disable-line complexity
     const duckAmbient = () => look3d.duck(!!(p.live && typeof p.live.anyVoiceHeard === 'function'
         && p.live.anyVoiceHeard()));
     /**
+     * What a frame does only in a headset.
+     *
+     * @param {number} dt Seconds since the last frame.
+     * @param {XRFrame} [frame] The XR frame.
+     */
+    const updateHeadset = (dt, frame) => {
+        if ((xrmode === 'ar' || xrmode === 'mr') && !placed) {
+            lasthit = xr.getHitPose(frame);
+            reticle.visible = !!lasthit;
+            if (lasthit) {
+                reticle.matrix.fromArray(lasthit.transform.matrix);
+            }
+        }
+        if (xrinput) {
+            xrinput.update(dt);
+        }
+        [xrtalk, xrpanels, xrbag].forEach((shown) => shown && shown.update(dt));
+        if (wristholder) {
+            wristholder.update();
+        }
+        wristclock += dt;
+        if (wristclock >= WRIST_INTERVAL) {
+            wristclock = 0;
+            updateWrist();
+        }
+    };
+    /**
      * Everything a frame does before it is drawn.
      *
      * @param {number} dt Seconds since the last frame.
@@ -6173,25 +6215,7 @@ const run = (p) => { // eslint-disable-line complexity
             endSeatedZoom();
             pointer.update();
         } else {
-            if ((xrmode === 'ar' || xrmode === 'mr') && !placed) {
-                lasthit = xr.getHitPose(frame);
-                reticle.visible = !!lasthit;
-                if (lasthit) {
-                    reticle.matrix.fromArray(lasthit.transform.matrix);
-                }
-            }
-            if (xrinput) {
-                xrinput.update(dt);
-            }
-            [xrtalk, xrpanels, xrbag].forEach((shown) => shown && shown.update(dt));
-            if (wristholder) {
-                wristholder.update();
-            }
-            wristclock += dt;
-            if (wristclock >= WRIST_INTERVAL) {
-                wristclock = 0;
-                updateWrist();
-            }
+            updateHeadset(dt, frame);
         }
         updateFade(dt);
         rim.update(dt, !!xrmode && (incarriage || (!!xrinput && (xrinput.isFast() || xrinput.isRunning()))));

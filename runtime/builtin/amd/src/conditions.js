@@ -186,6 +186,24 @@ export const roundsOf = (c) => {
 };
 
 /**
+ * Whether a condition that names a time is a right one: {time, is} and nothing else.
+ *
+ * @param {Object} c The condition.
+ * @returns {boolean}
+ */
+const isTimeAtom = (c) => Object.keys(c).length === 2 && typeof c.time === 'string' && TIME_NAME.test(c.time)
+    && ['before', 'after'].includes(c.is);
+
+/**
+ * Whether a condition that names a round is a right one: {round, is} and nothing else.
+ *
+ * @param {Object} c The condition.
+ * @returns {boolean}
+ */
+const isRoundAtom = (c) => Object.keys(c).length === 2 && Number.isInteger(c.round) && c.round >= 1 && c.round <= MAX_ROUND
+    && ROUND_IS.includes(c.is);
+
+/**
  * How many atoms a condition has, or Infinity when it is none.
  *
  * @param {*} c The condition.
@@ -195,12 +213,10 @@ export const roundsOf = (c) => {
 const atomsOf = (c, depth) => {
     const keys = isObject(c) ? Object.keys(c) : [];
     if (keys.includes('time')) {
-        return keys.length === 2 && typeof c.time === 'string' && TIME_NAME.test(c.time) && ['before', 'after'].includes(c.is)
-            ? 1 : Infinity;
+        return isTimeAtom(c) ? 1 : Infinity;
     }
     if (keys.includes('round')) {
-        return keys.length === 2 && Number.isInteger(c.round) && c.round >= 1 && c.round <= MAX_ROUND
-            && ROUND_IS.includes(c.is) ? 1 : Infinity;
+        return isRoundAtom(c) ? 1 : Infinity;
     }
     if (keys.length !== 1) {
         return Infinity;
