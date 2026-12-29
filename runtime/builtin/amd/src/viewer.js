@@ -5677,6 +5677,7 @@ const run = (p) => { // eslint-disable-line complexity
             const head = camera.getWorldPosition(new THREE.Vector3());
             const headyaw = userYaw() / DEG;
             gestures.stop();
+            heldthings.reset();
             shadows.reset();
             xrmode = null;
             placed = false;
