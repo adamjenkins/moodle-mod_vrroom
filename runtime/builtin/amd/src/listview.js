@@ -61,6 +61,7 @@ import {BADGES, region, plainText, announce, showMessage, clearMessage, startSce
 import {createMeterHud, shownMeters} from 'vrroomruntime_builtin/meterview';
 import {createRoleChoice} from 'vrroomruntime_builtin/rolechoice';
 import {carryActions, carryOnce} from 'vrroomruntime_builtin/listcarry';
+import {choicesOf, createListWorked} from 'vrroomruntime_builtin/listworked';
 
 /** @var {number} Up to so many choices are named one by one, more as from the first to the last. */
 const NAMED_MOST = 6;
@@ -556,7 +557,9 @@ const itemContext = (item, scene, hidden, usable) => {
     const mediaurl = fileUrl(item, 'media');
     // A plate (physics, 0.2.6) is pressed by weight in the 3D room only: the list says so and offers no button.
     const plate = !!(item.physics && item.physics.plate);
-    const usebutton = !plate && (item.kind === 'grabbable' || usable.has(String(item.id)));
+    // A thing with a handle has a button for each of its stops instead (listworked.js).
+    const choices = choicesOf(item);
+    const usebutton = !plate && !choices.length && (item.kind === 'grabbable' || usable.has(String(item.id)));
     const title = plainText(item.kind === 'hotspot' ? (content.title || item.name) : item.name);
     return {
         id: item.id,
@@ -578,6 +581,7 @@ const itemContext = (item, scene, hidden, usable) => {
         portaltarget: item.kind === 'portal' && item.target ? String(item.target.scene || '') : '',
         portaltext: '',
         usebutton: usebutton,
+        choices: choices.map((choice) => Object.assign({itemid: item.id, sceneid: scene.id}, choice)),
         uselabel: '',
         isplate: plate,
         only3d: '',
@@ -779,6 +783,51 @@ const buildStrikes = (root, listview, config, scenes, session) => {
         listview.prepend(line);
     }
     return strikes;
+};
+
+/**
+ * The things with a handle, in the list view (listworked.js): which of a thing's buttons is where it stands now is marked.
+ *
+ * @param {HTMLElement} listview The list view.
+ * @param {Object[]} scenes The rooms.
+ * @param {Object} session The session.
+ * @returns {Object|null} {press(button) → what came of it (listworked.js press()), update()}; null when no thing has a handle
+ */
+const buildWorked = (listview, scenes, session) => {
+    const worked = createListWorked(scenes, {
+        graph: session.graph,
+        events: () => session.allEvents().slice(session.roundStart()),
+        record: (event, sceneid) => session.record('interacted', 'object', event, sceneid),
+        used: (id) => session.wasUsed(id),
+        locked: (id) => session.isObjectLocked(id),
+        hidden: (id) => session.getState().hidden.has(id),
+        resets: () => session.resets(),
+        now: () => performance.now(),
+    });
+    if (!worked) {
+        return null;
+    }
+    const show = () => listview.querySelectorAll('[data-action="vrroom-work-item"]').forEach((button) => {
+        const {item, scene, choice} = button.dataset;
+        const now = worked.choices(scene, item).find((one) => one.id === choice);
+        const pressed = now && now.on ? 'true' : 'false';
+        if (button.getAttribute('aria-pressed') !== pressed) {
+            button.setAttribute('aria-pressed', pressed);
+        }
+    });
+    show();
+    return {
+        press(button) {
+            const {item, scene, choice} = button.dataset;
+            const result = worked.press(scene, item, choice);
+            show();
+            return result;
+        },
+        update() {
+            worked.update();
+            show();
+        },
+    };
 };
 
 /**
@@ -1851,6 +1900,19 @@ export const start = (root, session, config) => {
                 session.record('interacted', 'object', itemid, button.dataset.scene);
             };
 
+            // A button of a thing with a handle: "Pull the lever down".
+            let worked = null;
+            const workItem = (button) => {
+                if (!worked) {
+                    return;
+                }
+                session.setScene(button.dataset.scene);
+                const result = worked.press(button);
+                if (result.locked) {
+                    showLocked(button.closest('[data-region="vrroom-station"]'), result.locked);
+                }
+            };
+
             const listview = region(root, 'vrroom-listview');
             // What rules say, over the list: the last lines, each until it was read and the next has come.
             const saidbox = document.createElement('div');
@@ -1894,6 +1956,12 @@ export const start = (root, session, config) => {
                 if (itembutton) {
                     e.preventDefault();
                     openItem(itembutton);
+                    return;
+                }
+                const workbutton = e.target.closest('[data-action="vrroom-work-item"]');
+                if (workbutton) {
+                    e.preventDefault();
+                    workItem(workbutton);
                     return;
                 }
                 const usebutton = e.target.closest('[data-action="vrroom-use-item"]');
@@ -2027,6 +2095,7 @@ export const start = (root, session, config) => {
             const weatherchanged = buildWeather(root, listview, Array.isArray(config.scenes) ? config.scenes : [],
                 config.weather, session);
             const strikes = buildStrikes(root, listview, config, scenes, session);
+            worked = buildWorked(listview, scenes, session);
             const tellmoved = buildMoved(root, listview, scenes, session);
             stopclock = buildClock(root, listview, session, scenes);
             // In a live room: who holds which thing (the 3D room's name tags), in words.
@@ -2062,10 +2131,12 @@ export const start = (root, session, config) => {
             // A reply may wait for a time of the room's clock.
             const talktimer = window.setInterval(() => updateTalks(), 1000);
             const striketimer = window.setInterval(() => strikes && strikes.update(), 500);
+            const worktimer = window.setInterval(() => worked && worked.update(), 500);
             const stopmessages = unsubscribe;
             unsubscribe = () => {
                 window.clearInterval(talktimer);
                 window.clearInterval(striketimer);
+                window.clearInterval(worktimer);
                 simtimers.forEach((timer) => window.clearInterval(timer));
                 stopmessages();
             };

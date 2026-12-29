@@ -36,7 +36,7 @@
         spaces), readitem (the exhibit's item id), hassim, simparams, hassimreadouts, simcontrols: [{index, title,
         min, max, step, value, isnumber, options: [{value, label, selected}] (a choice by name)}], simreadouts: [{title, output, head (a heading before it, or '')}], simevents (their event ids, by spaces), hasinside, insidescale, insiderides: [{title}]),
     portaltext (plain text), only3d (plain text: a task done only in the 3D room), uselabel (plain text,
-    empty when the item has no use button), hidden, slot, contentmedia (a hotspot's pictures, audio
+    empty when the item has no use button), choices: the stops of its handle (id, name, itemid, sceneid), hidden, slot, contentmedia (a hotspot's pictures, audio
     and video: list of {url, alt, isimage, isaudio, isvideo}); others also roomlabel.
     hasscreens, screens: the slides on the rooms' screens: screen (slot name), title, pages (n, count, url).
     haspeople, people: the rooms' characters: id, sceneid, name, text (what they say first; plain text), talk (the
@@ -61,6 +61,10 @@
                      "ismodel": false, "isaudio": false, "isvideo": false, "mediaurl": "", "portaltext": "", "uselabel": "", "hidden": false},
                     {"id": "g-1", "sceneid": "s-1", "title": "Brass key", "html": "", "text": "", "imageurl": "",
                      "ismodel": false, "isaudio": false, "isvideo": false, "mediaurl": "", "portaltext": "", "uselabel": "Take Brass key", "hidden": false},
+                    {"id": "l-1", "sceneid": "s-1", "title": "Lever", "html": "", "text": "", "imageurl": "",
+                     "ismodel": true, "isaudio": false, "isvideo": false, "mediaurl": "", "portaltext": "", "uselabel": "", "hidden": false,
+                     "choices": [{"id": "up", "name": "Push the lever up", "itemid": "l-1", "sceneid": "s-1"},
+                                 {"id": "down", "name": "Pull the lever down", "itemid": "l-1", "sceneid": "s-1"}]},
                     {"id": "a-1", "sceneid": "s-1", "title": "Tape", "html": "", "text": "", "imageurl": "",
                      "ismodel": false, "isaudio": true, "isvideo": false, "mediaurl": "https://example.com/tape.mp3", "portaltext": "", "uselabel": "", "hidden": false}
                 ],
@@ -114,7 +118,7 @@
                             {{#isaudio}}<audio controls preload="none" src="{{mediaurl}}" aria-label="{{title}}" data-region="vrroom-media" data-item="{{id}}" data-scene="{{sceneid}}"></audio>{{/isaudio}}
                             {{#isvideo}}<video controls preload="none" class="w-100" src="{{mediaurl}}" aria-label="{{title}}" data-region="vrroom-media" data-item="{{id}}" data-scene="{{sceneid}}"></video>{{/isvideo}}
                             {{#portaltext}}<p>{{portaltext}}</p>{{/portaltext}}
-                            {{#uselabel}}<button type="button" class="btn btn-outline-primary btn-sm" data-action="vrroom-use-item" data-item="{{id}}" data-scene="{{sceneid}}">{{uselabel}}</button>{{/uselabel}}{{#only3d}}<p class="small mb-0">{{only3d}}</p>{{/only3d}}
+                            {{#uselabel}}<button type="button" class="btn btn-outline-primary btn-sm" data-action="vrroom-use-item" data-item="{{id}}" data-scene="{{sceneid}}">{{uselabel}}</button>{{/uselabel}}{{#choices}}<button type="button" class="btn btn-outline-primary btn-sm me-1" data-action="vrroom-work-item" data-item="{{itemid}}" data-scene="{{sceneid}}" data-choice="{{id}}" aria-pressed="false">{{name}}</button>{{/choices}}{{#only3d}}<p class="small mb-0">{{only3d}}</p>{{/only3d}}
                         </div>
                         {{/items}}
                         {{#slots}}<div data-region="vrroom-question" data-slot="{{slot}}"></div>{{/slots}}
@@ -136,7 +140,7 @@
                 </div>
                 <div class="d-flex flex-wrap gap-2 mt-2">
                     <button type="button" class="btn btn-secondary btn-sm" data-action="vrroom-open-item" data-item="{{id}}" aria-expanded="false" aria-controls="vrroom-item-body-{{id}}" aria-describedby="vrroom-item-{{id}}">{{#str}}openstation, vrroomruntime_builtin{{/str}}</button>
-                    {{#uselabel}}<button type="button" class="btn btn-outline-primary btn-sm" data-action="vrroom-use-item" data-item="{{id}}" data-scene="{{sceneid}}">{{uselabel}}</button>{{/uselabel}}{{#only3d}}<p class="small mb-0">{{only3d}}</p>{{/only3d}}
+                    {{#uselabel}}<button type="button" class="btn btn-outline-primary btn-sm" data-action="vrroom-use-item" data-item="{{id}}" data-scene="{{sceneid}}">{{uselabel}}</button>{{/uselabel}}{{#choices}}<button type="button" class="btn btn-outline-primary btn-sm me-1" data-action="vrroom-work-item" data-item="{{itemid}}" data-scene="{{sceneid}}" data-choice="{{id}}" aria-pressed="false">{{name}}</button>{{/choices}}{{#only3d}}<p class="small mb-0">{{only3d}}</p>{{/only3d}}
                 </div>
                 {{#portaltext}}<p class="mt-2 mb-0">{{portaltext}}</p>{{/portaltext}}
                 <div class="mt-2" id="vrroom-item-body-{{id}}" data-region="vrroom-item-body" hidden>
