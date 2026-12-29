@@ -321,3 +321,24 @@ test('standing up after See yourself sat the own avatar, the Dance menu gets the
     assert.equal(made.length, 2, 'made once');
     view.dispose();
 });
+
+test('in a headset one\'s own avatar dances before the visitor, turned to them, and is gone after it', async() => {
+    const put = [];
+    const avatar = Object.assign(recorder(), {move: () => 1000, stopMove: noop, setPose: (pose) => put.push(pose.h)});
+    avatar.group.visible = false;
+    const at = {position: [0, 0, -2.2], yaw: Math.PI};
+    const element = {addEventListener: noop, removeEventListener: noop, classList: {toggle: noop}, setAttribute: noop};
+    const view = createSelfView(THREE, {camera: new THREE.PerspectiveCamera(), canvas: element, stage: null, scene: {add: noop},
+        seatOf: () => null, look: () => ({yaw: 0, pitch: 0}), obstacles: () => [], isXr: () => true, mirror: () => at,
+        standing: () => ({position: [0, 0, 0], yaw: 0}), loadModel: () => Promise.resolve({createAvatar: () => avatar}),
+        selflook: {}, name: 'Me'});
+    assert.equal(await view.dance('spin'), 1000);
+    view.update(16);
+    assert.ok(avatar.group.visible && view.dancing());
+    assert.equal(view.active(), false, 'the view stays the visitor\'s own');
+    const last = put[put.length - 1];
+    assert.deepEqual(last.slice(0, 3), [0, 1.6, -2.2]);
+    assert.ok(Math.abs(Math.abs(last[4]) - 1) < 1e-6, 'turned round');
+    view.stopDance();
+    assert.equal(avatar.group.visible, false);
+});

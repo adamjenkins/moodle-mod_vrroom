@@ -68,6 +68,9 @@ const LOOKS = {
 /** Line height factor. */
 export const LINE = 1.3;
 
+/** Width of the picture before a row's words, and the least height of a row (px). */
+const PICTURE = {width: 132, height: 76};
+
 /** Width and height of the button in the card's corner (px). */
 const CORNER = 64;
 
@@ -238,7 +241,8 @@ export class XrCard {
     /**
      * Lay out a card and create its meshes.
      *
-     * @param {Object} card {title, corner (a button), paragraphs: [{text, style}], choices: [buttons], columns, buttons: []}
+     * @param {Object} card {title, corner (a button), paragraphs: [{text, style}], rows: [{draw(ctx, x, y, width, height) → a
+     *     picture, text}], choices: [buttons], columns, buttons: []}
      */
     build(card) {
         const ctx = this.measure;
@@ -265,6 +269,17 @@ export class XrCard {
             budget -= lines.length;
             blocks.push({style: style, lines: lines, y: y});
             y += lines.length * style.size * LINE + GAP;
+        });
+
+        (card.rows || []).forEach((row) => {
+            const wide = inner - PICTURE.width - GAP;
+            ctx.font = fontOf(STYLES.body);
+            const lines = clampLines(ctx, wrapLines(ctx, row.text, wide), this.choicelines, wide);
+            const tall = lines.length * STYLES.body.size * LINE;
+            const high = Math.max(PICTURE.height, tall);
+            blocks.push({style: STYLES.body, lines: lines, y: y + (high - tall) / 2, indent: PICTURE.width + GAP,
+                picture: {draw: row.draw, y: y + (high - PICTURE.height) / 2}});
+            y += high + 10;
         });
 
         const rects = [];
@@ -378,9 +393,13 @@ export class XrCard {
         blocks.forEach((block) => {
             ctx.font = fontOf(block.style);
             ctx.fillStyle = this.colours.text || block.style.colour;
+            const inset = (rtl ? -1 : 1) * (block.indent || 0);
             block.lines.forEach((line, index) => {
-                ctx.fillText(line, x, block.y + index * block.style.size * LINE);
+                ctx.fillText(line, x + inset, block.y + index * block.style.size * LINE);
             });
+            if (block.picture) {
+                block.picture.draw(ctx, rtl ? x - PICTURE.width : x, block.picture.y, PICTURE.width, PICTURE.height);
+            }
         });
         const mesh = this.planeMesh(canvas, this.width, height, 1000);
         mesh.userData.vrroomPanelAction = 'panel';

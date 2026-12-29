@@ -170,6 +170,12 @@ test('The dot has a dark rim, so it shows on a white panel too, and the room is 
     const wide = (mesh) => mesh.geometry.parameters.outerRadius;
     assert.ok(wide(rim) > wide(dot) && rim.renderOrder > 1001 && rim.renderOrder < dot.renderOrder);
     assert.deepEqual(pointed, [button]);
+    assert.equal(dot.scale.x, 1);
+    // On the card of the other hand it is as small in the view as on a panel across the room.
+    button.position.set(0, 1, -0.3);
+    button.updateMatrixWorld(true);
+    input.update(1 / 72);
+    assert.ok(wide(dot) * dot.scale.x < 0.006, `${wide(dot) * dot.scale.x} m`);
     right.rotation.set(0, Math.PI, 0);
     input.update(1 / 72);
     assert.deepEqual(pointed, []);

@@ -164,8 +164,9 @@ export const menuNote = (now) => {
  *
  * @param {Object} env {live (or null), root, isXr(), allowed (dancing allowed here: a live room with livedance on, or no
  *     live room), reduced() (reduced motion asked for), announce(text), avatars() (live/avatars-lazy layer or null), selfview
- *     (selfview.js), seated(), position() → [x, y, z], walking(), handUp(), loadMotion() → Promise of live/avatarmotion-lazy}
- * @returns {Object} {update(), setSeated(seated), stop(), state(), act(name), dispose()}
+ *     (selfview.js: in a headset the avatar dances before the visitor), seated(), position() → [x, y, z], walking(),
+ *     handUp(), loadMotion() → Promise of live/avatarmotion-lazy}
+ * @returns {Object} {update(), setSeated(seated), offer(), allowed(), dancing(), stop(), state(), act(name), dispose()}
  */
 export const createDance = (env) => {
     const live = env.live || null;
@@ -302,17 +303,25 @@ export const createDance = (env) => {
     };
 
     /**
+     * The moves that can be played here now, and the key of the line saying why when that is fewer than all.
+     *
+     * @returns {Promise<Object>} {offered: [{name}], key}
+     */
+    const offer = () => env.selfview.moves().then((can) => {
+        const seated = env.seated();
+        const handup = env.handUp();
+        const offered = handup ? [] : listMoves(layer(), motion.MOVES, seated).filter((m) => seated || can.indexOf(m.name) >= 0);
+        return {offered: offered, key: menuNote({seated: seated, handup: handup, waiting: Date.now() < readyat,
+            names: offered.map((m) => m.name), all: listMoves(layer(), motion.MOVES, false).length})};
+    });
+
+    /**
      * Open the menu with the moves that can be played here now, and a line saying why when that is fewer than all.
      *
      * @param {string} [why] A reason to show instead (a move just refused).
      */
     const openMenu = (why) => {
-        env.selfview.moves().then((can) => {
-            const seated = env.seated();
-            const handup = env.handUp();
-            const all = listMoves(layer(), motion.MOVES, false).length;
-            const offered = handup ? [] : listMoves(layer(), motion.MOVES, seated)
-                .filter((m) => seated || can.indexOf(m.name) >= 0);
+        offer().then(({offered, key}) => {
             list.replaceChildren(...offered.map((m) => {
                 const item = document.createElement('button');
                 item.type = 'button';
@@ -322,14 +331,24 @@ export const createDance = (env) => {
                 item.textContent = labelOf(m.name);
                 return item;
             }));
-            setNote(why || menuNote({seated: seated, handup: handup, waiting: Date.now() < readyat,
-                names: offered.map((m) => m.name), all: all}));
+            setNote(why || key);
             menu.classList.remove('d-none');
             button.setAttribute('aria-expanded', 'true');
             const first = list.querySelector('[role="menuitem"]');
             (first || note).focus();
             return null;
         }).catch((e) => Log.debug(e));
+    };
+
+    /**
+     * Say in the menu why a move was refused; in a headset, where the page is not seen, the hand's menu does (xrmenu.js).
+     *
+     * @param {string} why A string key.
+     */
+    const refuse = (why) => {
+        if (!env.isXr()) {
+            openMenu(why);
+        }
     };
 
     /**
@@ -361,22 +380,23 @@ export const createDance = (env) => {
      * Dance a move.
      *
      * @param {string} name Move name.
+     * @returns {Promise<string>} '' when it is danced, else why not: a string key.
      */
     const start = (name) => {
-        if (!motion || !Object.prototype.hasOwnProperty.call(motion.MOVES, name) || !env.allowed || env.isXr()) {
-            return;
+        if (!motion || !Object.prototype.hasOwnProperty.call(motion.MOVES, name) || !env.allowed) {
+            return Promise.resolve('dancecannot');
         }
         const why = refusal();
         if (why) {
-            openMenu(why);
-            return;
+            refuse(why);
+            return Promise.resolve(why);
         }
         stop(true);
         readyat = 0;
-        env.selfview.dance(name).then((length) => {
+        return env.selfview.dance(name).then((length) => {
             if (!length) {
-                openMenu('dancecannot');
-                return null;
+                refuse('dancecannot');
+                return 'dancecannot';
             }
             const now = Date.now();
             mine = {name: name, at: env.position(), ends: now + length};
@@ -390,8 +410,11 @@ export const createDance = (env) => {
             }
             say('dancing', labelOf(name));
             draw();
-            return null;
-        }).catch((e) => Log.debug(e));
+            return '';
+        }).catch((e) => {
+            Log.debug(e);
+            return 'dancecannot';
+        });
     };
 
     button.addEventListener('click', () => {
@@ -514,6 +537,20 @@ export const createDance = (env) => {
             stop(true);
         },
 
+        /**
+         * What the hand's menu offers in a headset.
+         *
+         * @returns {Promise<Object>} {moves: [{name, label}], note (a string key, or '')}; no moves where dancing is not allowed
+         */
+        offer: () => ready.then(() => (env.allowed && motion ? offer() : {offered: [], key: 'dancenone'}))
+            .then(({offered, key}) => ({moves: offered.map((m) => ({name: m.name, label: labelOf(m.name)})), note: key})),
+
+        /** @returns {boolean} Whether dancing is allowed here. */
+        allowed: () => env.allowed,
+
+        /** @returns {boolean} Whether the own move is playing. */
+        dancing: () => !!mine,
+
         /** End the own dance. */
         stop: () => stop(false),
 
@@ -539,7 +576,7 @@ export const createDance = (env) => {
          * Do what the controls do (for tests): a move's name dances it, 'stop' stops, 'menu' opens the menu.
          *
          * @param {string} what Move name, stop or menu.
-         * @returns {Promise} When the menu or the move is under way.
+         * @returns {Promise} When the menu or the move is under way; of a move: '' or why not (a string key).
          */
         act(what) {
             if (what === 'stop') {

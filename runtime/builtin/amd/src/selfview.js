@@ -265,7 +265,8 @@ const facingOf = (hit) => (hit.face && hit.face.normal
  *     seat sat on: {position, yaw, floor, table?, back, wide, audience} or null; the last four go to sit()),
  *     look() → {yaw, pitch} (the visitor's own look), obstacles() (meshes),
  *     selflook {appearance, picture, assets}, name, isXr(), loadModel() → Promise of live/avatarmodel-lazy, announce(text),
- *     strings {on, off}, standing() → {position [x, y, z] of the feet, yaw (radians, the look's)} or null, flying() →
+ *     strings {on, off}, standing() → {position [x, y, z] of the feet, yaw (radians, the look's)} or null, mirror() →
+ *     the same of a place before a visitor in a headset, turned to them, flying() →
  *     whether the visitor flies (the own avatar flies with them when standing: setFlying, VR Avatar's), movement() →
  *     'walk', 'fly' or 'noclip' (the cape and the ghost: setFlyMode), ghostopacity (the ghost's, percent), mutedMark()
  *     → null or 'everyone', talkMark() → boolean, groupMark() → '#rrggbb' or null (the marks over the head), held() →
@@ -455,6 +456,9 @@ export const createSelfView = (THREE, env) => {
         }
         if (opened) {
             stop(true);
+        } else if (avatar && !on) {
+            // In a headset it stood before the visitor.
+            avatar.group.visible = false;
         }
     };
 
@@ -505,6 +509,22 @@ export const createSelfView = (THREE, env) => {
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, dance.yaw, 0, 'YXZ'));
         avatar.setPose({h: [dance.at[0], dance.at[1] + STANDING_EYE, dance.at[2], q.x, q.y, q.z, q.w], l: null, r: null},
             '3d');
+    };
+
+    /**
+     * In a headset: the own avatar's dance before the visitor.
+     *
+     * @param {number} nowms Milliseconds.
+     * @returns {boolean} Whether it dances there.
+     */
+    const danceBefore = (nowms) => {
+        if (!dance || seated || !env.isXr()) {
+            return false;
+        }
+        placeStanding();
+        tellAvatar(true);
+        avatar.update(nowms);
+        return true;
     };
 
     const stop = (quiet) => {
@@ -1478,26 +1498,25 @@ export const createSelfView = (THREE, env) => {
 
         /**
          * Show the own avatar dancing a move (live/avatarmodel-lazy move()): standing, the view turns on for its length;
-         * seated, it plays in the chair (seen while the view is on).
+         * seated, it plays in the chair (seen while the view is on). In a headset the view stays the visitor's own: their avatar
+         * dances before them (env.mirror()).
          *
          * @param {string} name Move name.
          * @returns {Promise<number>} Its length (ms); 0 when it cannot play here.
          */
         dance(name) {
-            if (env.isXr()) {
-                return Promise.resolve(0);
-            }
+            const xr = env.isXr();
             endDance();
             unseat();
             return ensureAvatar().then(() => {
-                const stand = seated ? null : env.standing();
+                const stand = seated ? null : (xr ? env.mirror : env.standing)();
                 if (!seated && !stand) {
                     return 0;
                 }
                 if (seated) {
                     placeAvatar();
                 } else {
-                    dance = {name: name, yaw: stand.yaw, at: stand.position.slice(), ends: Infinity, opened: !on};
+                    dance = {name: name, yaw: stand.yaw, at: stand.position.slice(), ends: Infinity, opened: !on && !xr};
                     placeStanding();
                 }
                 const length = avatar.move ? avatar.move(name, 0) : 0;
@@ -1510,7 +1529,7 @@ export const createSelfView = (THREE, env) => {
                     return length;
                 }
                 dance.ends = Date.now() + length;
-                if (!on) {
+                if (!on && !xr) {
                     on = true;
                     distance = DANCER_DISTANCE;
                     setButton();
@@ -1582,7 +1601,7 @@ export const createSelfView = (THREE, env) => {
             if (dance && Date.now() >= dance.ends) {
                 endDance();
             }
-            if (updateFollow(nowms)) {
+            if (danceBefore(nowms) || updateFollow(nowms)) {
                 return;
             }
             leaveFollow();

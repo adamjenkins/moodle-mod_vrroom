@@ -3,6 +3,36 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.13] - 2026-12-29
+
+Version 2026122901, no database change. Released with it: `vrroomruntime_builtin` 0.2.13 (2026122901). The templates are unchanged; in
+the simulations one text changed.
+
+### Added
+
+- A menu on the left hand in a headset (`xrmenu.js`), opened by *Menu* on the wrist in place of its board: a button that goes round
+  the paces the activity and the room allow, the tasks with their hints, *Get a hint* and *Take me there* (a jump in a short fade),
+  the moves to dance, the things carried, the sound, the microphone in a live room, the way back to the start, the list view and the exit.
+- A guide to the controllers with pictures. It stands before somebody who enters a headset until they close it (new preference
+  `mod_vrroom_headsetseen`, in the launch config as `look.headsetseen`), and is in the menu after that. It follows what is there: one
+  controller or two, a room without flying, a 360° photo.
+- Dancing in a headset: the own avatar dances up to 2.2 m before the visitor, turned to them; the view stays theirs. In a live room the
+  others see the move as they do from a screen.
+
+### Changed
+
+- The thumbsticks in a headset do the same on foot and in the air. The right one goes ahead, back and to either side the way one looks;
+  the left one turns, and goes up and down while flying (ahead and back on foot). A single controller goes ahead and back and turns.
+- Turning is smooth, up to 90 degrees a second by how far the stick is pushed; it was 30 degrees at a push. With reduced motion asked
+  for it still goes in steps of 30 degrees.
+- The panel of a talk stands 1.8 to 2.4 m away (0.8 to 1.4 m before) and is about three quarters as large in the view; so is the
+  strip for a line in passing. Questions and messages open at 2 m (1.2 m before). Before a wall each comes nearer.
+- B or Y says in the headset how one moves now.
+
+### Fixed
+
+- The turbofan's text about the high-pressure compressor names the engine's inlet.
+
 ## [0.2.12] - 2026-12-29
 
 Version 2026122900, no database change. Released with it: `vrroomruntime_builtin` 0.2.12 (2026122900). The templates and the

@@ -57,6 +57,7 @@ function vrroom_user_preferences(): array {
     return [
         'mod_vrroom_autosend' => ['default' => 1] + $definition,
         'mod_vrroom_controlsseen' => $definition,
+        'mod_vrroom_headsetseen' => $definition,
         'mod_vrroom_invertx' => $definition,
         'mod_vrroom_inverty' => $definition,
         'mod_vrroom_locky' => $definition,

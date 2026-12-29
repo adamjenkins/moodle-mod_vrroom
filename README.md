@@ -84,13 +84,14 @@ objectives and recorded statements under *Reports* and can delete attempts there
   preferences so they apply in every VR room and on every device: *Reverse left/right drag*,
   *Reverse up/down drag* and *Lock up/down drag* (the view stays level). *Ring in the middle* is saved the same way.
 - On a VR headset (and, as extras, AR on Android phones and mixed reality on passthrough headsets)
-  *Enter VR* / *Enter AR* / *Enter mixed reality* buttons appear. They need HTTPS. In VR either
-  thumbstick walks (forwards, backwards) and turns (sideways), pressed in it is faster; the trigger jumps to the place pointed at.
-  Flying (B or Y), the left stick goes up, down and sideways, the right one forwards and backwards, and turns.
+  *Enter VR* / *Enter AR* / *Enter mixed reality* buttons appear. They need HTTPS. In VR the
+  right thumbstick walks or flies forwards, backwards and sideways; the left one turns, and goes up and down in the air. Pressed in,
+  a stick is faster; the trigger jumps to the place pointed at; B or Y flies and lands. *Menu* on the back of the left hand has the
+  tasks, walking, running and flying, dancing, the sound, the list view and a guide to the controllers.
 
 ## What is included
 
-The current release is 0.2.12 (BETA); `CHANGES.md` lists what it adds and its known gaps. The code includes:
+The current release is 0.2.13 (BETA); `CHANGES.md` lists what it adds and its known gaps. The code includes:
 
 - The activity with scenes, task graph (objectives and rules), attempts, grading and completion.
 - The built-in viewer for desktop and phone browsers, with WebXR for VR headsets (and AR and mixed

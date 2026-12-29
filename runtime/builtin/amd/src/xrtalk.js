@@ -33,16 +33,18 @@ import {XrCard, STYLES, fontOf, wrapLines} from 'vrroomruntime_builtin/xrcard';
 
 /**
  * The panel: its width in metres (at FAR; nearer it is drawn smaller, so that it looks the same size) and in pixels, and canvas
- * pixels to each of these. Its letters are 1.65 degrees high in the view: advice for reading at ease in a headset starts at about
- * 1.2 to 1.4 degrees, and learners read here.
+ * pixels to each of these. Its letters are 1.25 degrees high in the view: advice for reading at ease in a headset starts at about
+ * 1.2 degrees, and a panel with larger ones fills too much of the view beside whoever speaks.
  */
-export const PANEL = {metres: 0.76, width: 640, density: 2, bodylines: 18, choicelines: 4};
+export const PANEL = {metres: 0.98, width: 640, density: 2, bodylines: 18, choicelines: 4};
 
 /** The strip for a line in passing, its letters as high in the view as the panel's. */
-const STRIP = {metres: 0.95, width: 760, density: 2, bodylines: 10};
+const STRIP = {metres: 1.26, width: 760, density: 2, bodylines: 10};
 
-/** How far under the eyes the strip ends at the top (m): the one who speaks is over it. */
-const UNDER = 0.42;
+/** How far off the strip hangs, how far under the eyes it ends at the top, and how far under them its middle is at least (m). */
+const STRIP_AWAY = 2.3;
+const UNDER = 0.74;
+const LOW = 1;
 
 /** Lines of a text shown at a time; the rest is on the next page. */
 const PAGE_LINES = 8;
@@ -50,9 +52,12 @@ const PAGE_LINES = 8;
 /** More replies than this stand in two columns. */
 const ONE_COLUMN = 4;
 
-/** How near and how far from the eyes the panel stands (m): no nearer than eyes like, no further than letters can be read. */
-export const NEAR = 0.8;
-export const FAR = 1.4;
+/** How near and how far from the eyes the panel stands (m): out of one's face, no further than letters can be read. */
+export const NEAR = 1.8;
+export const FAR = 2.4;
+
+/** Where something of the room is in the way it comes nearer, step by step (m). */
+const NEARER = [1.4, 0.8];
 
 /** Half of what is kept free for the speaker's head (m). */
 const HEAD_ROOM = 0.22;
@@ -178,6 +183,15 @@ export const besideHead = (apart, width) => Math.atan2(HEAD_ROOM, Math.max(0.3, 
 export const cardHeight = (from, height, away) => Math.max(from.eye[1] - BELOW, from.floor + FOOT + height * away / FAR / 2);
 
 /**
+ * How far off a card stands: as far as it should, or nearer, before what is in the way.
+ *
+ * @param {number} away How far off it should stand (m).
+ * @param {Function} clear (distance) → whether nothing of the room is before it there.
+ * @returns {number}
+ */
+export const roomFor = (away, clear) => [away, ...NEARER].find((distance) => clear(distance)) || NEARER[NEARER.length - 1];
+
+/**
  * Where a talk's panel stands: beside the speaker's head, to the side with room, turned to the visitor. For a speaker outside the
  * view whom the visitor did not turn to, at the edge of the view on their side.
  *
@@ -204,10 +218,11 @@ export const placeTalk = (from, size, clear = () => true, side = 0) => {
     }
     const beside = besideHead(apart, size.width);
     const sides = side ? [side, -side] : [1, -1];
-    const free = sides.find((one) => clear(eye, spot(toward - one * beside)));
-    // No room on either side: near the visitor, before what is in the way.
-    const distance = free ? away : NEAR;
-    return {at: spot(toward - (free || sides[0]) * beside, distance), side: free || sides[0], scale: distance / FAR};
+    const freeAt = (d) => sides.find((one) => clear(eye, spot(toward - one * beside, d)));
+    // No room on either side: nearer to the visitor, before what is in the way.
+    const distance = roomFor(away, freeAt);
+    const free = freeAt(distance) || sides[0];
+    return {at: spot(toward - free * beside, distance), side: free, scale: distance / FAR};
 };
 
 /**
@@ -387,8 +402,12 @@ export const createXrTalk = (THREE, env) => {
         if (turned > 0.5 || stripyaw.eye.distanceTo(eye) > MOVED) {
             // Low in the view, under a talk that is open.
             stripyaw = {yaw: yaw, eye: eye.clone()};
-            const low = Math.min(eye.y - 0.62, eye.y - UNDER - strip.panelheight * strip.px / 2);
-            put(strip, [eye.x - Math.sin(yaw) * 1.3, Math.max(low, env.floor() + FOOT), eye.z - Math.cos(yaw) * 1.3]);
+            const under = Math.max(LOW, UNDER + strip.panelheight * strip.px / 2);
+            const spot = (d) => [eye.x - Math.sin(yaw) * d, Math.max(eye.y - under * d / STRIP_AWAY, env.floor() + FOOT),
+                eye.z - Math.cos(yaw) * d];
+            const away = roomFor(STRIP_AWAY, (d) => env.clear(eye.toArray(), spot(d)));
+            strip.group.scale.setScalar(away / STRIP_AWAY);
+            put(strip, spot(away));
         }
     };
 

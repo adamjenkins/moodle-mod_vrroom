@@ -293,17 +293,17 @@ const seen = (put, head, scale = 1) => {
     return {gap: Math.abs(a - b) - Math.atan2(SIZE.width / 2 * scale, far) - Math.atan2(0.15, Math.hypot(head[0], head[2])), far: far, right: a > b};
 };
 
-test('The panel stands beside the head, never over the face, never nearer than 0.8 m nor too far to read', () => {
+test('The panel stands beside the head, never over the face, out of the visitor\'s face and not too far to read', () => {
     [[0, 1.5, -0.6], [0, 1.5, -1.2], [1, 1.2, -2], [0, 1.6, -4.4], [2, 1.5, 0.5]].forEach((head) => {
         const put = placeTalk(at({head: head}), SIZE);
         const {gap, far, right} = seen(put.at, head, put.scale);
-        assert.ok(gap > 0 && far >= 0.8 - 1e-9 && far <= 1.4 + 1e-9, `${head}: gap ${gap}, ${far} m`);
-        assert.ok(Math.abs(put.scale * SIZE.width / far - SIZE.width / 1.4) < 1e-9, 'as wide in the view from near as from far');
+        assert.ok(gap > 0 && far >= 1.8 - 1e-9 && far <= 2.4 + 1e-9, `${head}: gap ${gap}, ${far} m`);
+        assert.ok(Math.abs(put.scale * SIZE.width / far - SIZE.width / 2.4) < 1e-9, 'as wide in the view from near as from far');
         assert.ok(right || head[2] > 0, 'on the right when there is room');
     });
 });
 
-test('The letters of a talk and of a line in passing are at least 1.6 degrees high in the view', async() => {
+test('The letters of a talk and of a line in passing are between 1.15 and 1.4 degrees high in the view', async() => {
     const r = await room([person('anna', [0, 0, -4])]);
     r.c.selectRay(r.point([0, 1.2, -4]));
     r.talk.say('This is locked.', 5);
@@ -313,8 +313,9 @@ test('The letters of a talk and of a line in passing are at least 1.6 degrees hi
         const {parameters} = card.children[0].geometry;
         return 34 * parameters.width / width * card.scale.x / card.position.distanceTo(new THREE.Vector3(...EYE)) * 180 / Math.PI;
     };
-    assert.ok(letters('vrroom-xr-talk', 640) >= 1.6, String(letters('vrroom-xr-talk', 640)));
-    assert.ok(letters('vrroom-xr-passing', 760) >= 1.6, String(letters('vrroom-xr-passing', 760)));
+    [letters('vrroom-xr-talk', 640), letters('vrroom-xr-passing', 760)].forEach((high) => {
+        assert.ok(high >= 1.15 && high <= 1.4, String(high));
+    });
 });
 
 test('A wall on the right: on the left; walls on both sides: near; and it stays on its side', () => {
@@ -329,7 +330,8 @@ test('A wall on the right: on the left; walls on both sides: near; and it stays 
 test('Somebody behind the visitor who says a line unasked is read at the edge of the view; a tall panel stays off the floor', () => {
     const put = placeTalk(at({head: [1, 1.6, 3], unasked: true}), SIZE);
     assert.ok(put.at[2] < 0 && put.at[0] > 0, String(put.at));
-    assert.ok(placeTalk(at({eye: [0, 1, 0], head: [0, 1, -2]}), {width: 0.6, height: 1.4}).at[1] - 0.7 >= 0.35 - 1e-9);
+    const tall = placeTalk(at({eye: [0, 1, 0], head: [0, 1, -2]}), {width: 0.6, height: 1.4});
+    assert.ok(tall.scale > 0.5 && tall.at[1] - 0.7 * tall.scale >= 0.35 - 1e-9, JSON.stringify(tall));
 });
 
 test('The reply a ray points at is lit up, that one only, and not once the ray has gone', async() => {

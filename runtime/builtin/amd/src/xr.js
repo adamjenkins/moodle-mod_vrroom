@@ -295,7 +295,7 @@ const BOARD = {width: 512, row: 58, rows: 7, edge: 18, gap: 18, bar: 20};
  * A button on the wrist.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} look {action, width (m), y, fill}
+ * @param {Object} look {action, width (m), x (0), y, fill}
  * @returns {Object} {mesh, write(label)}
  */
 const wristButton = (THREE, look) => {
@@ -308,7 +308,7 @@ const wristButton = (THREE, look) => {
         new THREE.PlaneGeometry(look.width, 0.026),
         new THREE.MeshBasicMaterial({map: texture, depthTest: false})
     );
-    mesh.position.set(0, look.y, 0.001);
+    mesh.position.set(look.x || 0, look.y, 0.001);
     mesh.renderOrder = 11;
     mesh.userData.vrroomWristAction = look.action;
     let written = null;
@@ -336,11 +336,12 @@ const wristButton = (THREE, look) => {
  * The wrist panel: a small canvas board with progress, time left and the room's meters, and an Exit button.
  *
  * Where it hangs is xrwrist.js's (the left wrist, or before a visitor with one hand); a button's plane carries
- * userData.vrroomWristAction = 'exit' or 'bag'.
+ * userData.vrroomWristAction = 'exit', 'menu' or 'bag'. While the menu (xrmenu.js) is open in its place it is put away.
  *
  * @param {Object} THREE three.js namespace.
- * @param {Object} options {exitlabel, bag (whether the student can carry things: a button opens them)}
- * @returns {Object} {object, getTargets(), isExit(object3d), isBag(object3d), setBag(label), setLines(lines), dispose()}
+ * @param {Object} options {exitlabel, menulabel (none: no menu), bag (whether the student can carry things: a button opens them)}
+ * @returns {Object} {object, getTargets(), isExit(object3d), isMenu(object3d), isBag(object3d), putAway(away),
+ *     setBag(label), setLines(lines), dispose()}
  */
 export const createWristPanel = (THREE, options = {}) => {
     const group = new THREE.Group();
@@ -364,7 +365,13 @@ export const createWristPanel = (THREE, options = {}) => {
     board.renderOrder = 10;
     group.add(board);
 
-    const exit = wristButton(THREE, {action: 'exit', width: 0.07, y: -0.048, fill: '#ca3120'});
+    const menu = options.menulabel
+        ? wristButton(THREE, {action: 'menu', width: 0.074, x: -0.041, y: -0.048, fill: '#0f6cbf'}) : null;
+    if (menu) {
+        menu.write(String(options.menulabel));
+        group.add(menu.mesh);
+    }
+    const exit = wristButton(THREE, {action: 'exit', width: 0.07, x: menu ? 0.041 : 0, y: -0.048, fill: '#ca3120'});
     exit.write(String(options.exitlabel || ''));
     group.add(exit.mesh);
     // The student's notes, a finger's breadth from Exit.
@@ -372,7 +379,7 @@ export const createWristPanel = (THREE, options = {}) => {
     if (bag) {
         group.add(bag.mesh);
     }
-    const buttons = [exit, bag].filter((one) => one).map((one) => one.mesh);
+    const buttons = [menu, exit, bag].filter((one) => one).map((one) => one.mesh);
 
     let current = '';
     const draw = (lines) => {
@@ -426,7 +433,24 @@ export const createWristPanel = (THREE, options = {}) => {
          *
          * @returns {Object[]}
          */
-        getTargets: () => (group.parent ? buttons.slice() : []),
+        getTargets: () => (group.parent && board.visible ? buttons.slice() : []),
+
+        /**
+         * Make room for the menu, or come back.
+         *
+         * @param {boolean} away
+         */
+        putAway: (away) => [board, ...buttons].forEach((mesh) => {
+            mesh.visible = !away;
+        }),
+
+        /**
+         * Whether a hit object is the Menu button.
+         *
+         * @param {Object} object3d Hit object.
+         * @returns {boolean}
+         */
+        isMenu: (object3d) => !!object3d && object3d.userData.vrroomWristAction === 'menu',
 
         /**
          * Whether a hit object is the Exit button.

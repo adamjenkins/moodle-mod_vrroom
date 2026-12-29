@@ -464,9 +464,9 @@ final class scene_formatter {
 
     /**
      * The user's look preferences (mouse inversion, vertical lock), whether they dismissed the
-     * controls guide, the pace they chose (walk, run or fly), whether they chose the follow view (a step
-     * behind their own avatar) and whether what they say to an AI character is sent by itself, as the launch
-     * config carries them.
+     * controls guide and the headset's guide to the controllers, the pace they chose (walk, run or fly),
+     * whether they chose the follow view (a step behind their own avatar) and whether what they say to an AI
+     * character is sent by itself, as the launch config carries them.
      *
      * @param \stdClass $user
      * @return array
@@ -474,6 +474,7 @@ final class scene_formatter {
     public static function look(\stdClass $user): array {
         return [
             'controlsseen' => (bool)get_user_preferences('mod_vrroom_controlsseen', 0, $user),
+            'headsetseen' => (bool)get_user_preferences('mod_vrroom_headsetseen', 0, $user),
             'invertx' => (bool)get_user_preferences('mod_vrroom_invertx', 0, $user),
             'inverty' => (bool)get_user_preferences('mod_vrroom_inverty', 0, $user),
             'locky' => (bool)get_user_preferences('mod_vrroom_locky', 0, $user),

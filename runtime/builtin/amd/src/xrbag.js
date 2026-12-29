@@ -24,10 +24,7 @@
  */
 
 import {XrCard} from 'vrroomruntime_builtin/xrcard';
-import {PANEL, NEAR, FAR, MOVED, LOOK, pagesOf, besideHead, cardHeight} from 'vrroomruntime_builtin/xrtalk';
-
-/** How far off the card stands when nothing else is open (m): at arm's length. */
-const ARM = 1;
+import {PANEL, NEAR, FAR, MOVED, LOOK, pagesOf, besideHead, cardHeight, roomFor} from 'vrroomruntime_builtin/xrtalk';
 
 /** Between two cards (radians). */
 const BETWEEN = 0.1;
@@ -45,14 +42,15 @@ const turn = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
  *
  * @param {Object|null} talk The talk's card (xrtalk.js).
  * @param {Object|null} panels The room's panels (xrpanel.js).
+ * @param {Object|null} [menu] The hand menu, its guide standing in the room (xrmenu.js).
  * @returns {Object|null} placeBag()'s taken
  */
-export const openInRoom = (talk, panels) => {
+export const openInRoom = (talk, panels, menu = null) => {
     const at = talk && talk.where();
-    if (at || !panels || !panels.isOpen()) {
-        return at || null;
+    if (at) {
+        return at;
     }
-    return panels.where();
+    return (panels && panels.isOpen() && panels.where()) || (menu && menu.where()) || null;
 };
 
 /**
@@ -70,7 +68,7 @@ export const placeBag = (from, size, clear = () => true) => {
     const {eye, yaw, taken} = from;
     const toward = (point) => Math.atan2(eye[0] - point[0], eye[2] - point[2]);
     let angle = yaw;
-    let away = ARM;
+    let away = NEAR;
     if (taken && taken.side) {
         const apart = Math.hypot(taken.head[0] - eye[0], taken.head[2] - eye[2]);
         angle = toward(taken.head) + taken.side * besideHead(apart, size.width);
@@ -81,8 +79,47 @@ export const placeBag = (from, size, clear = () => true) => {
     }
     const spot = (d) => [eye[0] - Math.sin(angle) * d, cardHeight(from, size.height, d), eye[2] - Math.cos(angle) * d];
     // Before a wall, not in it.
-    const distance = clear(eye, spot(away)) ? away : NEAR;
+    const distance = roomFor(away, (d) => clear(eye, spot(d)));
     return {at: spot(distance), scale: distance / FAR};
+};
+
+/**
+ * Stand a card where it can be read: when it opens, when the visitor has gone somewhere else, or when a talk or a question
+ * opens where it stands.
+ *
+ * @param {Object} THREE The three.js module.
+ * @param {Object} env {parent, camera, floor(), taken(), clear(from, to)}, as createXrBag()'s.
+ * @param {XrCard} card The card, in env.parent.
+ * @returns {Object} {again() (the next look() places it anew), look(), where() → {at, side: 0, half} for a card beside it, or null}
+ */
+export const createStand = (THREE, env, card) => {
+    let place = null;
+    const eye = new THREE.Vector3();
+    const gaze = new THREE.Vector3();
+    return {
+        again() {
+            place = null;
+        },
+        where: () => (place ? {at: place.at, side: 0, half: Math.atan2(card.metres / 2, FAR)} : null),
+        look() {
+            env.camera.getWorldPosition(eye);
+            const taken = env.taken();
+            const key = taken ? taken.at.map((one) => one.toFixed(1)).join() + taken.side : '';
+            const moved = !place || Math.hypot(eye.x - place.eye[0], eye.y - place.eye[1], eye.z - place.eye[2]) > MOVED;
+            if (!moved && (!key || key === place.key)) {
+                return;
+            }
+            env.camera.getWorldDirection(gaze);
+            const from = {eye: eye.toArray(), yaw: Math.atan2(-gaze.x, -gaze.z), floor: env.floor(), taken: taken};
+            const {at, scale} = placeBag(from, {width: card.metres, height: card.panelheight * card.px}, env.clear);
+            place = {eye: from.eye, key: key, at: at};
+            env.parent.updateWorldMatrix(true, false);
+            card.group.scale.setScalar(scale);
+            card.group.position.copy(env.parent.worldToLocal(new THREE.Vector3(...at)));
+            card.group.updateWorldMatrix(true, false);
+            card.group.lookAt(eye.x, at[1], eye.z);
+        },
+    };
 };
 
 /**
@@ -104,10 +141,8 @@ export const createXrBag = (THREE, env) => {
     // Every page of every note, and the one that shows: {id, name, text, note}.
     let pages = [];
     let page = 0;
-    let place = null;
     let wait = 0;
-    const eye = new THREE.Vector3();
-    const gaze = new THREE.Vector3();
+    const stand = createStand(THREE, env, card);
 
     const draw = () => {
         const words = env.words();
@@ -130,29 +165,6 @@ export const createXrBag = (THREE, env) => {
             .map((text) => ({id: item.id, name: item.name, text: text, note: !!item.note})));
     };
 
-    /**
-     * Stand the card where it can be read: when it opens, when the visitor has gone somewhere else, or when a talk or a question
-     * opens where it stands.
-     */
-    const stand = () => {
-        env.camera.getWorldPosition(eye);
-        const taken = env.taken();
-        const key = taken ? taken.at.map((one) => one.toFixed(1)).join() + taken.side : '';
-        const moved = !place || Math.hypot(eye.x - place.eye[0], eye.y - place.eye[1], eye.z - place.eye[2]) > MOVED;
-        if (!moved && (!key || key === place.key)) {
-            return;
-        }
-        env.camera.getWorldDirection(gaze);
-        place = {eye: eye.toArray(), key: key};
-        const from = {eye: place.eye, yaw: Math.atan2(-gaze.x, -gaze.z), floor: env.floor(), taken: taken};
-        const {at, scale} = placeBag(from, {width: card.metres, height: card.panelheight * card.px}, env.clear);
-        env.parent.updateWorldMatrix(true, false);
-        card.group.scale.setScalar(scale);
-        card.group.position.copy(env.parent.worldToLocal(new THREE.Vector3(...at)));
-        card.group.updateWorldMatrix(true, false);
-        card.group.lookAt(eye.x, at[1], eye.z);
-    };
-
     const api = {
         isOpen: () => open,
 
@@ -165,14 +177,13 @@ export const createXrBag = (THREE, env) => {
             read();
             page = Math.max(0, pages.findIndex((one) => one.id === id));
             open = true;
-            place = null;
+            stand.again();
             draw();
-            stand();
+            stand.look();
         },
 
         close() {
             open = false;
-            place = null;
             card.clearMeshes();
             card.group.visible = false;
         },
@@ -223,7 +234,7 @@ export const createXrBag = (THREE, env) => {
             wait -= Number(dt) || 0;
             if (open && wait <= 0) {
                 wait = LOOK;
-                stand();
+                stand.look();
             }
         },
 

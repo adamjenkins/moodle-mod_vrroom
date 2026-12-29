@@ -43,15 +43,16 @@ import {getStrings} from 'core/str';
 import {plainText, startScene} from 'vrroomruntime_builtin/util';
 import {mediaItems} from 'vrroomruntime_builtin/media';
 import {XrCard} from 'vrroomruntime_builtin/xrcard';
+import {roomFor} from 'vrroomruntime_builtin/xrtalk';
 
-/** Panel width in metres. */
-const PANEL_WIDTH = 0.9;
+/** Panel width in metres, at DISTANCE. */
+const PANEL_WIDTH = 1.35;
 
 /** Most choices one panel can show; a question with more is answered outside VR. */
 const MAX_CHOICES = 8;
 
 /** Distance of the panel in front of the camera when it opens (m). */
-const DISTANCE = 1.2;
+const DISTANCE = 2;
 
 /** A panel further than this from the camera is placed again in front of it (m). */
 const REPLACE_DISTANCE = 4;
@@ -145,7 +146,8 @@ class XrPanels extends XrCard {
      * Constructor.
      *
      * @param {Object} THREE The three.js module.
-     * @param {Object} options {parent: Object3D the panel is added to, camera: the XR camera, session}.
+     * @param {Object} options {parent: Object3D the panel is added to, camera: the XR camera, session, clear(from, to) → whether
+     *     nothing of the room is between two points (world; left out: nothing is)}.
      * @param {Object} strings Loaded strings by key.
      */
     constructor(THREE, options, strings) {
@@ -153,6 +155,9 @@ class XrPanels extends XrCard {
         this.parent = options.parent;
         this.camera = options.camera;
         this.session = options.session;
+        this.clear = options.clear || (() => true);
+        // How large it is drawn: smaller the nearer it had to come (place()).
+        this.near = 1;
         this.strings = strings;
         this.group.name = 'vrroom-xr-panel';
         this.group.visible = false;
@@ -500,13 +505,14 @@ class XrPanels extends XrCard {
         }
         if (this.appear < 1) {
             this.appear = Math.min(1, this.appear + (Number(dt) || 0) / 0.15);
-            const scale = 0.9 + 0.1 * this.appear;
+            const scale = this.near * (0.9 + 0.1 * this.appear);
             this.group.scale.set(scale, scale, scale);
         }
         this.camera.getWorldPosition(this.camerapos);
         this.group.getWorldPosition(this.panelpos);
         if (this.camerapos.distanceTo(this.panelpos) > REPLACE_DISTANCE) {
             this.place();
+            this.group.scale.setScalar(this.near);
         }
     }
 
@@ -871,7 +877,7 @@ class XrPanels extends XrCard {
     }
 
     /**
-     * Put the panel 1.2 m in front of the camera at eye height, facing it.
+     * Put the panel 2 m in front of the camera at eye height, facing it; nearer and smaller before a wall.
      */
     place() {
         const THREE = this.THREE;
@@ -884,8 +890,10 @@ class XrPanels extends XrCard {
             direction.set(0, 0, -1);
         }
         direction.normalize();
-        const target = camerapos.clone().addScaledVector(direction, DISTANCE);
-        target.y = camerapos.y;
+        const spot = (away) => camerapos.clone().addScaledVector(direction, away);
+        const away = roomFor(DISTANCE, (distance) => this.clear(camerapos.toArray(), spot(distance).toArray()));
+        const target = spot(away);
+        this.near = away / DISTANCE;
         this.parent.updateWorldMatrix(true, false);
         this.group.position.copy(this.parent.worldToLocal(target.clone()));
         this.group.updateWorldMatrix(true, false);
@@ -906,7 +914,7 @@ class XrPanels extends XrCard {
         if (!wasopen) {
             this.place();
             this.appear = 0;
-            this.group.scale.set(0.9, 0.9, 0.9);
+            this.group.scale.setScalar(0.9 * this.near);
         }
     }
 

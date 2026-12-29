@@ -112,8 +112,8 @@ final class runtime_test extends \advanced_testcase {
         $this->assertNotEmpty($config['scenes']);
         $this->assertSame('vrroom-graph/1', $config['graph']['schema']);
         $this->assertSame(
-            ['controlsseen' => false, 'invertx' => false, 'inverty' => false, 'locky' => false, 'middlering' => false,
-                'followview' => 0, 'movement' => 'walk', 'autosend' => true],
+            ['controlsseen' => false, 'headsetseen' => false, 'invertx' => false, 'inverty' => false, 'locky' => false,
+                'middlering' => false, 'followview' => 0, 'movement' => 'walk', 'autosend' => true],
             $config['look']
         );
         set_user_preference('mod_vrroom_inverty', 1, $student);
@@ -122,7 +122,7 @@ final class runtime_test extends \advanced_testcase {
         set_user_preference('mod_vrroom_followview', 2, $student);
         set_user_preference('mod_vrroom_autosend', 0, $student);
         $look = $runtime->launch($cm, $attempt, $student)->config['look'];
-        $this->assertSame(['controlsseen' => false, 'invertx' => false, 'inverty' => true, 'locky' => true,
+        $this->assertSame(['controlsseen' => false, 'headsetseen' => false, 'invertx' => false, 'inverty' => true, 'locky' => true,
             'middlering' => true, 'followview' => 2, 'movement' => 'walk', 'autosend' => false], $look);
 
         // The live block (live mode is off in a new activity).

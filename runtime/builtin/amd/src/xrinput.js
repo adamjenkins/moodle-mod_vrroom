@@ -15,7 +15,7 @@
 
 /**
  * WebXR input of the built-in viewer: two controllers with a ray and a reticle, procedural grips,
- * hands drawn as spheres, select (objects, panel buttons, teleport to the floor), walking and snap turn with
+ * hands drawn as spheres, select (objects, panel buttons, teleport to the floor), walking, flying and turning with
  * the thumbsticks, and squeeze to grab objects that can be picked up.
  *
  * Teleporting aims along a parabolic arc with a ring where it lands: on the room's walk mesh when it
@@ -48,12 +48,22 @@ const RAY = 5;
 /** Furthest distance a ray selects (m). */
 const REACH = 30;
 
-/** Thumbstick deflection that turns, and the deflection below which it re-arms. */
+/** Thumbstick deflection to the side that begins to turn: a thumb that pushes ahead is never quite straight. */
+const TURN_DEAD = 0.25;
+
+/** How fast a stick pushed all the way to the side turns (degrees a second). */
+const TURN_SPEED = 90;
+
+/** Somebody who asks for less movement turns in steps (degrees): a push past TURN_ON, armed again under TURN_OFF. */
 const TURN_ON = 0.6;
 const TURN_OFF = 0.3;
-
-/** Snap turn step (degrees). */
 const TURN_STEP = 30;
+
+/** On the stick that turns, a push less than this share of the other axis is only the thumb's slant. */
+const SLANT = 0.5;
+
+/** Nearer than this (m) the dot of a ray is as small in the view as it is there: on the other hand's card it hid the button. */
+const DOT_NEAR = 1.5;
 
 /** Bounds are shrunk by this margin for teleports (m). */
 const MARGIN = 0.3;
@@ -168,8 +178,8 @@ export const sceneryOf = (doc, graph) => {
  * Create the XR input of a rig.
  *
  * Options: getTargets() → Object3D[]; onSelect(object3d|null, controller) → true when handled
- * (null: the ray hit nothing); onTeleport(point); teleportAllowed() → bool (also allows snap
- * turn unless snapAllowed is given); snapAllowed() → bool (snap turn; a 360° photo room allows
+ * (null: the ray hit nothing); onTeleport(point); teleportAllowed() → bool (also allows
+ * turning unless turnAllowed is given); turnAllowed() → bool (a 360° photo room allows
  * turning but no teleport); reach() → metres a ray selects (default 30); onGrabStart(itemid,
  * controller) → bool; onGrabEnd(itemid); onCarry(object, controller, point) → true when a physical thing took the squeeze
  * (carry.js); onLetGo(controller) (that squeeze, or a carrying pinch, ended); onPinch(point, anchor) → true when a
@@ -181,10 +191,10 @@ export const sceneryOf = (doc, graph) => {
  * (arcwall.js); usable(object3d) → whether a trigger does something with it, not only scenery; movement() → 'walk', 'fly'
  * or 'noclip'; flight() → how one flies in this room (flight.js roomFlight(); none: as usual); reducedMotion() → bool;
  * scenery() → Object3D[] among the targets that are only there to be seen: a ray goes through them;
- * onFlyToggle() (the B or Y button was pressed). While flying, the left stick goes up and down and to either side without a turn,
- * the right stick forward and back the way the head looks; its x snap-turns.
- * On foot both sticks are alike, so one hand is enough: forward and back walk the way the head looks, sideways turns, pressed
- * in it is faster. walkAllowed() → bool; walkSpeed(fast) → m/s; walkStep(feet, dx, dz) → [x, y, z] where the feet get to
+ * onFlyToggle() (the B or Y button was pressed). The sticks do the same on foot and in the air: the right one goes forward, back
+ * and to either side, the way the head looks; the left one turns, smoothly, and goes up and down in the air (forward and back on
+ * foot). A single controller goes forward and back and turns. Pressed in, a stick is faster.
+ * walkAllowed() → bool; walkSpeed(fast) → m/s; walkStep(feet, dx, dz) → [x, y, z] where the feet get to
  * (controls.js walkFrom()); onWalk() (a stick begins to walk).
  *
  * @param {Object} THREE three.js namespace (with XRHandModelFactory).
@@ -495,6 +505,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         entry.arc.material.opacity = arc.valid || arc.wall ? 0.9 : 0.5;
         if (arc.wall) {
             entry.reticle.position.copy(entry.controller.worldToLocal(arc.wall.clone()));
+            entry.reticle.scale.setScalar(1);
             entry.reticle.visible = true;
         }
         entry.arc.visible = true;
@@ -531,6 +542,9 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
     // The way ahead while a stick is pushed, in the rig's space (radians), or null. It is where the head looked as the stick was
     // pushed and turns with the body only: the head is free to look round on the way.
     let course = null;
+    // How fast one flies now, and whether the next push to the side turns a step (turnStick()).
+    const throttle = createThrottle(SPEEDUP.headset);
+    let turnready = true;
 
     /**
      * The way ahead, level.
@@ -551,45 +565,97 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         return new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
     };
 
-    /** The next push of a stick goes where the head looks then. */
-    const forgetCourse = () => {
-        const pushed = entries.some(({source}) => source && source.gamepad
-            && (source.gamepad.axes || []).some((value) => Math.abs(value) > STICK_DEAD));
-        if (!pushed) {
-            course = null;
+    /**
+     * What the sticks ask for, both hands together.
+     *
+     * @returns {Object} {aside, ahead (-1 to 1, together no longer than 1), rise (up, flying), turn (to the right), turner (the
+     *     entry whose stick turns, or null), faster (a stick that moves is pressed in)}
+     */
+    const readSticks = () => {
+        const sticks = entries.filter((entry) => entry.source && entry.pointer && entry.source.gamepad).map((entry) => {
+            const {axes = [], buttons = []} = entry.source.gamepad;
+            const [x, y] = axes.length >= 4 ? [axes[2], axes[3]] : [axes[0] || 0, axes[1] || 0];
+            return {entry: entry, left: entry.source.handedness === 'left', x: x, y: y,
+                pressed: !!(buttons[STICK_BUTTON] && buttons[STICK_BUTTON].pressed)};
+        });
+        const asked = {aside: 0, ahead: 0, rise: 0, turn: 0, turner: null, faster: false};
+        const goer = sticks.find((stick) => !stick.left) || sticks[0];
+        const turner = sticks.find((stick) => stick !== goer) || goer;
+        if (!goer) {
+            return asked;
+        }
+        const alone = goer === turner;
+        // Straight, for the thumb's slant, on a stick that turns too.
+        const straight = ({x, y}) => (Math.abs(y) > STICK_DEAD && Math.abs(y) > SLANT * Math.abs(x) ? -y : 0);
+        const far = Math.hypot(goer.x, goer.y);
+        if (alone) {
+            asked.ahead = straight(goer);
+        } else if (far > STICK_DEAD) {
+            asked.aside = goer.x / Math.max(1, far);
+            asked.ahead = -goer.y / Math.max(1, far);
+        }
+        const other = alone ? 0 : straight(turner);
+        if (isFlying()) {
+            asked.rise = other;
+        } else if (!asked.aside && !asked.ahead) {
+            asked.ahead = other;
+        }
+        // Where nobody goes anywhere (a 360° photo), either stick turns.
+        const turns = !teleportAllowed() && Math.abs(goer.x) > Math.abs(turner.x) ? goer : turner;
+        asked.turner = turns.entry;
+        asked.turn = Math.abs(turns.x) > SLANT * Math.abs(turns.y) ? turns.x : 0;
+        asked.faster = (goer.pressed && far > STICK_DEAD) || (turner.pressed && !!other);
+        return asked;
+    };
+
+    /**
+     * Turn with the stick: smoothly, faster the further it is pushed; in steps for somebody who asks for less movement.
+     *
+     * @param {Object} asked readSticks()
+     * @param {number} dt Seconds.
+     */
+    const turnStick = (asked, dt) => {
+        const push = Math.abs(asked.turn);
+        if (!asked.turner || !turnAllowed()) {
+            return;
+        }
+        if (typeof options.reducedMotion === 'function' && options.reducedMotion()) {
+            if (turnready && push > TURN_ON) {
+                turnready = false;
+                api.turn(-Math.sign(asked.turn) * TURN_STEP);
+            } else if (push < TURN_OFF) {
+                turnready = true;
+            }
+            return;
+        }
+        if (push > TURN_DEAD) {
+            const share = Math.min(1, (push - TURN_DEAD) / (1 - TURN_DEAD));
+            api.turn(-Math.sign(asked.turn) * share * TURN_SPEED * Math.min(0.1, dt));
         }
     };
 
     /**
-     * Fly with the sticks: the left one goes up (forward) and down, and to either side without a turn; the right one goes forward
-     * and back the way the head looked as it was pushed, level. Pressing a stick in flies faster. Kept inside the flight box
-     * (see controls.js);
-     * no collisions.
+     * Fly with the sticks: level, the way the head looked as the stick was pushed, and to either side; and up and down.
+     * Kept inside the flight box (see controls.js); no collisions.
      *
-     * @param {Object} entry Controller entry.
-     * @param {Object} gamepad Its Gamepad (xr-standard: thumbstick axes 2 and 3).
-     * @param {boolean} left Whether it is the left hand.
+     * @param {Object} asked readSticks()
      * @param {number} dt Seconds.
      */
-    const flyStick = (entry, gamepad, left, dt) => {
-        const x = Math.abs(gamepad.axes[2]) > STICK_DEAD ? gamepad.axes[2] : 0;
-        const y = Math.abs(gamepad.axes[3]) > STICK_DEAD ? gamepad.axes[3] : 0;
-        const press = gamepad.buttons && gamepad.buttons.length > STICK_BUTTON ? gamepad.buttons[STICK_BUTTON] : null;
+    const flySticks = (asked, dt) => {
         const seconds = Math.min(0.1, Math.max(0, dt));
         const gentle = typeof options.reducedMotion === 'function' && !!options.reducedMotion();
-        const step = entry.throttle.step(seconds, !!y || (left && !!x), topSpeed(getFlight(), !!(press && press.pressed), gentle))
+        const level = !!(asked.aside || asked.ahead);
+        const step = throttle.step(seconds, isFlying() && (level || !!asked.rise), topSpeed(getFlight(), asked.faster, gentle))
             * seconds;
-        if (!camera || (!y && !(left && x))) {
+        if (!camera || !isFlying() || !(level || asked.rise)) {
             return;
         }
-        const ahead = wayAhead();
-        if (left) {
-            rig.position.y -= y * step;
-            rig.position.x -= ahead.z * x * step;
-            rig.position.z += ahead.x * x * step;
-        } else {
-            rig.position.addScaledVector(ahead, -y * step);
+        if (level) {
+            const ahead = wayAhead();
+            rig.position.x += (ahead.x * asked.ahead - ahead.z * asked.aside) * step;
+            rig.position.z += (ahead.z * asked.ahead + ahead.x * asked.aside) * step;
         }
+        rig.position.y += asked.rise * step;
         clampFlight();
         rig.updateMatrixWorld(true);
     };
@@ -599,25 +665,18 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
     let running = false;
 
     /**
-     * Walk with the stick pushed furthest forward or back, the way the head looked as it was pushed; walls, people and the
-     * floor's edge stop it.
+     * Walk with the sticks, the way the head looked as they were pushed; walls, people and the floor's edge stop it.
      *
+     * @param {Object} asked readSticks()
      * @param {number} dt Seconds.
      */
-    const walkSticks = (dt) => {
+    const walkSticks = (asked, dt) => {
         const may = typeof options.walkStep === 'function' && !isFlying() && teleportAllowed()
             && (typeof options.walkAllowed !== 'function' || !!options.walkAllowed());
-        const held = may ? entries.filter((entry) => entry.source && entry.pointer && entry.source.gamepad) : [];
-        const pushed = held.map((entry) => {
-            const {axes = [], buttons = []} = entry.source.gamepad;
-            const [x, y] = axes.length >= 4 ? [axes[2], axes[3]] : [axes[0] || 0, axes[1] || 0];
-            // More to the side than ahead: a turn.
-            return {y: Math.abs(y) > STICK_DEAD && Math.abs(y) >= Math.abs(x) ? y : 0,
-                fast: !!(buttons[STICK_BUTTON] && buttons[STICK_BUTTON].pressed)};
-        }).reduce((most, one) => (Math.abs(one.y) > Math.abs(most.y) ? one : most), {y: 0, fast: false});
+        const far = may ? Math.min(1, Math.hypot(asked.aside, asked.ahead)) : 0;
         const was = walking;
-        walking = pushed.y !== 0;
-        running = walking && pushed.fast;
+        walking = far > STICK_DEAD;
+        running = walking && asked.faster;
         if (!walking || !camera) {
             return;
         }
@@ -625,10 +684,10 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             options.onWalk();
         }
         const ahead = wayAhead();
-        const share = Math.min(1, (Math.abs(pushed.y) - STICK_DEAD) / (1 - STICK_DEAD));
-        const step = -Math.sign(pushed.y) * share * options.walkSpeed(pushed.fast) * Math.min(0.1, Math.max(0, dt));
+        const step = (far - STICK_DEAD) / (1 - STICK_DEAD) / far * options.walkSpeed(asked.faster) * Math.min(0.1, Math.max(0, dt));
         const head = getHead();
-        const [x, y, z] = options.walkStep([head.x, rig.position.y, head.z], ahead.x * step, ahead.z * step);
+        const [x, y, z] = options.walkStep([head.x, rig.position.y, head.z],
+            (ahead.x * asked.ahead - ahead.z * asked.aside) * step, (ahead.z * asked.ahead + ahead.x * asked.aside) * step);
         rig.position.x += x - head.x;
         rig.position.z += z - head.z;
         // The floor is followed softly (followFloor()), but never far behind: on stairs taken at a run it would be lost.
@@ -668,7 +727,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         rig.updateMatrixWorld(true);
     };
 
-    const snapAllowed = () => (typeof options.snapAllowed === 'function' ? !!options.snapAllowed() : teleportAllowed());
+    const turnAllowed = () => (typeof options.turnAllowed === 'function' ? !!options.turnAllowed() : teleportAllowed());
     const reach = () => {
         const value = typeof options.reach === 'function' ? Number(options.reach()) : NaN;
         return Number.isFinite(value) && value > 0 ? value : REACH;
@@ -687,6 +746,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             entry.line.visible = true;
             entry.line.scale.z = hit.distance;
             entry.reticle.position.set(0, 0, -hit.distance + 0.005);
+            entry.reticle.scale.setScalar(Math.max(0.1, Math.min(1, hit.distance / DOT_NEAR)));
             entry.reticle.visible = true;
             drawArc(entry, null);
         } else if (teleportAllowed()) {
@@ -703,47 +763,6 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         return hit ? hit.object : null;
     };
 
-    /**
-     * Snap turn by a stick's x axis (a turn per push past TURN_ON, re-armed under TURN_OFF).
-     *
-     * @param {Object} entry The controller entry.
-     * @param {Object} gamepad Its gamepad.
-     */
-    const snapTurn = (entry, gamepad) => {
-        const [x, y] = gamepad.axes.length >= 4 ? [gamepad.axes[2], gamepad.axes[3]] : gamepad.axes;
-        // More ahead than to the side is a way to go; a turn is for a stick pushed aside.
-        if (entry.turnready && Math.abs(x) > TURN_ON && Math.abs(x) > Math.abs(y || 0)) {
-            entry.turnready = false;
-            api.turn(x > 0 ? -TURN_STEP : TURN_STEP);
-        } else if (Math.abs(x) < TURN_OFF) {
-            entry.turnready = true;
-        }
-    };
-
-    /**
-     * One controller's buttons and sticks: the fly button, flying, and snap turn.
-     *
-     * @param {Object} entry The controller entry.
-     * @param {number} dt Seconds since the last frame.
-     */
-    const readSticks = (entry, dt) => {
-        const gamepad = entry.source.gamepad;
-        if (!gamepad) {
-            return;
-        }
-        const flying = isFlying();
-        const left = entry.source.handedness === 'left';
-        flyButton(entry, gamepad);
-        const axes = gamepad.axes || [];
-        if (flying && axes.length >= 4) {
-            flyStick(entry, gamepad, left, dt);
-        }
-        // While flying the left stick flies, so only the right one snap-turns.
-        if (axes.length && snapAllowed() && !(flying && left)) {
-            snapTurn(entry, gamepad);
-        }
-    };
-
     const api = {
         /**
          * Whether the visitor flies faster now than one does in a usual room: the edge of the view is dimmed then, as on a ride.
@@ -751,7 +770,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
          * @returns {boolean}
          */
         isFast() {
-            return isFlying() && getFlight().speed > FLIGHT.speed && entries.some((entry) => entry.throttle.now() > FLIGHT.speed);
+            return isFlying() && getFlight().speed > FLIGHT.speed && throttle.now() > FLIGHT.speed;
         },
 
         /** @returns {boolean} Whether a stick pressed in walks the visitor now: the edge of the view is dimmed then too. */
@@ -840,7 +859,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         },
 
         /**
-         * Update rays, reticles and snap turn.
+         * Update rays and reticles, and go where the sticks say.
          *
          * @param {number} dt Seconds since the last frame.
          */
@@ -855,9 +874,6 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             const pointed = [];
             entries.forEach((entry) => {
                 readPinch(entry);
-                if (!entry.source || !entry.pointer || !isFlying()) {
-                    entry.throttle.step(0, false, 0);
-                }
                 if (!entry.source || !entry.pointer) {
                     entry.reticle.visible = false;
                     drawArc(entry, null);
@@ -867,10 +883,18 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
                 if (object) {
                     pointed.push(object);
                 }
-                readSticks(entry, dt);
+                if (entry.source.gamepad) {
+                    flyButton(entry, entry.source.gamepad);
+                }
             });
-            walkSticks(dt);
-            forgetCourse();
+            const asked = readSticks();
+            if (!asked.aside && !asked.ahead) {
+                // The next push of a stick goes where the head looks then.
+                course = null;
+            }
+            turnStick(asked, dt);
+            flySticks(asked, dt);
+            walkSticks(asked, dt);
             if (options.onPoint) {
                 options.onPoint(pointed);
             }
@@ -1092,8 +1116,8 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         const anchor = new THREE.Object3D();
         anchor.name = 'vrroom-xr-pinch';
         rig.add(anchor);
-        const entry = {controller, grip, hand, line, reticle, gripmesh, handmodel, source: null, grabbed: null, turnready: true,
-            pointer: false, arc, arcring, arcpoints, headroom: null, flypressed: false, throttle: createThrottle(SPEEDUP.headset),
+        const entry = {controller, grip, hand, line, reticle, gripmesh, handmodel, source: null, grabbed: null,
+            pointer: false, arc, arcring, arcpoints, headroom: null, flypressed: false,
             pinch: {anchor: anchor, closed: false, carrying: false, ended: 0}};
         entries.push(entry);
 

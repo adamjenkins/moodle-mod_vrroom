@@ -54,6 +54,7 @@ import {createXrPanels, openWhenReady} from 'vrroomruntime_builtin/xrpanel';
 import {createXrTalk} from 'vrroomruntime_builtin/xrtalk';
 import {createXrBag, openInRoom} from 'vrroomruntime_builtin/xrbag';
 import {createWristHolder} from 'vrroomruntime_builtin/xrwrist';
+import {WORDS as MENUWORDS, createXrMenu} from 'vrroomruntime_builtin/xrmenu';
 import {createNotes} from 'vrroomruntime_builtin/notes';
 import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
@@ -174,6 +175,12 @@ const SHOWN_CARRY = ['carryheld', 'carrysomeonehas', 'carrynothing', 'carryempty
 const LARGE_PIECE = 12000;
 /** How often the wrist panel is refreshed (s). */
 const WRIST_INTERVAL = 0.5;
+
+/** How far before a visitor in a headset their own avatar dances (m): as far as there is room. */
+const MIRROR = [2.2, 1.6, 1.1];
+
+/** How long a headset says how one moves now (s). */
+const PACE_SAID = 2.5;
 
 /** @var {number} How often (ms) the room's text screens are looked at again (the room clock and the scene's conditions). */
 const ROOM_CLOCK_MS = 250;
@@ -807,6 +814,12 @@ const run = (p) => { // eslint-disable-line complexity
     let xrtalk = null;
     // What the student carries, there (xrbag.js).
     let xrbag = null;
+    // The hand's menu there (xrmenu.js), what its button of the things carried says, whether the list view was chosen in it, and
+    // whether the visitor has closed the guide to the controllers.
+    let xrmenu = null;
+    let bagword = '';
+    let tolist = false;
+    let guideseen = !!(config.look && config.look.headsetseen);
     let wrist = null;
     let wristclock = 0;
     let wristholder = null;
@@ -1131,6 +1144,10 @@ const run = (p) => { // eslint-disable-line complexity
             xrbag.dispose();
             xrbag = null;
         }
+        if (xrmenu) {
+            xrmenu.dispose();
+            xrmenu = null;
+        }
     };
 
     /** Open or close the bag in the room. @returns {boolean} whether there is one (in XR). */
@@ -1166,7 +1183,8 @@ const run = (p) => { // eslint-disable-line complexity
 
     const ensureXrPanels = () => {
         if (!xrpanelspromise) {
-            xrpanelspromise = createXrPanels(THREE, {parent: scene3, camera: camera, session: session})
+            xrpanelspromise = createXrPanels(THREE, {parent: scene3, camera: camera, session: session,
+                clear: openBetween})
                 .then((created) => {
                     if (stopped) {
                         created.dispose();
@@ -3200,19 +3218,27 @@ const run = (p) => { // eslint-disable-line complexity
         }
         fadeAround(() => placeAtSpawn(null, landing));
     };
-    /**
-     * VR: the B / Y button goes round the flights the activity allows as F does (fly, then fly through walls), then lands,
-     * settling on the floor below.
-     */
-    const vrFlyToggle = () => {
-        const next = controls.nextFlight();
-        if (next !== 'walk') {
-            // Remembered only when it took off (a walking-only activity keeps the visitor walking, and their choice).
-            if (controls.setMovement(next, false) !== 'walk') {
-                rememberPace(next);
-            }
-            return;
+    /** Say in a headset how one moves now: the page's button is not seen there. */
+    const sayPace = () => {
+        const pace = controls.getPace();
+        if (xrtalk) {
+            getString(STATEWORDS[pace] || 'movewalk', 'vrroomruntime_builtin')
+                .then((word) => (xrtalk ? xrtalk.say(word, PACE_SAID) : undefined)).catch((error) => Log.debug(error));
         }
+    };
+    /**
+     * VR: take off, or change between the ways to fly.
+     *
+     * @param {string} next 'fly' or 'noclip'
+     */
+    const vrTakeOff = (next) => {
+        // Remembered only when it took off (a walking-only activity keeps the visitor walking, and their choice).
+        if (controls.setMovement(next, false) !== 'walk') {
+            rememberPace(next);
+        }
+    };
+    /** VR: settle on the floor below. */
+    const vrLand = () => {
         // Landing in a headset: back to the pace on foot the visitor had (running is kept for the screen).
         controls.setMovement('walk', false);
         rememberPace(controls.getPace());
@@ -3229,6 +3255,34 @@ const run = (p) => { // eslint-disable-line complexity
         } else {
             goHome(true);
         }
+    };
+    /**
+     * VR: the B / Y button goes round the flights the activity allows as F does (fly, then fly through walls), then lands.
+     */
+    const vrFlyToggle = () => {
+        const next = controls.nextFlight();
+        if (next === 'walk') {
+            vrLand();
+        } else {
+            vrTakeOff(next);
+        }
+        sayPace();
+    };
+    /**
+     * VR: the pace chosen in the hand's menu.
+     *
+     * @param {string} pace 'walk', 'run', 'fly' or 'noclip'
+     */
+    const vrChoosePace = (pace) => {
+        if (pace === 'fly' || pace === 'noclip') {
+            vrTakeOff(pace);
+            return;
+        }
+        if (controls.getMovement() !== 'walk') {
+            vrLand();
+        }
+        controls.setPace(pace);
+        rememberPace(pace);
     };
     // The chosen pace from the start: running at once; flying once the visitor is at a start point.
     const startPace = () => {
@@ -3356,6 +3410,17 @@ const run = (p) => { // eslint-disable-line complexity
         announce: (text) => announce(root, text),
         strings: selfstrings,
         standing: () => ({position: controls.getPosition(), yaw: controls.getLook().yaw}),
+        mirror: () => {
+            const yaw = userYaw();
+            const [x, y, z] = walkerFeet();
+            const spot = (away) => [x - Math.sin(yaw) * away, y, z - Math.cos(yaw) * away];
+            const chest = ([a, b, c]) => [a, b + CHEST, c];
+            const away = MIRROR.find((far) => openBetween(chest([x, y, z]), chest(spot(far)))) || MIRROR[MIRROR.length - 1];
+            const at = spot(away);
+            const walk = currentWalk();
+            const floor = walk && controls.getMovement() === 'walk' ? walk.heightBelow(at[0], at[2], y + 0.3) : null;
+            return {position: [at[0], floor === null || y - floor > 1 ? y : floor, at[2]], yaw: yaw + Math.PI};
+        },
         flying: () => controls.getMovement() !== 'walk',
         // The fly mode (the own avatar's cape and ghost) and how solid the ghost is (the site's setting).
         movement: () => controls.getMovement(),
@@ -3416,7 +3481,7 @@ const run = (p) => { // eslint-disable-line complexity
         avatars: () => avatars || null,
         selfview: selfview,
         seated: () => seats.current() > 0,
-        position: () => controls.getPosition(),
+        position: () => walkerFeet(),
         walking: () => controls.getRoute() !== null,
         handUp: () => !!(hands && hands.state().mine),
         loadMotion: () => new Promise((resolve, reject) => {
@@ -5091,6 +5156,27 @@ const run = (p) => { // eslint-disable-line complexity
     };
 
     /**
+     * A select on a button of the wrist.
+     *
+     * @param {Object} object The object selected.
+     * @returns {boolean} Whether it was one.
+     */
+    const selectWrist = (object) => {
+        if (wrist.isMenu(object) && xrmenu) {
+            xrmenu.open();
+            return true;
+        }
+        if (wrist.isBag(object)) {
+            return toggleXrBag();
+        }
+        if (wrist.isExit(object)) {
+            xr.exit();
+            return true;
+        }
+        return false;
+    };
+
+    /**
      * A select on what floats over the room in XR: the panels, the wrist's exit, and in a headset the slides, seats,
      * screens and exhibits.
      *
@@ -5101,17 +5187,10 @@ const run = (p) => { // eslint-disable-line complexity
         if (personview && personview.selectXr(object)) {
             return true;
         }
-        if ((xrpanels && xrpanels.select(object)) || (xrtalk && xrtalk.select(object))) {
+        if ([xrpanels, xrtalk, xrbag, xrmenu].some((card) => card && card.select(object))) {
             return true;
         }
-        if (xrbag && xrbag.select(object)) {
-            return true;
-        }
-        if (wrist && wrist.isBag(object)) {
-            return toggleXrBag();
-        }
-        if (wrist && wrist.isExit(object)) {
-            xr.exit();
+        if (wrist && selectWrist(object)) {
             return true;
         }
         return xrmode === 'vr' && (slides.select(object) || seats.select(object) || screens.select(object)
@@ -5157,6 +5236,9 @@ const run = (p) => { // eslint-disable-line complexity
                 if (xrbag) {
                     targets.push(...xrbag.getTargets());
                 }
+                if (xrmenu) {
+                    targets.push(...xrmenu.getTargets());
+                }
                 targets.push(...characters.rayTargets());
                 if (wrist) {
                     targets.push(...wrist.getTargets());
@@ -5198,7 +5280,7 @@ const run = (p) => { // eslint-disable-line complexity
             onWalk: () => ownMoved(),
             onSelect: (object) => onXrSelect(object),
             // A button that is pointed at shows it, and so does the name of somebody.
-            onPoint: (objects) => [xrtalk, xrpanels, xrbag, characters].forEach((shown) => shown && shown.point(objects)),
+            onPoint: (objects) => [xrtalk, xrpanels, xrbag, xrmenu, characters].forEach((shown) => shown && shown.point(objects)),
             // The landing point of the teleport arc: on the walk mesh (any level) or the floor at y = 0.
             onTeleport: (point) => {
                 const chest = walkerChest();
@@ -5212,9 +5294,9 @@ const run = (p) => { // eslint-disable-line complexity
                 const stair = controls.stairAt(point);
                 return stair ? stairTarget(stair, controls.getPosition(), point).goal : null;
             },
-            // A photo room allows snap turn but no teleport.
+            // A photo room allows turning but no teleport.
             teleportAllowed: () => xrmode === 'vr' && !switching && !isPanorama(),
-            snapAllowed: () => xrmode === 'vr' && !switching,
+            turnAllowed: () => xrmode === 'vr' && !switching,
             reach: () => (isPanorama() ? PANORAMA_REACH : XR_REACH),
             bounds: () => current.handle.environment.bounds,
             onGrabStart: (itemid) => {
@@ -5242,6 +5324,106 @@ const run = (p) => { // eslint-disable-line complexity
         return xrinput;
     };
 
+    // The words of the hand's menu (xrmenu.js), there before a headset can go on.
+    const menuwords = {};
+    getStrings(MENUWORDS.map((key) => ({key: key, component: 'vrroomruntime_builtin'}))).then((texts) => {
+        MENUWORDS.forEach((key, i) => {
+            menuwords[key] = texts[i];
+        });
+        return undefined;
+    }).catch((error) => Log.debug(error));
+    /**
+     * Where one is put to do a task: before its station or thing, looking at it.
+     *
+     * @param {string} id The task's.
+     * @returns {Object|null} {target: [x, y, z], look: [x, y, z]|null}
+     */
+    const taskSpot = (id) => {
+        const task = session.getState().objectives.find((one) => one.id === id);
+        const spot = task && !isPanorama()
+            ? placeOfObjective(THREE, current.doc, current.handle, task, walkerFeet()) : null;
+        return spot ? {target: spot.position, look: spot.face || null} : null;
+    };
+    /**
+     * "Take me there" in a headset: a jump, in a short fade.
+     *
+     * @param {string} id The task's.
+     */
+    const jumpToTask = (id) => {
+        const place = taskSpot(id);
+        if (!place || carriedAlong() || !characters.tour.stepOff()) {
+            return;
+        }
+        const {target, look} = place;
+        const toward = (from) => (look ? Math.atan2(-(look[0] - from[0]), -(look[2] - from[2])) : userYaw()) / DEG;
+        const spot = controls.findStart(target, toward(target), {maxradius: 1.5});
+        const position = spot && spot.free && spot.position ? spot.position : target;
+        jumpTo(position, toward(position), true);
+    };
+    /** @returns {Object[]} The tasks as the hand's menu lists them, as the page does (panels.js). */
+    const menuTasks = () => {
+        const state = session.getState();
+        const kept = typeof session.hidesLocked === 'function' && session.hidesLocked();
+        return state.objectives.filter((one) => !state.hidden.has(one.id) && !(kept && one.status === 'locked')).map((one) => {
+            const hints = session.getHints(one.id);
+            const used = hints ? hints.used : [];
+            const open = one.status === 'available';
+            return {id: one.id, title: plainText(one.title || ''), status: one.status, hints: used.map((hint) => hint.text),
+                hint: open && !!hints && used.length < hints.total && !session.preview && !session.closed};
+        });
+    };
+    /** The page's microphone button in a live room, which the hand's menu presses. @returns {Object|null} */
+    const micButton = () => {
+        const button = root.querySelector('[data-action="vrroom-hud-mic"]');
+        return p.live && p.live.isJoined() && button && !button.disabled ? button : null;
+    };
+    /**
+     * The hand's menu of this session, and the guide before somebody who has not closed it yet.
+     *
+     * @param {string} mode 'vr' or 'mr'
+     */
+    const openXrMenu = (mode) => {
+        xrmenu = createXrMenu(THREE, {hand: wrist.object, parent: scene3, camera: camera, floor: () => walkerFeet()[1],
+            taken: () => openInRoom(xrtalk, xrpanels), clear: openBetween, words: menuwords,
+            onOpen: (open) => (wrist ? wrist.putAway(open) : undefined),
+            controls: () => {
+                const held = xrinput.getHands();
+                return {hands: held.length, left: held.length === 1 && held[0].handedness === 'left',
+                    moves: mode === 'vr' && !isPanorama(), flies: controls.getAllowedMovement().length > 1};
+            },
+            paces: () => (mode === 'vr' && !isPanorama() ? PACES.filter((pace) => controls.nearestPace(pace) === pace) : []),
+            pace: () => controls.getPace(), choosePace: vrChoosePace,
+            tasks: menuTasks, takeThere: jumpToTask,
+            mayGo: (id) => mode === 'vr' && !!taskSpot(id) && session.getState().objectives.some((one) => one.id === id
+                && one.status === 'available'),
+            askHint: (id) => session.requestHint(id).catch((error) => session.reportError(error)),
+            bag: () => (inventory ? bagword : ''), openBag: () => xrbag.open(),
+            muted: () => isMuted(), mute: (on) => setMuted(on),
+            mayDance: () => !!dance && dance.allowed(),
+            moves: () => dance.offer().then(({moves, note}) => Promise.all([moves,
+                note ? getString(note, 'vrroomruntime_builtin') : ''])).then(([moves, note]) => ({moves: moves, note: note})),
+            dance: (name) => dance.act(name).then((why) => (why ? getString(why, 'vrroomruntime_builtin') : '')),
+            dancing: () => !!dance && dance.dancing(), stopDance: () => dance.stop(),
+            mic: () => {
+                const button = micButton();
+                return button ? {label: button.title, on: button.getAttribute('aria-pressed') === 'true'} : null;
+            },
+            toggleMic: () => micButton() && micButton().click(),
+            home: mode === 'vr' ? () => goHome() : null,
+            list: () => {
+                tolist = true;
+                xr.exit();
+            },
+            exit: () => xr.exit(),
+            seen: () => {
+                guideseen = true;
+                Promise.resolve(setUserPreference('mod_vrroom_headsetseen', 1)).catch((error) => Log.debug(error));
+            }});
+        if (!guideseen) {
+            xrmenu.showGuide();
+        }
+    };
+
     // The wrist panel: required tasks done and time left.
     const updateWrist = () => {
         if (!wrist) {
@@ -5260,7 +5442,10 @@ const run = (p) => { // eslint-disable-line complexity
         }
         if (inventory) {
             getString('inventorybutton', 'vrroomruntime_builtin', session.getItems().length)
-                .then((label) => (wrist ? wrist.setBag(label) : undefined)).catch((e) => Log.debug(e));
+                .then((label) => {
+                    bagword = label;
+                    return wrist ? wrist.setBag(label) : undefined;
+                }).catch((e) => Log.debug(e));
         }
         Promise.all(requests).then((lines) => {
             if (wrist) {
@@ -5343,6 +5528,9 @@ const run = (p) => { // eslint-disable-line complexity
             panels.close();
             roleplay.hide();
             leaveZones();
+            if (dance) {
+                dance.stop();
+            }
             session.setChannel(`builtin-${mode}`);
             stage.classList.add('vrroom-xr');
             stage.classList.toggle('vrroom-xr-overlay', mode === 'ar' && xr.domOverlay);
@@ -5360,7 +5548,7 @@ const run = (p) => { // eslint-disable-line complexity
                 avatars.setMode(mode);
             }
             if (mode === 'vr' || mode === 'mr') {
-                wrist = createWristPanel(THREE, {exitlabel: strings.exitxr, bag: !!inventory});
+                wrist = createWristPanel(THREE, {exitlabel: strings.exitxr, menulabel: menuwords.xrmenu, bag: !!inventory});
                 wristholder = createWristHolder(THREE, {rig: rig, camera: camera, board: wrist.object,
                     hands: () => xrinput.getHands()});
                 updateWrist();
@@ -5373,8 +5561,11 @@ const run = (p) => { // eslint-disable-line complexity
             }
             if (inventory) {
                 xrbag = createXrBag(THREE, {parent: scene3, camera: camera, floor: () => walkerFeet()[1],
-                    items: () => session.getItems(), taken: () => openInRoom(xrtalk, xrpanels), clear: openBetween,
+                    items: () => session.getItems(), taken: () => openInRoom(xrtalk, xrpanels, xrmenu), clear: openBetween,
                     words: () => inventory.words()});
+            }
+            if (wrist) {
+                openXrMenu(mode);
             }
             ensureXrPanels().then(() => {
                 if (xrmode && !placed) {
@@ -5398,6 +5589,9 @@ const run = (p) => { // eslint-disable-line complexity
                 xrinput.releaseAll();
             }
             endXrTalk();
+            if (dance) {
+                dance.stop();
+            }
             if (xrpanels) {
                 xrpanels.close();
             }
@@ -5431,6 +5625,11 @@ const run = (p) => { // eslint-disable-line complexity
             }
             resize();
             canvas.focus({preventScroll: true});
+            const list = tolist ? root.querySelector('[data-action="vrroom-switch-list"]') : null;
+            tolist = false;
+            if (list) {
+                list.click();
+            }
         },
     });
 
@@ -6188,7 +6387,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (xrinput) {
             xrinput.update(dt);
         }
-        [xrtalk, xrpanels, xrbag].forEach((shown) => shown && shown.update(dt));
+        [xrtalk, xrpanels, xrbag, xrmenu].forEach((shown) => shown && shown.update(dt));
         if (wristholder) {
             wristholder.update();
         }
@@ -6388,6 +6587,11 @@ const run = (p) => { // eslint-disable-line complexity
         xrTalk: () => (xrtalk ? xrtalk.state() : null),
         // And the bag there (xrbag.js).
         xrBag: () => (xrbag ? xrbag.state() : null),
+        // And the hand's menu and the guide to the controllers (xrmenu.js).
+        xrMenu: () => (xrmenu ? xrmenu.state() : null),
+        // The Menu button on the wrist, where it is in the room.
+        xrWrist: () => (wrist ? {menu: wrist.getTargets().filter((mesh) => wrist.isMenu(mesh))
+            .map((mesh) => mesh.getWorldPosition(new THREE.Vector3()).toArray())[0]} : null),
         xrReach: (point) => rig.worldToLocal(new THREE.Vector3(...point)).toArray(),
         // Stand at a floor position facing a yaw (degrees), as a start point does: for pictures from a set place.
         teleport: (position, yaw) => controls.teleport(position, yaw),

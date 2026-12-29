@@ -92,7 +92,7 @@ test('In a headset the bag is a card before the visitor: each thing with its tex
     assert.ok(['Biscuit\'s card', 'Age: 4', 'Weight: 12 kg'].every((text) => drawn.includes(text)), drawn.join(' | '));
     assert.deepEqual(v.actions(), ['close', 'next']);
     const place = v.middle();
-    assert.ok(place.z < -0.7 && place.z > -1.41 && Math.abs(place.x) < 0.01, 'at arm\'s length, straight ahead');
+    assert.ok(place.z < -1.7 && place.z > -2.41 && Math.abs(place.x) < 0.01, 'a step off, straight ahead');
     for (let i = 0; i < 9 && v.actions().includes('next'); i++) {
         v.press('next');
     }
@@ -123,7 +123,7 @@ test('Beside an open talk neither covers the other, nor the face of who speaks, 
     [0.6, 1, 1.4, 2, 3.5].forEach((far) => [-1, 1].forEach((side) => {
         const from = {eye: [0, 1.6, 0], yaw: 0, floor: 0, head: [0, 1.6, -far]};
         const talk = placeTalk(from, SIZE, () => true, side);
-        const half = Math.atan2(SIZE.width / 2, 1.4);
+        const half = Math.atan2(SIZE.width / 2, 2.4);
         const bag = placeBag({...from, taken: {head: from.head, at: talk.at, side: talk.side, half: half}}, SIZE);
         const [a, b] = [angle(from.eye, talk.at), angle(from.eye, bag.at)];
         assert.ok(Math.abs(a - b) > 2 * half, `apart at ${far} m`);
@@ -131,7 +131,7 @@ test('Beside an open talk neither covers the other, nor the face of who speaks, 
     }));
     // The question's panel, or a talk at the edge of the view: beside it, on the side one looks to.
     const bag = placeBag({eye: [0, 1.6, 0], yaw: 0, floor: 0, taken: {at: [1, 1.6, -1], side: 0, half: 0.3}}, SIZE);
-    assert.ok(angle([0, 1.6, 0], bag.at) > angle([0, 1.6, 0], [1, 1.6, -1]) + 0.3 + Math.atan2(0.38, 1.4));
+    assert.ok(angle([0, 1.6, 0], bag.at) > angle([0, 1.6, 0], [1, 1.6, -1]) + 0.3 + Math.atan2(0.38, 2.4));
 });
 
 test('A talk that begins while the notes are open moves them aside; one that ends leaves them where they are', () => {
