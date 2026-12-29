@@ -350,6 +350,14 @@ export const createWorked = (THREE, env) => {
         things.forEach(({steps}) => steps.stand(''));
     };
 
+    /** Whether the room has started again since it was looked last: then everything stands as at the start. */
+    const lookAnew = () => {
+        if (env.resets() !== rounds) {
+            rounds = env.resets();
+            reset();
+        }
+    };
+
     /** Leave the room: what turns there has stopped for whoever is gone. */
     const leave = () => {
         things.forEach((thing) => {
@@ -371,6 +379,7 @@ export const createWorked = (THREE, env) => {
          * @param {Object} doc The room.
          */
         enter(doc) {
+            lookAnew();
             leave();
             sceneid = String(doc.id);
             const scene = sceneid;
@@ -387,7 +396,8 @@ export const createWorked = (THREE, env) => {
                         env.showLocked(event);
                     }
                 }});
-                const steps = createSteps(spec, {tell: teller.tell, now: now});
+                // (What was under way before the room started again does not arrive, or stop, in the new round.)
+                const steps = createSteps(spec, {tell: (event) => env.resets() === rounds && teller.tell(event), now: now});
                 const kept = left.get(keyOf(spec.id));
                 steps.stand(kept === undefined ? lastDone(spec, before) : kept);
                 things.set(spec.id, {spec: spec, steps: steps, teller: teller, group: null, mover: null, machine: null, glow: null,
@@ -409,10 +419,7 @@ export const createWorked = (THREE, env) => {
             const look = now() - looked >= LOOK_EVERY;
             if (look) {
                 looked = now();
-                if (env.resets() !== rounds) {
-                    rounds = env.resets();
-                    reset();
-                }
+                lookAnew();
             }
             let changed = false;
             things.forEach((thing) => {
@@ -482,6 +489,7 @@ export const createWorked = (THREE, env) => {
          * @returns {boolean} Whether it has a handle
          */
         work(id, act) {
+            lookAnew();
             const thing = things.get(id);
             if (!thing) {
                 return false;

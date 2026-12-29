@@ -232,6 +232,26 @@ test('A pipe that turns has stopped when one leaves the room', () => {
     assert.equal(it.events[2].scene, 'room');
 });
 
+test('A pipe that turns as the room starts again never stops in the new round', () => {
+    const it = room([{id: 'pipe', handle: {...PIPE, runs: 1}}], ['pipe-stopped']);
+    const anew = (round) => {
+        it.resets = round;
+        it.events = [];
+    };
+    it.worked.click('pipe');
+    anew(1);
+    it.worked.enter({id: 'other', interactables: []});
+    assert.deepEqual(it.sent, ['pipe', 'pipe-turning'], 'the first room is shown at once');
+    it.worked.enter(it.doc);
+    it.run(0.5);
+    it.worked.click('pipe');
+    it.sent.length = 0;
+    it.run(0.9);
+    anew(2);
+    it.run(3);
+    assert.deepEqual(it.sent, [], 'a rule starts it again a moment before it stops');
+});
+
 test('Under a hand it glows, and has its own material again afterwards', () => {
     const it = room([{id: 'lever', handle: {...LEVER, part: 'Part'}}]);
     const part = it.part('lever');

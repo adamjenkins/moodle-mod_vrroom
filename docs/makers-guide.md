@@ -771,6 +771,9 @@ no gesture, and neither is a hand that carries something or answers a panel. Som
 - An arm that does not go far enough, or a headset that loses sight of a hand, must cost nothing: no room may be lost because a gesture
   was not seen. The button does the same at any time.
 
+When the room starts again everything of this begins anew without a word: no `-over`, `-level`, `-stopped` or `-off` from the round before
+is heard in the new one. While a cut scene plays nothing of it counts, and what a button holds stays held.
+
 **A shadow play.** One for each room: a lamp, a sheet, and what is held between them. In the room editor it is in the settings of the
 room, under "Shadow play".
 
@@ -787,7 +790,7 @@ room, under "Shadow play".
 | `lamp` | Where the light comes from, in metres |
 | `sheet` | The middle of the sheet, its turn in degrees and its width and height. It can be seen from both sides. The sheet itself is part of the room: this says only where shadows fall |
 | `near` | What is nearer to the lamp than this counts as near, 0.2 to 10 metres. Usually 1.2 |
-| `hands` | What the buttons for bare hands say: `one`, `two` or both |
+| `hands` | What the buttons for bare hands say: `one`, `two` or both. With only `one`, two hands count as one |
 | `things` | At most 12 models or things to pick up, by their ids (at most 38 characters), each with a name for `near`, for `far` or both |
 
 The sheet shows the shadow of the visitor's hands and of whatever they carry, bigger the nearer it is to the lamp. Tracked hands show

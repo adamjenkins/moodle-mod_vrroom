@@ -174,6 +174,11 @@ export const createCaster = (ways, say) => {
     let chosen = false;
     let next = '';
     let lasted = 0;
+    // Two hands are a hand too, where the author has a name for one only.
+    const nameOf = (way) => {
+        const named = way === 'two' && !ways.includes('two') ? 'one' : way;
+        return ways.includes(named) ? named : '';
+    };
     const go = (way) => {
         next = '';
         lasted = 0;
@@ -191,7 +196,7 @@ export const createCaster = (ways, say) => {
             if (chosen) {
                 return;
             }
-            const seen = ways.includes(way) ? way : '';
+            const seen = nameOf(way);
             lasted = seen === next ? lasted + dt : dt;
             next = seen;
             if (seen !== now && lasted >= (seen ? LASTS : GONE) - EPSILON) {

@@ -105,7 +105,7 @@ test('A button holds it there until it is pressed again, whatever is seen', () =
  * @returns {Object}
  */
 const attic = (waits = ALL, events = []) => {
-    const it = {sent: [], said: [], ms: 0, held: true, hidden: false, resets: 0, hands: [], locked: [], shown: []};
+    const it = {sent: [], said: [], ms: 0, held: true, hidden: false, paused: false, resets: 0, hands: [], locked: [], shown: []};
     const root = new THREE.Group();
     const above = new THREE.Group();
     above.add(root);
@@ -120,7 +120,7 @@ const attic = (waits = ALL, events = []) => {
         }, locked: (id) => it.locked.includes(id), showLocked: (id) => it.shown.push(id), hidden: () => it.hidden,
         resets: () => it.resets, said: (text) => it.said.push(text), objectOf: () => it.dog,
         holds: () => (it.held ? [{key: 'dog'}] : []), heldObject: () => it.dog,
-        pose: () => ({hands: it.hands}), root: () => root, eyes: () => it.eyes, paused: () => false, now: () => it.ms});
+        pose: () => ({hands: it.hands}), root: () => root, eyes: () => it.eyes, paused: () => it.paused, now: () => it.ms});
     it.play.enter(SCENE);
     it.at = (place, seconds = 1) => {
         it.dog.position.set(...place);
@@ -145,6 +145,49 @@ test('A cut-out carried into the light: near, far, and out of it', () => {
     assert.deepEqual(it.heard(), ['beam-dog-off']);
     it.at([0, 1.5, 2.5]);
     assert.deepEqual(it.heard(), [], 'what only stands there was not held there');
+});
+
+test('Two hands are a hand too where only that has a name', () => {
+    const said = [];
+    const one = createCaster(['one'], (what) => said.push(what));
+    one.step('one', 1);
+    one.step('two', 1);
+    one.step('two', 1);
+    assert.deepEqual(said, ['one']);
+    const two = createCaster(['two'], (what) => said.push(what));
+    two.step('one', 2);
+    assert.deepEqual(said, ['one'], 'one hand is not two');
+});
+
+test('When the room starts again the light is empty, without a word; a cut scene changes nothing', () => {
+    const it = attic();
+    it.at([0, 1.5, 2.5]);
+    assert.deepEqual(it.heard(), ['beam-dog-near']);
+    it.play.forget();
+    it.held = false;
+    it.at([4, 1.5, 2]);
+    assert.deepEqual(it.heard(), [], 'the viewer says so');
+    it.held = true;
+    it.at([0, 1.5, 2.5]);
+    assert.deepEqual(it.heard(), ['beam-dog-near']);
+    it.resets = 1;
+    it.held = false;
+    it.at([4, 1.5, 2]);
+    assert.deepEqual(it.heard(), [], 'a rule did it');
+    it.play.choose('dog:near');
+    assert.deepEqual(it.heard(), ['beam-dog-near']);
+    it.resets = 2;
+    it.play.enter(SCENE);
+    assert.deepEqual(it.heard(), [], 'and the first room is shown again at once');
+    it.play.update(0.05);
+    it.play.choose('dog:near');
+    it.paused = true;
+    it.eyes.set(0, 1.6, 40);
+    it.at([4, 1.5, 2]);
+    it.paused = false;
+    it.eyes.set(0, 1.6, 2);
+    it.at([4, 1.5, 2]);
+    assert.deepEqual(it.heard(), ['beam-dog-near'], 'what a button holds there stays while a cut scene looks elsewhere');
 });
 
 test('Bare hands in the light, and none that carry something', () => {

@@ -39,16 +39,20 @@ const GONE = 0.4;
 const STEPS = 0.2;
 const TURNS = 10;
 
+/** @var {number} How often (ms) it is looked whether the room has started anew. */
+const LOOK_EVERY = 500;
+
 /**
  * @param {Object} env {graph, scenes, events() (the attempt's, since the room last started), record(event, scene), locked(id),
  *     showLocked(id), said(text), words: {stop}, pose() (xrinput.js getPose(); null on a screen, and where only buttons count),
  *     paused() (a cut scene, a room that changes), inZone(id), there(id) → whether a thing, place or person is there now, at(id) →
  *     [x, z] of it in the space of the pose, or null, asks() → whether something is open that hands answer (a reply, a menu),
  *     feet() → [x, y, z] (in a headset: of its space), yaw() (degrees, on a screen), carried() (by a ride), seated(),
- *     setStance(low, aside) (on a screen only), screen() → whether the room is on a screen, now() (ms; optional)}
+ *     setStance(low, aside) (on a screen only), screen() → whether the room is on a screen, resets(), now() (ms; optional)}
  * @returns {Object}
  */
 export const createGestures = (env) => {
+    const now = typeof env.now === 'function' ? env.now : () => performance.now();
     const asked = askedBy(env.graph, env.scenes);
     let moves = null;
     let list = [];
@@ -58,6 +62,10 @@ export const createGestures = (env) => {
     let bent = '0 0';
     // Where one stood a frame ago.
     let last = null;
+    let looked = -Infinity;
+    let rounds = env.resets();
+    // The room starts again: what went on is over without a word.
+    let isSilent = false;
     const here = (move) => (!move.zone || env.inZone(move.zone)) && (!move.at || env.there(move.at));
 
     /**
@@ -82,7 +90,8 @@ export const createGestures = (env) => {
      * @param {string} event
      */
     const say = (event) => {
-        if (asked(event)) {
+        // (What began before the room started again does not end in the new round.)
+        if (!isSilent && env.resets() === rounds && asked(event)) {
             env.record(event, sceneid);
         }
     };
@@ -98,6 +107,13 @@ export const createGestures = (env) => {
         }
     };
 
+    /** Whether the room has started again since it was looked last: then nothing goes on. */
+    const lookAnew = () => {
+        if (env.resets() !== rounds) {
+            api.forget();
+        }
+    };
+
     const api = {
         /**
          * A room is shown.
@@ -105,6 +121,7 @@ export const createGestures = (env) => {
          * @param {Object} doc The room.
          */
         enter(doc) {
+            lookAnew();
             if (moves) {
                 moves.stop();
                 stand();
@@ -112,7 +129,7 @@ export const createGestures = (env) => {
             sceneid = String(doc.id);
             last = null;
             list = movesOf(doc).filter((move) => moveEvents(move).some(asked));
-            moves = createMoves(list, {say: say, now: typeof env.now === 'function' ? env.now : () => performance.now()});
+            moves = createMoves(list, {say: say, now: now});
             // The page was left with something under way: it is over.
             const before = env.events().filter((event) => event.verb === 'interacted'
                 && (!event.scene || String(event.scene) === sceneid));
@@ -134,6 +151,10 @@ export const createGestures = (env) => {
             if (!list.length) {
                 return;
             }
+            if (now() - looked >= LOOK_EVERY) {
+                looked = now();
+                lookAnew();
+            }
             moves.step(env.paused() ? null : env.pose(), here, dt, {asks: env.asks(), walks: walks(dt), at: env.at});
             if (stood && env.screen() && moves.stance().aside) {
                 const feet = env.feet();
@@ -151,6 +172,7 @@ export const createGestures = (env) => {
          * @param {string} id The gesture's.
          */
         choose(id) {
+            lookAnew();
             const move = list.find((one) => one.id === id);
             if (!move || env.paused()) {
                 return;
@@ -173,13 +195,21 @@ export const createGestures = (env) => {
         shown: () => (moves && !env.paused() ? moves.shown(here) : []).map(({move, on}) => ({id: move.id,
             name: on ? move.after || env.words.stop : move.name})),
 
-        /** The headset is put on or taken off, or the room starts again: nothing goes on. */
+        /** The headset is put on or taken off: what went on is over. */
         stop() {
             if (moves) {
                 moves.stop();
                 moves.forget();
                 stand();
             }
+        },
+
+        /** The room starts again: nothing goes on, without a word. */
+        forget() {
+            isSilent = true;
+            api.stop();
+            isSilent = false;
+            rounds = env.resets();
         },
     };
     return api;

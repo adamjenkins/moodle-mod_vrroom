@@ -51,7 +51,7 @@ const LOOK_EVERY = 500;
  *     locked(id), showLocked(id), hidden(id), resets(), reduced(), said(text), holds(), tip(key, way), lean(key, degrees) (all
  *     three carry.js), pose() (xrinput.js getPose(), or null on a screen), rig (Object3D), eyes() → THREE.Vector3 in the world,
  *     feet() → {at: [x, y, z], yaw (degrees), free (one goes by oneself: no ride, no walk that leads one)}, running() (with a
- *     headset's stick), now() (ms; optional)}
+ *     headset's stick), paused() (a cut scene, a room that changes), now() (ms; optional)}
  * @returns {Object}
  */
 export const createHeldThings = (THREE, env) => {
@@ -61,6 +61,8 @@ export const createHeldThings = (THREE, env) => {
     let sceneid = '';
     let looked = -Infinity;
     let rounds = env.resets();
+    // The room starts again: what went on is over without a word.
+    let isSilent = false;
     // Where one stood a frame ago, on a screen.
     let last = null;
 
@@ -72,6 +74,10 @@ export const createHeldThings = (THREE, env) => {
      * @param {boolean} [pressed] By a button: a task that is still locked says so.
      */
     const tell = (thing, what, pressed = false) => {
+        // (What began before the room started again does not end in the new round.)
+        if (isSilent || env.resets() !== rounds) {
+            return;
+        }
         const event = `${thing.spec.id}-${what}`;
         if (asked(event) && env.record(event, thing.scene) === 'locked' && pressed) {
             env.showLocked(event);
@@ -217,6 +223,13 @@ export const createHeldThings = (THREE, env) => {
 
     const find = (id) => things.find((thing) => thing.spec.id === id);
 
+    /** Whether the room has started again since it was looked last: then nothing goes on. */
+    const lookAnew = () => {
+        if (env.resets() !== rounds) {
+            api.forget();
+        }
+    };
+
     const api = {
         /**
          * A room is shown.
@@ -224,6 +237,7 @@ export const createHeldThings = (THREE, env) => {
          * @param {Object} doc The room.
          */
         enter(doc) {
+            lookAnew();
             things.forEach(end);
             sceneid = String(doc.id);
             last = null;
@@ -249,10 +263,12 @@ export const createHeldThings = (THREE, env) => {
                 things.forEach((thing) => {
                     thing.hidden = env.hidden(thing.spec.id);
                 });
-                if (env.resets() !== rounds) {
-                    rounds = env.resets();
-                    api.reset();
-                }
+                lookAnew();
+            }
+            if (env.paused()) {
+                // The eyes are elsewhere: nothing begins and nothing ends.
+                last = null;
+                return;
             }
             const pose = env.pose();
             const holds = env.holds();
@@ -298,6 +314,7 @@ export const createHeldThings = (THREE, env) => {
          * @param {string} choice tip:<way> or shield:<side>, as in shown().
          */
         choose(id, choice) {
+            lookAnew();
             const thing = find(id);
             const [what, which] = choice.split(':');
             const event = what === 'tip' ? `${id}-tipped-${which}` : `${id}-shield-${which}`;
@@ -335,8 +352,16 @@ export const createHeldThings = (THREE, env) => {
             ...(thing.near && thing.shield ? thing.spec.shield.map((one) => ({id: `shield:${one.side}`, name: one.name,
                 on: thing.shield.side() === one.side})) : [])]})).filter((group) => group.choices.length),
 
-        /** Everything is as at the start. */
+        /** The headset is put on or taken off: what went on is over. */
         reset: () => things.forEach(end),
+
+        /** The room starts again: everything is as at the start, without a word. */
+        forget() {
+            isSilent = true;
+            things.forEach(end);
+            isSilent = false;
+            rounds = env.resets();
+        },
 
         /** The view goes. */
         dispose() {

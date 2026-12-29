@@ -43,7 +43,8 @@ const JAR = {id: 'jar', kind: 'model', name: 'The jar', held: {shield: {left: 'H
  */
 const room = (items, waits, events = []) => {
     const it = {sent: [], ms: 0, holds: [], tipped: [], lean: 0, pose: null, eyes: new THREE.Vector3(0, 1.6, 0), locked: [],
-        shown: [], hidden: new Set(), feet: {at: [0, 0, 0], yaw: 0, free: true}, running: false};
+        shown: [], hidden: new Set(), feet: {at: [0, 0, 0], yaw: 0, free: true}, running: false, resets: 0,
+        paused: false};
     const root = new THREE.Group();
     const objects = new Map(items.map((item) => {
         const object = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial());
@@ -56,7 +57,8 @@ const room = (items, waits, events = []) => {
             it.sent.push(event);
             return 'recorded';
         }, locked: (id) => it.locked.includes(id), showLocked: (id) => it.shown.push(id), hidden: (id) => it.hidden.has(id),
-        resets: () => 0, reduced: () => false, said: () => undefined, holds: () => it.holds, tip: (key, way) => {
+        resets: () => it.resets, paused: () => it.paused, reduced: () => false, said: () => undefined,
+        holds: () => it.holds, tip: (key, way) => {
             it.tipped.push([key, way]);
             return true;
         }, lean: (key, degrees) => {
@@ -160,6 +162,50 @@ test('A hand beside a jar that stands there: a free one, or a button while one i
     it.hidden.add('jar');
     it.run(1);
     assert.deepEqual(it.sent.slice(2), ['jar-shield-left', 'jar-shield-off']);
+});
+
+test('When the room starts again nothing of it ends in the new round; then it can be done anew', () => {
+    const it = room([TRAY, JAR], ['tray-tilted', 'tray-level', 'jar-shield-left', 'jar-shield-off']);
+    it.eyes = new THREE.Vector3(0, 1.6, 0.4);
+    const begin = () => {
+        it.hold(0);
+        it.run(0.5);
+        it.hold(50);
+        it.run(1);
+        it.things.choose('jar', 'shield:left');
+        assert.deepEqual(it.sent.splice(0), ['tray-tilted', 'jar-shield-left']);
+    };
+    begin();
+    it.things.forget();
+    it.holds = [];
+    it.run(1);
+    assert.deepEqual(it.sent, [], 'the viewer says so');
+    begin();
+    it.resets = 1;
+    it.holds = [];
+    it.run(1);
+    assert.deepEqual(it.sent, [], 'a rule did it');
+    begin();
+    it.resets = 2;
+    it.things.enter({id: 'hall', interactables: [TRAY, JAR]});
+    assert.deepEqual(it.sent, [], 'and the first room is shown again at once');
+    begin();
+    it.things.reset();
+    assert.deepEqual(it.sent, ['tray-level', 'jar-shield-off'], 'a headset put on is no new round');
+});
+
+test('In a cut scene, where the eyes are elsewhere, the hand stays beside it', () => {
+    const it = room([JAR], ['jar-shield-left', 'jar-shield-off']);
+    it.eyes = new THREE.Vector3(0, 1.6, 0.4);
+    it.run(0.1);
+    it.things.choose('jar', 'shield:left');
+    it.paused = true;
+    it.eyes = new THREE.Vector3(0, 1.6, 9);
+    it.run(2);
+    it.paused = false;
+    it.eyes = new THREE.Vector3(0, 1.6, 0.4);
+    it.run(1);
+    assert.deepEqual(it.sent, ['jar-shield-left']);
 });
 
 test('What the page was left with is over', () => {

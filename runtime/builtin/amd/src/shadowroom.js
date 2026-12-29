@@ -133,7 +133,7 @@ void main() {
  *     showLocked(id), hidden(id), resets(), said(text), objectOf(id), holds() (carry.js: [{key}]), heldObject(key) → what is
  *     carried, pose() (xrinput.js getPose(); null on a screen, and where only buttons count), root() → the room's root, eyes() →
  *     THREE.Vector3 in the world, paused(), now() (ms; optional)}
- * @returns {Object} {enter(doc), update(dt), choose(choice), shown(), reset(), dispose()}
+ * @returns {Object} {enter(doc), update(dt), choose(choice), shown(), reset(), forget(), dispose()}
  */
 export const createShadowRoom = (THREE, env) => {
     const now = typeof env.now === 'function' ? env.now : () => performance.now();
@@ -158,7 +158,8 @@ export const createShadowRoom = (THREE, env) => {
 
     const tell = (caster, way, pressed) => {
         const event = `${spec.id}-${caster.id}-${way}`;
-        if (asked(event) && env.record(event, sceneid) === 'locked' && pressed) {
+        // (What was in the light before the room started again does not go out of it in the new round.)
+        if (env.resets() === rounds && asked(event) && env.record(event, sceneid) === 'locked' && pressed) {
             env.showLocked(event);
         }
     };
@@ -441,6 +442,13 @@ export const createShadowRoom = (THREE, env) => {
         }
     };
 
+    /** Whether the room has started again since it was looked last: then nothing is in the light. */
+    const lookAnew = () => {
+        if (env.resets() !== rounds) {
+            api.forget();
+        }
+    };
+
     const api = {
         /**
          * A room is shown.
@@ -448,6 +456,7 @@ export const createShadowRoom = (THREE, env) => {
          * @param {Object} doc The room.
          */
         enter(doc) {
+            lookAnew();
             api.reset();
             Array.from(drawn.keys()).forEach(drop);
             spec = shadowOf(doc);
@@ -491,15 +500,14 @@ export const createShadowRoom = (THREE, env) => {
                 casters.forEach((caster) => {
                     caster.hidden = caster.id !== 'hands' && env.hidden(caster.id);
                 });
-                if (env.resets() !== rounds) {
-                    rounds = env.resets();
-                    api.reset();
-                }
+                lookAnew();
             }
             aim();
-            casters.filter((caster) => caster.state.way() && (caster.hidden || (!isNear && caster.state.chosen())))
+            casters.filter((caster) => caster.state.way()
+                && (caster.hidden || (!isNear && !env.paused() && caster.state.chosen())))
                 .forEach((caster) => caster.state.end());
-            play(dt, look);
+            // (Meanwhile a cut scene shows itself, or the room changes: shadows go on falling, and nothing counts.)
+            play(env.paused() ? 0 : dt, look);
         },
 
         /**
@@ -508,6 +516,7 @@ export const createShadowRoom = (THREE, env) => {
          * @param {string} choice <thing>:near, <thing>:far, hands:one or hands:two, as in shown().
          */
         choose(choice) {
+            lookAnew();
             const [id, way] = choice.split(':');
             const caster = casters.find((one) => one.id === id);
             const named = caster && !caster.hidden ? caster.ways.find((one) => one.way === way) : null;
@@ -536,8 +545,14 @@ export const createShadowRoom = (THREE, env) => {
             .flatMap((caster) => caster.ways.map(({way, name}) => ({id: `${caster.id}:${way}`, name: name,
                 on: caster.state.way() === way})))),
 
-        /** Everything is out of the light. */
+        /** Everything is out of the light: the headset is put on or taken off. */
         reset: () => casters.forEach((caster) => caster.state.end()),
+
+        /** The room starts again: nothing is in the light, without a word. */
+        forget() {
+            casters.forEach((caster) => caster.state.clear());
+            rounds = env.resets();
+        },
 
         /** The view goes. */
         dispose() {

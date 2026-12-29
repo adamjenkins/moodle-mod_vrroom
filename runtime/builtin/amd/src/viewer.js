@@ -5902,6 +5902,8 @@ const run = (p) => { // eslint-disable-line complexity
         compile: readyToDraw,
     });
     strikeroom.enter(current.handle, current.doc);
+    // What lies on a hidden thing is not there either.
+    const isGone = (id) => [id, lying.on(id)].some((one) => session.getState().hidden.has(one));
     worked = createWorked(THREE, {
         graph: session.graph,
         scenes: session.scenes || [],
@@ -5911,7 +5913,7 @@ const run = (p) => { // eslint-disable-line complexity
         used: (id) => session.wasUsed(id),
         locked: (id) => session.isObjectLocked(id),
         showLocked: (id) => showLocked(id),
-        hidden: (id) => session.getState().hidden.has(id),
+        hidden: isGone,
         resets: () => session.resets(),
         reduced: () => reducedMotion(),
         said: (text) => announce(root, text),
@@ -5931,7 +5933,7 @@ const run = (p) => { // eslint-disable-line complexity
     const poseNow = () => (xrmode && xrinput && !xrhidden ? xrinput.getPose() : null);
     heldthings = createHeldThings(THREE, Object.assign({
         objectOf: (id) => objectOf(id),
-        hidden: (id) => session.getState().hidden.has(id),
+        hidden: isGone,
         resets: () => session.resets(),
         reduced: () => reducedMotion(),
         holds: () => carry.holds(),
@@ -5943,6 +5945,7 @@ const run = (p) => { // eslint-disable-line complexity
         feet: () => ({at: controls.getPosition(), yaw: controls.getYaw(), free: !xrmode && !switching && !carriedAlong()
             && !cutscene.playing() && !controls.isWalking() && !controls.isMounted() && !controls.isRiding()}),
         running: () => !!xrinput && xrinput.isRunning(),
+        paused: () => !!switching || cutscene.playing(),
     }, deeds));
     heldthings.enter(current.doc);
     /**
@@ -5972,7 +5975,7 @@ const run = (p) => { // eslint-disable-line complexity
         pose: () => (seenFromOutside() ? null : poseNow()),
         paused: () => !!switching || cutscene.playing(),
         inZone: (id) => inside.has(id) || seenFromOutside(),
-        there: (id) => !session.getState().hidden.has(id) && !characters.isHidden(id),
+        there: (id) => !isGone(id) && !characters.isHidden(id),
         at: (id) => {
             const place = placeInRoom(id);
             return place ? rig.worldToLocal(place).toArray().filter((v, axis) => axis !== 1) : null;
@@ -5985,11 +5988,12 @@ const run = (p) => { // eslint-disable-line complexity
         seated: () => seats.current() > 0,
         setStance: (low, aside) => controls.setStance(low, aside, reducedMotion()),
         screen: () => !xrmode,
+        resets: () => session.resets(),
     }, deeds));
     gestures.enter(current.doc);
     shadows = createShadowRoom(THREE, Object.assign({
         objectOf: (id) => objectOf(id),
-        hidden: (id) => session.getState().hidden.has(id),
+        hidden: isGone,
         resets: () => session.resets(),
         holds: () => carry.holds(),
         heldObject: (key) => (physics.get(key) || {object: null}).object,
@@ -6020,6 +6024,7 @@ const run = (p) => { // eslint-disable-line complexity
             ...(moves.length ? [{kind: 'move', id: '', name: '', choices: moves}] : []),
         ];
     };
+    let actionsat = -Infinity;
     const doAction = (kind, id, choice) => {
         if (kind === 'move') {
             gestures.choose(choice);
@@ -6031,7 +6036,6 @@ const run = (p) => { // eslint-disable-line complexity
         actionsat = -Infinity;
     };
     actionbar = createActionBar(region(root, 'vrroom-actionbar'), doAction);
-    let actionsat = -Infinity;
     /** The buttons for what one can do: looked for a few times a second. */
     const updateActions = () => {
         if (performance.now() - actionsat < ACTIONS_EVERY) {
@@ -6300,9 +6304,9 @@ const run = (p) => { // eslint-disable-line complexity
             moving.dispose();
             strikeroom.enter(current.handle, current.doc);
             worked.reset();
-            heldthings.reset();
-            gestures.stop();
-            shadows.reset();
+            heldthings.forget();
+            gestures.forget();
+            shadows.forget();
             notes.forget();
             // The way back to the first room, if there is one, begins only now: what the start says waits for it.
             unseen.arrive();

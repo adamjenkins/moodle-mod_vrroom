@@ -190,7 +190,7 @@ test('A button does it until it is pressed again, whatever the body does, and on
  */
 const room = (gestures, waits, events = []) => {
     const it = {sent: [], stance: [], locked: [], shown: [], feet: [0, 0, 0], zones: new Set(), paused: false,
-        gone: []};
+        gone: [], resets: 0, ms: 0};
     const scene = {id: 'hall', gestures: gestures};
     it.gestures = createGestures({graph: {rules: waits.map((id) => ({on: {id: id}}))}, scenes: [scene], events: () => events,
         record: (event) => {
@@ -199,7 +199,8 @@ const room = (gestures, waits, events = []) => {
         }, locked: (id) => it.locked.includes(id), showLocked: (id) => it.shown.push(id), said: () => undefined,
         words: {stop: 'Stop'}, pose: () => null, paused: () => it.paused, inZone: (id) => it.zones.has(id), feet: () => it.feet,
         there: (id) => !it.gone.includes(id), at: () => null, asks: () => false, yaw: () => 0, carried: () => false,
-        seated: () => false, setStance: (low, aside) => it.stance.push([low, aside]), screen: () => true, now: () => 0});
+        seated: () => false, setStance: (low, aside) => it.stance.push([low, aside]), screen: () => true,
+        resets: () => it.resets, now: () => it.ms});
     it.gestures.enter(scene);
     it.names = () => it.gestures.shown().map((one) => one.name);
     return it;
@@ -237,6 +238,29 @@ test('What is done in a moment is a button that does it again; to what is hidden
     assert.deepEqual(it.stance, [], 'the view stays as it is');
     it.gone = ['flutes'];
     assert.deepEqual(it.names(), ['Raise both arms']);
+});
+
+test('When the room starts again one stands upright, and nothing ends in the new round', () => {
+    const it = room([LEFT], ['left', 'left-over']);
+    const begin = () => {
+        it.gestures.choose('left');
+        assert.deepEqual([it.sent.splice(0), it.stance.pop()], [['left'], [0, 0.35]]);
+    };
+    begin();
+    it.gestures.forget();
+    assert.deepEqual([it.sent, it.stance.pop()], [[], [0, 0]], 'the viewer says so');
+    begin();
+    it.resets = 1;
+    it.ms = 1000;
+    it.gestures.update(0.05);
+    assert.deepEqual([it.sent, it.stance.pop()], [[], [0, 0]], 'a rule did it');
+    begin();
+    it.resets = 2;
+    it.gestures.enter({id: 'hall', gestures: [LEFT]});
+    assert.deepEqual([it.sent, it.stance.pop()], [[], [0, 0]], 'and the first room is shown again at once');
+    begin();
+    it.gestures.stop();
+    assert.deepEqual(it.sent, ['left-over'], 'a headset put on is no new round');
 });
 
 test('Locked it says so; in a cut scene there is none; what the page was left with is over', () => {
