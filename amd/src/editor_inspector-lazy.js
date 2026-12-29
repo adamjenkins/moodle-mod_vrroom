@@ -44,6 +44,7 @@ import {KIND as ROOMLABEL, MAX_COORD, MAX_SIZE, MAX_TEXT, MIN_SIZE, clampSize, s
     from 'mod_vrroom/editor_roomlabels-lazy';
 import {DISC_STRINGS, applyDisc, discFields} from 'mod_vrroom/editor_skydisc-lazy';
 import {STRIKE_STRINGS, applyStrike, strikeFields} from 'mod_vrroom/editor_strikes-lazy';
+import {HANDLE_STRINGS, applyHandle, handleFields, hasHandle, mayHandle} from 'mod_vrroom/editor_handles-lazy';
 import {LINE_STRINGS, applyLine, hasLine, lineFields} from 'mod_vrroom/editor_lines-lazy';
 import {drawHelp} from 'mod_vrroom/editor_help';
 
@@ -84,7 +85,7 @@ const STRINGKEYS = [
     'editorphysicssource', 'editorphysicssource_none', 'editorphysicssource_water', 'editorphysicsplate',
     'editorphysicsplateweight', 'editorphysicsplateopens', 'editorphysicsscenecalm', 'editorphysicscountlarge',
     'editorphysicsgapzero', 'editorguidesroom', 'editorportalbeyond', 'editorportalframe', ...LINE_STRINGS, ...STRIKE_STRINGS,
-    ...DISC_STRINGS,
+    ...DISC_STRINGS, ...HANDLE_STRINGS,
 ];
 
 /** @var {number} Most people a thing too heavy for one may need (scene_validator::MAX_NEEDS). */
@@ -1174,12 +1175,16 @@ const start = (container, model, context, str) => {
         } else if (kind === 'exhibit') {
             fields.push(...exhibitFields(object, scene));
         }
-        if (kind === 'model' && !photo) {
-            // A model goes along a line, or the physics has it: never both.
+        // One thing moves it: a line, the physics or a hand on its handle.
+        const handled = hasHandle(object);
+        if (kind === 'model' && !photo && !handled) {
             fields.push(...lineFields(scene, object, str, {field: field, option: option}));
         }
-        if ((kind === 'grabbable' || kind === 'model') && !photo && !hasLine(object)) {
+        if ((kind === 'grabbable' || kind === 'model') && !photo && !hasLine(object) && !handled) {
             fields.push(...physicsFields(scene, object));
+        }
+        if (!photo && (handled || mayHandle(Object.assign({kind: kind}, object)))) {
+            fields.push(...handleFields(scene, object, str, {field: field, option: option}));
         }
         if (!photo) {
             fields.push(...strikeFields(scene, object, str, field));
@@ -1322,6 +1327,9 @@ const start = (container, model, context, str) => {
             case 'line':
                 return applyLine(scene, target, path.slice('line.'.length), raw,
                     {newId: model.newId, barrier: str.editorridebarrier});
+            case 'handle':
+                return applyHandle(scene, target, path.slice('handle.'.length), raw,
+                    {stop: str.editorhandlestop, button: str.editorhandle});
             case 'skydisc':
                 return isObject(scene.environment)
                     && applyDisc(scene.environment, roomOf(scene.environment), path.slice('skydisc.'.length), raw);
@@ -1759,6 +1767,7 @@ const start = (container, model, context, str) => {
     };
     /**
      * A button of a ride's way: add or take out a point, or put one (or where one gets off) where the teacher clicks in the room.
+     * Or one of a handle (its name begins with handle.): add or take out a stop, or what changes with it.
      *
      * @param {HTMLElement} button
      */
@@ -1771,7 +1780,9 @@ const start = (container, model, context, str) => {
         Promise.all([pick ? context.actions.pickPoint() : '', editLabel(displayName(findRef(model.getDocument(), ref)), ref.scene,
             null)]).then(([at, label]) => {
             if (at !== null && at !== undefined && !destroyed) {
-                transactAndReport(label, (draft) => apply(draft, ref, `line.${name}`, 'line', at), '');
+                const isHandle = name.startsWith('handle.');
+                transactAndReport(label, (draft) => apply(draft, ref, isHandle ? name : `line.${name}`,
+                    isHandle ? 'handle' : 'line', at), '');
             }
             if (at !== undefined) {
                 // Back to the same button, drawn anew.

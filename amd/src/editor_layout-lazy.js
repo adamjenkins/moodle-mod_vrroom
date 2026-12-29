@@ -30,6 +30,7 @@
  */
 
 import {forgetPlaces, targets} from 'mod_vrroom/editor_dialogue-lazy';
+import {handleTargets} from 'mod_vrroom/editor_handles-lazy';
 import {isExhibitUntouched, isPlaceUntouched, rideTargets} from 'mod_vrroom/editor_model-lazy';
 
 /**
@@ -976,9 +977,12 @@ export const fitToEnvironment = (scene, oldbounds, start, options = {}) => {
  */
 export const graphReferences = (doc, ids, sceneids = new Set()) => {
     const graph = doc && doc.graph && typeof doc.graph === 'object' ? doc.graph : {};
-    // A ride along a line goes with its stops, which tasks and rules name by ids of their own.
-    const stops = list(doc && doc.scenes).filter(Boolean).flatMap((scene) => rideTargets({interactables: list(scene.interactables)
-        .filter((item) => item && ids.has(String(item.id)))}, {at: '', left: '', stop: ''}));
+    // A ride along a line goes with its stops, a thing with a handle with what hands do with it: tasks and rules name both by ids
+    // of their own.
+    const stops = list(doc && doc.scenes).filter(Boolean).flatMap((scene) => {
+        const gone = {interactables: list(scene.interactables).filter((item) => item && ids.has(String(item.id)))};
+        return rideTargets(gone, {at: '', left: '', stop: ''}).concat(handleTargets(gone, {turning: '', stopped: ''}));
+    });
     const all = new Set([...ids, ...stops.map((stop) => stop.value)]);
     const has = (value) => value !== null && value !== undefined && all.has(String(value));
     const found = [];
