@@ -113,7 +113,7 @@ final class scene_formatter_test extends \advanced_testcase {
     }
 
     /**
-     * The names of the places lightning strikes and of a ride's stops go through the filters as every other name does.
+     * The names of the places lightning strikes, of a ride's stops and of what hands do go through the filters as every other name does.
      */
     public function test_names_of_strikes_and_stops_are_filtered(): void {
         $setup = $this->setup_activity();
@@ -124,13 +124,17 @@ final class scene_formatter_test extends \advanced_testcase {
         $scene = ['schema' => 'vrroom-scene/1', 'id' => 's', 'name' => 'Wood',
             'strikes' => ['places' => [['id' => 'oak', 'name' => $name, 'at' => [1, 0, 1]], ['id' => 'ash', 'at' => [2, 0, 1]]]],
             'interactables' => [['id' => 'boat', 'kind' => 'model', 'name' => $name,
-                'line' => ['stops' => [['id' => 'one', 'name' => $name], ['id' => 'two']]]]]];
+                'line' => ['stops' => [['id' => 'one', 'name' => $name], ['id' => 'two']]]],
+                ['id' => 'lever', 'kind' => 'model', 'handle' => ['stops' => [['id' => 'up', 'name' => $name]]]],
+                ['id' => 'pipe', 'kind' => 'model', 'handle' => ['round' => true, 'name' => $name]]]];
         $shown = scene_formatter::prepare_scene($scene, $setup->context);
         $this->assertSame('Oak', $shown['interactables'][0]['name']);
         $this->assertSame('Oak', $shown['strikes']['places'][0]['name']);
         $this->assertSame(['id' => 'ash', 'at' => [2, 0, 1]], $shown['strikes']['places'][1]);
         $this->assertSame('Oak', $shown['interactables'][0]['line']['stops'][0]['name']);
         $this->assertSame(['id' => 'two'], $shown['interactables'][0]['line']['stops'][1]);
+        $this->assertSame(['stops' => [['id' => 'up', 'name' => 'Oak']]], $shown['interactables'][1]['handle']);
+        $this->assertSame(['round' => true, 'name' => 'Oak'], $shown['interactables'][2]['handle']);
     }
 
     /**

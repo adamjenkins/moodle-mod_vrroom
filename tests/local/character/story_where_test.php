@@ -17,7 +17,7 @@
 namespace mod_vrroom\local\character;
 
 /**
- * Where a task is done, as a guide a brain runs is told: a machine's goal at the machine.
+ * Where a task is done, as a guide a brain runs is told: a machine's goal at the machine, what hands do at the thing.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -32,6 +32,7 @@ final class story_where_test extends \basic_testcase {
         $scenes = [['id' => 'fair', 'zones' => [], 'interactables' => [
             ['id' => 'pizza-machine', 'kind' => 'exhibit', 'name' => 'Fraction wheels'],
             ['id' => 'juice-goal-bell', 'kind' => 'model', 'name' => 'The bell'],
+            ['id' => 'lever', 'kind' => 'model', 'name' => 'The lever', 'handle' => ['stops' => [['id' => 'down']]]],
         ]]];
         $where = new \ReflectionMethod(story::class, 'where');
         $of = fn(string $target) => $where->invoke(null, $scenes, [], ['target' => $target]);
@@ -39,5 +40,7 @@ final class story_where_test extends \basic_testcase {
         $this->assertSame(['juice-goal-bell', 'The bell', 'fair'], $of('juice-goal-bell'));
         $this->assertSame(['', '', ''], $of('juice-goal-bell-goal-g1'));
         $this->assertSame(['', '', ''], $of('train-goal-g1'));
+        $this->assertSame(['lever', 'The lever', 'fair'], $of('lever-at-down'));
+        $this->assertSame(['', '', ''], $of('lever-at-up'));
     }
 }

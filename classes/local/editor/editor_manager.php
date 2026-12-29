@@ -781,6 +781,10 @@ final class editor_manager {
                     }
                 }
             }
+            // What hands do with a thing that has a handle.
+            foreach (\mod_vrroom\local\scene\room_actions::event_ids($scene) as $eventid) {
+                $interactables[$eventid] ??= 'handle';
+            }
             // The places that draw lightning, struck.
             foreach (\mod_vrroom\local\scene\room_strikes::event_ids($scene) as $eventid) {
                 $interactables[$eventid] ??= 'strike';

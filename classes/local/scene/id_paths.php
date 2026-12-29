@@ -135,6 +135,8 @@ final class id_paths {
             ['interactables[].goals[].hint.by', 'character'],
             // What stands at a stop of a ride along a line while the ride is away.
             ['interactables[].line.stops[].gate', 'object'],
+            // What changes with a handle.
+            ['interactables[].handle.moves[].object', 'object'],
             // What an exhibit sets going.
             ['interactables[].drives[].object', 'object'],
             ['interactables[].physics.plate.opens[]', 'object'],

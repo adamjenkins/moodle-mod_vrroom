@@ -528,6 +528,7 @@ final class scene_validator {
                     room_lines::validate($item['line'], "{$where}.line", (string)($item['id'] ?? ''), $gates, $errors);
                 }
             }
+            room_actions::validate_item($item, $where, $panorama, $gates, $errors);
             switch ($kind) {
                 case 'model':
                     // A room's static prop (the airport's unowned suitcase): drawn from the room's own file at the
@@ -735,6 +736,7 @@ final class scene_validator {
         }
 
         room_strikes::validate($scene, $panorama, $checkid, $errors);
+        room_actions::validate_scene($scene, $seen, $errors);
 
         return $errors;
     }

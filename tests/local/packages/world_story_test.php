@@ -257,6 +257,47 @@ final class world_story_test extends \advanced_testcase {
     }
 
     /**
+     * Added a second time, a thing with a handle is renamed, short enough for what is done with it; what changes with it, the
+     * conditions and the rules that name a stop follow.
+     */
+    public function test_a_handle_follows_the_renamed_ids(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $long = str_repeat('x', 56);
+        $annex = function (array $scene) use ($long): array {
+            $thing = ['kind' => 'grabbable', 'shape' => 'box', 'position' => self::start()];
+            $scene['interactables'][] = ['id' => 'lever', 'handle' => ['kind' => 'turn', 'axis' => 'x', 'from' => 0, 'to' => 70,
+                'stops' => [['id' => 'down', 'name' => 'Pull the lever down', 'at' => 70]],
+                'moves' => [['object' => 'crate', 'from' => 1, 'to' => 2]]]] + $thing;
+            $scene['interactables'][] = ['id' => $long, 'handle' => ['kind' => 'turn', 'axis' => 'z', 'round' => true,
+                'name' => 'Turn the pipe']] + $thing;
+            $scene['houserules'][0]['until'][] = ['object' => 'lever-at-down'];
+            return $scene;
+        };
+        $change = function (\ZipArchive $zip): void {
+            $graph = self::graph(false);
+            $graph['rules'][] = ['id' => 'r-pull', 'on' => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object',
+                'id' => 'lever-at-down'], 'once' => false, 'actions' => [['do' => 'hide', 'target' => 'crate']]];
+            $zip->addFromString('graph.json', json_encode($graph));
+        };
+        foreach ([true, false] as $replace) {
+            $result = world_importer::import($this->world($annex, $change), $vrroom, $context, 2, $replace);
+            $this->assertTrue($result['ok'], json_encode($result['errors']));
+        }
+        $scene = self::scene_named((int)$vrroom->id, 'Annex');
+        $things = array_column($scene['interactables'], null, 'id');
+        $this->assertSame('crate-2', $things['lever-2']['handle']['moves'][0]['object']);
+        $this->assertContains(['object' => 'lever-2-at-down'], $scene['houserules'][0]['until']);
+        $rules = array_column(instance_manager::get_graph((int)$vrroom->id)['rules'], null, 'id');
+        $this->assertSame('lever-at-down', $rules['r-pull']['on']['id']);
+        $this->assertSame('lever-2-at-down', $rules['r-pull-2']['on']['id']);
+        foreach (\mod_vrroom\local\scene\room_actions::event_ids($scene) as $id) {
+            $this->assertLessThanOrEqual(64, strlen($id));
+        }
+    }
+
+    /**
      * A rule's condition names the world's own tasks, things, people's endings and items: added a second time, it names the
      * renamed ones, or the rule would wait for what the first copy of the world does. The moments of the clock stay.
      */

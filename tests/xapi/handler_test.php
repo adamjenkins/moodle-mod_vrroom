@@ -318,6 +318,35 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
+     * What hands do with a thing that has a handle is stored, for the stops it has only; what is not in the room is refused.
+     *
+     * @return void
+     */
+    public function test_worked_things_are_known_objects(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $fx->vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['interactables'][] = ['id' => 'lever', 'kind' => 'grabbable', 'shape' => 'box', 'position' => [0, 1, 0],
+            'handle' => ['kind' => 'turn', 'axis' => 'x', 'from' => 0, 'to' => 70,
+                'stops' => [['id' => 'down', 'name' => 'Pull the lever down', 'at' => 70]]]];
+        $scene['interactables'][] = ['id' => 'pipe', 'kind' => 'grabbable', 'shape' => 'box', 'position' => [1, 1, 0],
+            'handle' => ['kind' => 'turn', 'axis' => 'z', 'round' => true, 'name' => 'Turn the pipe']];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $this->setUser($fx->student);
+        $statements = [];
+        foreach (['lever-at-down', 'pipe-turning', 'pipe-stopped', 'lever-at-sideways', 'lever-turning', 'pipe-at-down'] as $id) {
+            $iri = iri::for_object((int)$fx->cm->id, 'object', $fx->sceneid, $id);
+            $statements[] = $this->statement($fx->student, 'interacted', $iri, (int)$attempt->id);
+        }
+        $result = handler::create('mod_vrroom')->process_statements($statements);
+        $this->assertSame([true, true, true, false, false, false], array_values($result));
+        $this->assertTrue($DB->record_exists('vrroom_events', ['attemptid' => $attempt->id, 'verb' => 'interacted',
+            'objectid' => 'lever-at-down']));
+    }
+
+    /**
      * Carrying: a piece of a carryable set is taken (took, on its prop) and put down in a zone (carried, on the zone),
      * each naming the piece; the row keeps it. A piece beyond the set, of another prop, or of a prop nobody can carry
      * is refused, and so is a piece the room used up (remove_object) until its prop's respawn time has passed.

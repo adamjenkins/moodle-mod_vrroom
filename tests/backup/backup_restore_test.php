@@ -723,6 +723,28 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * A handle and the rule that waits for one of its stops are restored as they were.
+     */
+    public function test_backup_restore_handle(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $vrroom, $cm] = $this->create_setup();
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $vrroom->id], '*', IGNORE_MULTIPLE);
+        $scene = json_decode($row->scenejson, true);
+        $scene['interactables'][] = ['id' => 'ring', 'kind' => 'grabbable', 'shape' => 'box', 'position' => [0, 1, 0],
+            'handle' => ['kind' => 'ring', 'axis' => 'y', 'from' => 0.12, 'to' => 0.24, 'start' => 0.18,
+                'stops' => [['id' => 'wide', 'name' => 'Wide belly', 'at' => 0.24]],
+                'moves' => [['object' => 'ring', 'morph' => 'belly', 'from' => 0, 'to' => 1]]]];
+        $this->assertSame([], \mod_vrroom\local\scene\scene_validator::validate($scene));
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+
+        [$restored] = $this->get_restored($this->backup_and_restore($course, $cm, false));
+        $after = instance_manager::get_scenes((int)$restored->id)[0];
+        $this->assertSame(end($scene['interactables']), end($after['interactables']));
+    }
+
+    /**
      * The weather, the starting mood and the characters' switch survive a backup and restore.
      */
     public function test_backup_restore_weather_and_mood(): void {

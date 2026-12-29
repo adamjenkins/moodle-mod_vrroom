@@ -25,6 +25,7 @@ use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\scene\room_characters;
 use mod_vrroom\local\scene\room_houserules;
 use mod_vrroom\local\scene\room_labels;
+use mod_vrroom\local\scene\room_actions;
 use mod_vrroom\local\scene\room_lines;
 use mod_vrroom\local\scene\room_strikes;
 use mod_vrroom\local\scene\scene_validator;
@@ -332,6 +333,7 @@ final class checker {
                         'pieces' => max(1, (int)($thing['physics']['set']['count'] ?? 1)),
                         'needs' => is_int($thing['physics']['needs'] ?? null) ? $thing['physics']['needs'] : 1];
                     $this->read_ride($index, $thing, $scene['environment'] ?? null);
+                    $this->read_handle($thing);
                 }
             }
             foreach (array_merge(self::listof($scene['interactables'] ?? []), self::listof($scene['props'] ?? [])) as $thing) {
@@ -625,6 +627,25 @@ final class checker {
                         'stop' => self::text(($stop['name'] ?? '') ?: $stop['id'])]);
                     $this->things[$event] = ['ride' => $id, 'name' => $name, 'kind' => 'linestop'] + $this->things[$id];
                 }
+            }
+        }
+    }
+
+    /**
+     * What hands do with a thing that has a handle: a step of its own where a task or rule waits for it, done where the thing is.
+     *
+     * @param array $thing The thing.
+     */
+    private function read_handle(array $thing): void {
+        $events = room_actions::item_events($thing);
+        if (!$events) {
+            return;
+        }
+        $asked = json_encode([$this->objectives, $this->rules]);
+        foreach ($events as $event => $name) {
+            if (str_contains($asked, json_encode((string)$event))) {
+                $this->things[$event] = ['name' => self::text($name), 'kind' => 'handle', 'pieces' => 1, 'needs' => 1]
+                    + $this->things[$thing['id']];
             }
         }
     }

@@ -145,6 +145,13 @@ final class scene_formatter {
                     $item['alt'] = self::plain($item['alt'], $context);
                 }
                 if ($list === 'interactables') {
+                    if (is_array($item['handle'] ?? null)) {
+                        // What its buttons say.
+                        $item['handle'] = self::plain_names([$item['handle']], $context)[0];
+                        if (is_array($item['handle']['stops'] ?? null)) {
+                            $item['handle']['stops'] = self::plain_names($item['handle']['stops'], $context);
+                        }
+                    }
                     if (is_array($item['line']['stops'] ?? null)) {
                         $item['line']['stops'] = self::plain_names($item['line']['stops'], $context);
                     }

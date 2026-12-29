@@ -21,6 +21,7 @@ use mod_vrroom\local\attempt\event_store;
 use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\scene\counted;
+use mod_vrroom\local\scene\room_actions;
 use mod_vrroom\local\scene\room_characters;
 use mod_vrroom\local\scene\room_items;
 
@@ -285,10 +286,13 @@ final class story {
                     }
                 }
             }
-            // Nothing has that id: a machine's goal ("pizza-machine-goal-g3") is reached at the machine.
+            // Nothing has that id: a machine's goal ("pizza-machine-goal-g3") is reached at the machine, and what hands do
+            // ("lever-at-down") is done at the thing with the handle.
             foreach ($scenes as $scene) {
                 foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $entry) {
-                    if (is_array($entry) && ($entry['kind'] ?? '') === 'exhibit' && str_starts_with($id, $entry['id'] . '-goal-')) {
+                    $isgoal = is_array($entry) && ($entry['kind'] ?? '') === 'exhibit'
+                        && str_starts_with($id, $entry['id'] . '-goal-');
+                    if ($isgoal || isset(room_actions::item_events($entry)[$id])) {
                         return [(string)$entry['id'], (string)($entry['name'] ?? ''), (string)($scene['id'] ?? '')];
                     }
                 }

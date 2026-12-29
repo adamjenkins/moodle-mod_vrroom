@@ -25,6 +25,7 @@ use mod_vrroom\local\panorama;
 use mod_vrroom\local\questions\slots;
 use mod_vrroom\local\scene\environment_registry;
 use mod_vrroom\local\scene\id_paths;
+use mod_vrroom\local\scene\room_actions;
 use mod_vrroom\local\scene\room_strikes;
 use mod_vrroom\local\scene\scene_validator;
 use mod_vrroom\local\template\compiled_activity;
@@ -552,7 +553,7 @@ final class world_importer {
                         continue;
                     }
                     $old = $object['id'];
-                    $new = self::free_id($old, $this->usedids);
+                    $new = self::free_id($old, $this->usedids, room_actions::max_id($object));
                     $scene[$list][$k]['id'] = $new;
                     $this->note_id($roomid, $old, $new);
                     if ($list === 'characters') {
