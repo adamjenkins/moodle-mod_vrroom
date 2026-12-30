@@ -80,7 +80,7 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         $attempts = new backup_nested_element('attempts');
         $attempt = new backup_nested_element('attempt', ['id'], [
             'userid', 'attemptnum', 'state', 'failreason', 'uniqueid', 'slotmap', 'graphversion', 'score',
-            'requireddone', 'timestart', 'timefinish', 'timedue', 'timemodified',
+            'requireddone', 'seed', 'dayseed', 'timestart', 'timefinish', 'timedue', 'timemodified',
         ]);
         // Added before the statements, so each usage precedes its attempt's events in the XML
         // and the restored attempt exists (it is inserted with its new usage id) before them.

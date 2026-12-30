@@ -1,11 +1,18 @@
 # Changes
 
-## 0.2.13 (2026-12-30) — BETA
+## 0.2.13 (2026-12-31) — BETA
 
-Needs Moodle 5.3 (5.3.0 or later). Things that hands work, gestures, and menus and better controls for VR headsets. No database change.
+Needs Moodle 5.3 (5.3.0 or later). Checkpoints in a random order, things that hands work, gestures, and menus and better
+controls for VR headsets. The upgrade adds two columns to the table of attempts.
 
 ### New
 
+- **Checkpoints in a random order.** For a race, a treasure hunt or a story that differs on each visit: in the room editor "Random
+  orders", under the tasks and rules. Each card has a task, what appears with it, and its own clue. The next card comes when one is done, or all at once. A
+  first and a last one can be fixed, and some of the cards can be left out each time. Each visit and each new start has another
+  order; if you want a race against each other, everybody who starts on the same day can have the same one.
+- **Rules, conversations, screens and texts can ask for the card** that comes next, so one rule can give the clue whatever the order is.
+  The story check says when an order could get stuck.
 - **A menu on your hand in a headset.** Press Menu on the back of the left hand: one button for walk, run and fly, the tasks
   with their hints and "Take me there", dance, the things you carry, the sound, the microphone in a live room, back to the start, the list view, and the
   way out.

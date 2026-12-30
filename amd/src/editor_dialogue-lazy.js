@@ -500,7 +500,7 @@ export const targets = (characters) => {
 export const MAX_OPENINGS = 8;
 
 /** The condition kinds a start may test (conditions.php: rule and cleared belong to house rules). */
-export const OPENING_ATOMS = Object.freeze(['ending', 'objective', 'time', 'activity', 'object', 'has', 'round']);
+export const OPENING_ATOMS = Object.freeze(['ending', 'objective', 'time', 'activity', 'object', 'has', 'round', 'shuffle']);
 
 /**
  * How a conversation opens: the openings chosen by condition, in order, and the line it opens on otherwise.

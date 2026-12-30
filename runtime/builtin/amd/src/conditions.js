@@ -17,7 +17,8 @@
  * Conditions and the room clock in the built-in viewer (dev-docs mavr DESIGN-airport-round §1, §2).
  *
  * A condition is one of {ending}, {object}, {objective}, {activity}, {cleared} (house-rule until only), {rule},
- * {time, is: before|after}, {round, is: from|only}, {not}, {all}, {any}. holds() says whether one holds for some facts:
+ * {time, is: before|after}, {round, is: from|only}, {shuffle, card, is: drawn|next|here|done}, {shuffle, card, place},
+ * {shuffle, is: over}, {not}, {all}, {any}. holds() says whether one holds for some facts:
  * {used (ids interacted with: endings '<charid>-<End>' and things), objectives (completed ids), activities (course
  * module ids), rules (cleared house-rule ids), times (name → seconds into the attempt, or null: never), now (seconds
  * into the attempt), round (which time the room has started, 1 the first)}. Twin of \mod_vrroom\local\scene\conditions (PHP):
@@ -53,6 +54,12 @@ export const MAX_ROUND = 50;
 
 /** @var {string[]} Which rounds it means: that one and all after it, or that one only (conditions.php ROUND_IS). */
 export const ROUND_IS = ['from', 'only'];
+
+/** @var {string[]} What a condition may ask of a card in a random order (conditions.php CARD_IS). */
+export const CARD_IS = ['drawn', 'next', 'here', 'done'];
+
+/** @var {number} The last place a condition may ask for (shuffles.js MAX_CARDS). */
+const MAX_PLACE = 24;
 
 /** @var {RegExp} The id of a thing, an ending or a task (scene_validator.php ID_PATTERN). */
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -170,6 +177,41 @@ const roundHolds = (c, facts) => {
 };
 
 /**
+ * Whether a condition that names a shuffle is a right one: all of it over, or one card and what is asked of it.
+ *
+ * @param {Object} c The condition.
+ * @returns {boolean}
+ */
+const isShuffleAtom = (c) => {
+    const keys = Object.keys(c).length;
+    const named = (id) => typeof id === 'string' && ID.test(id);
+    if (!named(c.shuffle) || keys !== 3) {
+        return named(c.shuffle) && keys === 2 && c.is === 'over';
+    }
+    return named(c.card) && (CARD_IS.includes(c.is) || (Number.isInteger(c.place) && c.place >= 1 && c.place <= MAX_PLACE));
+};
+
+/**
+ * Whether a condition on a shuffle holds.
+ *
+ * @param {Object} c The condition.
+ * @param {Object} facts The facts (shuffles: shuffle id → {order, done, next, over}, shuffles.js states()).
+ * @returns {boolean}
+ */
+const shuffleHolds = (c, facts) => {
+    const states = isObject(facts.shuffles) ? facts.shuffles : {};
+    if (!isShuffleAtom(c) || !Object.prototype.hasOwnProperty.call(states, c.shuffle)) {
+        return false;
+    }
+    const {order, done, next, over} = states[c.shuffle];
+    if (c.place !== undefined) {
+        return order[c.place - 1] === c.card;
+    }
+    return {over: () => !!over, drawn: () => order.includes(c.card), done: () => done.includes(c.card),
+        next: () => next === c.card, here: () => done.length > 0 && done[done.length - 1] === c.card}[c.is]();
+};
+
+/**
  * The rounds a condition asks for.
  *
  * @param {*} c The condition.
@@ -212,11 +254,10 @@ const isRoundAtom = (c) => Object.keys(c).length === 2 && Number.isInteger(c.rou
  */
 const atomsOf = (c, depth) => {
     const keys = isObject(c) ? Object.keys(c) : [];
-    if (keys.includes('time')) {
-        return isTimeAtom(c) ? 1 : Infinity;
-    }
-    if (keys.includes('round')) {
-        return isRoundAtom(c) ? 1 : Infinity;
+    // Those with a second key.
+    const check = [['time', isTimeAtom], ['round', isRoundAtom], ['shuffle', isShuffleAtom]].find(([key]) => keys.includes(key));
+    if (check) {
+        return check[1](c) ? 1 : Infinity;
     }
     if (keys.length !== 1) {
         return Infinity;
@@ -271,6 +312,9 @@ export const holds = (c, facts) => {
     }
     if (Object.prototype.hasOwnProperty.call(c, 'round')) {
         return roundHolds(c, f);
+    }
+    if (Object.prototype.hasOwnProperty.call(c, 'shuffle')) {
+        return shuffleHolds(c, f);
     }
     if (Object.keys(c).length !== 1) {
         return false;

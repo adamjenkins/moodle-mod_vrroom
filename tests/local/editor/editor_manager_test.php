@@ -1069,6 +1069,26 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * What appears with a card of a random order stands in a room, and a rule that asks for a card names what every card has.
+     */
+    public function test_cross_check_random_orders(): void {
+        $this->resetAfterTest();
+        $scene = ['id' => 'room-1', 'spawn' => [['id' => 's-1']], 'zones' => [['id' => 'mill'], ['id' => 'bridge']],
+            'interactables' => [['id' => 'cat', 'kind' => 'model']]];
+        $card = fn(string $id, string $goes, array $shows): array => ['id' => $id, 'task' => "to-{$id}", 'shows' => $shows,
+            'things' => ['goes' => $goes]];
+        $task = fn(string $id): array => ['id' => "to-{$id}", 'type' => 'visit_zone', 'zone' => $id];
+        $graph = ['objectives' => [$task('mill'), $task('bridge')],
+            'shuffles' => [['id' => 'race', 'cards' => [$card('mill', 's-1', ['cat']), $card('bridge', 'nowhere', ['dog'])]]],
+            'rules' => [['id' => 'r-1', 'on' => ['on' => 'start'], 'actions' => [
+                ['do' => 'teleport', 'target' => '{card:race.next.goes}']]]]];
+        $errors = implode("\n", editor_manager::cross_check([$scene], $graph, []));
+        $this->assertStringContainsString('"nowhere" is not a start point of any room', $errors);
+        $this->assertStringContainsString(get_string('erroreditorshuffleshows', 'mod_vrroom', 'dog'), $errors);
+        $this->assertSame(1, substr_count($errors, "\n"), $errors);
+    }
+
+    /**
      * Asset kinds come from the file extension.
      */
     public function test_asset_kind(): void {

@@ -26,6 +26,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+import {spelledOut} from 'vrroomruntime_builtin/shuffles';
 import {createDirector, createStrikes, strikeEvent} from 'vrroomruntime_builtin/strikes';
 import {DAY_EPOCH} from 'vrroomruntime_builtin/live/worldsync';
 
@@ -53,8 +54,9 @@ export const waitsForStrike = (graph, event) => JSON.stringify([(graph && graph.
  * @returns {boolean}
  */
 export const isStoryStrike = (graph, id) => waitsForStrike(graph, strikeEvent(id))
-    || ((graph && Array.isArray(graph.rules)) ? graph.rules : []).some((rule) => (Array.isArray(rule.actions) ? rule.actions : [])
-        .some((action) => action && ['strike', 'draw'].includes(action.do) && action.target === id));
+    || ((graph && Array.isArray(graph.rules)) ? spelledOut(graph).rules : [])
+        .flatMap((rule) => (Array.isArray(rule.actions) ? rule.actions : []))
+        .some((action) => action && ['strike', 'draw'].includes(action.do) && action.target === id);
 
 /**
  * What the effects of an attempt so far leave to do for a room drawn now: which places draw, and the strikes that have not come

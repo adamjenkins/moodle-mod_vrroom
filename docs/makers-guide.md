@@ -624,7 +624,7 @@ activity's world, much as a Moodle course backup holds a course:
   values are added; no thresholds, and no rule that sets it). Without `common` each world has its own meter.
   A rule has `id`, `on` (its trigger), `actions`, `once` (left out: only the first time) and `when`, a condition as in the
   conversations: `{"objective": "o1"}`, `{"object": "bell"}`, `{"ending": "guard-Yes"}`, `{"has": "key"}`,
-  `{"time": "noon", "is": "after"}`, `{"round": 2, "is": "from"}`, joined with `not`, `all` and `any`. It is asked at the
+  `{"time": "noon", "is": "after"}`, `{"round": 2, "is": "from"}`, `{"shuffle": "chase", "card": "well", "is": "next"}` (below), joined with `not`, `all` and `any`. It is asked at the
   moment of the trigger: a rule whose
   condition does not hold then does nothing, does not run later by itself, and has not used up its `once`. A task that the
   same moment completes counts as done. All rules of one trigger see the same moment, before any of them has run. In a live
@@ -647,6 +647,56 @@ activity's world, much as a Moodle course backup holds a course:
 - **In the list view** "Open station" and a thing's button tell the rules at each press, the closing one too, when a rule names
   the station or the thing by its id. What people call out closes by itself once there was time to read it.
 - `files/` and `exhibits/`: the models, pictures, sounds, 360° photos and exhibits the rooms use.
+
+**Checkpoints in a random order.** `shuffles` in `graph.json` is a list of at most 8 random orders. Each has cards, and a card holds
+everything that belongs to one checkpoint, so that all of it follows the order. In the room editor it is "Random orders", under the tasks and rules.
+
+```json
+"shuffles": [{
+  "id": "chase", "name": "The chase", "take": 4, "last": "roof", "clears": true,
+  "cards": [
+    {"id": "well", "task": "to-well", "shows": ["z-well", "cat-well"],
+     "things": {"caller": "anna", "spot": "s-well"}, "words": {"clue": "She ran down to the well!"}},
+    {"id": "roof", "task": "to-roof", "shows": ["z-roof", "cat-roof"],
+     "things": {"caller": "ben", "spot": "s-roof"}, "words": {"clue": "Up there, on the roof!"}}
+  ]}],
+"rules": [
+  {"id": "r-first", "on": {"on": "start"}, "actions": [{"do": "say", "text": "{card:chase.next.clue}"}]},
+  {"id": "r-next", "on": {"on": "card_done", "shuffle": "chase"},
+   "actions": [{"do": "say", "text": "{card:chase.next.clue}", "character": "{card:chase.here.caller}"}]},
+  {"id": "r-end", "on": {"on": "card_done", "shuffle": "chase", "place": "last"}, "actions": [{"do": "show", "target": "milk"}]}
+]
+```
+
+| Key | What it is |
+|---|---|
+| `cards` | 1 to 24. A card has an `id` and, as it needs them, a `task` (one card each, never a `sequence` or a step of one), `shows`, `things` and `words` |
+| `shows` | Things, people, zones and blocks that are there only from this card's turn on. No `hidden` and no rule is needed for them |
+| `things`, `words` | At most 12 names of your own (a-z, 0-9 and _): an id or a number in `things`, a text of at most 500 characters in `words` |
+| `take` | How many of the cards come in a round; without it all of them. The points then belong to the places, so all these tasks need the same `points` and must all be required or all optional |
+| `first`, `last` | A card that always comes first, or last |
+| `reveal` | `next` (usual): a card's task and what it shows come when the one before is done. `all`: all at once, done in any order |
+| `clears` | `true`: what came with a card goes again as soon as the one after it is done |
+| `same` | `true`: everybody who starts the activity on one day has the same orders, for a race against each other in a live room. Without it each visit has its own |
+
+A new order is drawn for every visit and every time the room starts again, and it is never the one just played. The server draws it:
+a reload, another device, the list view and the reports show the same, and the page cannot choose. The teacher's preview draws a new one at each opening and restart.
+
+`{card:chase.next.clue}` stands for what the next card has under that name. In the middle can be `next`, `here` (the card done last) or a
+place in the order (`1`, `2` ...). `{card:chase.done}` and `{card:chase.all}` are how many are done and how many come. It works in every text of a
+room, conversations and screens too, and in any part of an action. An action that asks for a card that is not there, such as the clue after the
+last one, is not done.
+
+When the way depends on both ends ("from the well go up the steps"), give each card one text for each place it can be reached from,
+`from_well`, `from_roof`, and let the person at the well say `{card:chase.next.from_well}`.
+
+`card_done` is the trigger: for every card, or with `card` for one, or with `place` for the nth or the `last`. Without `card` and `place` the
+rule runs every time (`once` left out). Conditions ask `{"shuffle": "chase", "card": "well", "is": "next"}` with `drawn`, `next`, `here` or `done`,
+`{"shuffle": "chase", "card": "well", "place": 1}`, or `{"shuffle": "chase", "is": "over"}`. So a story without a race can use a draw as well:
+`"take": 1, "reveal": "all"` picks one of several events, and a person says what fits when that card is `drawn`.
+
+For a race add a meter that runs down and a rule that starts the room again when it is empty. A line of a rule that has a card in it is shown but
+not read aloud by the AI Characters plugin; for a spoken clue write one rule for each card, with `when` that card is `next`.
 
 **A ride along a line** (a boat, a cart, a whale, a lift) is a thing of the scene: `"kind": "model"` with a `line`. It carries
 one visitor from stop to stop; one gets on and off at the stops only. In the room editor it is "Carries visitors along a line".

@@ -42,6 +42,7 @@ import {getStrings} from 'core/str';
 import {carryablesOf, lookablesOf, rolesOf, setTaskRoles} from 'mod_vrroom/editor_mechanics-lazy';
 import {itemOptions} from 'mod_vrroom/editor_items-lazy';
 import {loadWords, picker} from 'mod_vrroom/editor_conditions-lazy';
+import {cardName, cardOptions, forgetCardTask, shufflesIn} from 'mod_vrroom/editor_shuffles-lazy';
 import {WALK_STRINGS, afterField, isSpecialPlace, personPlaces, personSpecials, saidToField, settleWalk,
     walkFields} from 'mod_vrroom/editor_walks-lazy';
 import {validate, PROBLEM_KEYS, MAX_CLIP_SPEED, MAX_DELAY, MAX_MIN_INTERVAL, MAX_MOVE_TIME, MAX_SCALE, MAX_STILL,
@@ -55,7 +56,7 @@ const TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence
 
 /** Rule triggers, in menu order. */
 const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter',
-    'carried_into', 'laid_wrong', 'showed_item', 'time_reached', 'together'];
+    'carried_into', 'laid_wrong', 'showed_item', 'time_reached', 'together', 'card_done'];
 
 /** Rule actions, in menu order. */
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
@@ -102,6 +103,18 @@ export const weathersOf = (doc, presets) => {
     return WEATHERS.filter((w) => found.has(w));
 };
 
+/**
+ * Whether a rule runs the first time only. One on every card of a random order runs at each, unless it says once (graph.js).
+ *
+ * @param {Object} rule
+ * @param {Object} on Its trigger.
+ * @returns {boolean}
+ */
+const runsOnce = (rule, on) => (on.on === 'card_done' && rule.once === undefined ? !!(on.card || on.place) : rule.once !== false);
+
+/** @var {string[]} What of an action names a thing, a place or a person: a card of a random order can say which. */
+const CARD_FIELDS = ['target', 'object', 'character', 'zone', 'item', 'media', 'by', 'to', 'meter', 'objective'];
+
 /** @var {Object} The settings that are on or off: the field of each, and its key in the graph. */
 const SWITCHES = {hidelocked: 'hide_locked', heardlocked: 'rules_while_locked', quiettake: 'quiet_take'};
 
@@ -122,7 +135,9 @@ const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weat
     'editorrotationx', 'editorrotationy', 'editorrotationz',
     'logicturnpart', 'logicturnclip', 'logicturnaxis', 'logicturnspeed', 'logicclipspeed', 'logicturnonce',
     'logicturnstill',
-    'logicfor_everyone', 'logicfor_roles', 'logicforrole', 'logickeepall', 'logickeepitems', 'logickeeptasks', ...WALK_STRINGS];
+    'shuffles', 'shuffleref_next', 'shuffleref_here', 'shuffleorder', 'shufflewhich', 'shuffleplace', 'shuffleanycard',
+    'shuffleanyplace', 'shuffleplacelast', 'logicfor_everyone', 'logicfor_roles', 'logicforrole',
+    'logickeepall', 'logickeepitems', 'logickeeptasks', ...WALK_STRINGS];
 
 // The story editor (DESIGN-story-editor.md stage 3) ---------------------------------------------------------------
 // A rule may start when a time of the room clock comes (time_reached {time}), and an announcement may come from a
@@ -326,7 +341,7 @@ export const removeSlot = (draft, slot) => {
 };
 
 /** @var {string[]} What a rule's "when" may ask: what a conversation may (conditions.js); the rest nobody knows there. */
-export const RULE_ATOMS = Object.freeze(['objective', 'object', 'ending', 'has', 'time', 'activity', 'round']);
+export const RULE_ATOMS = Object.freeze(['objective', 'object', 'ending', 'has', 'time', 'activity', 'round', 'shuffle']);
 
 /**
  * A condition without what asks for a task that is being removed: what is left of an "all" or "any" still counts.
@@ -410,6 +425,7 @@ export const removeObjectiveRefs = (graph, id, things = new Set()) => {
     if (Array.isArray(graph.hidden) && !things.has(id)) {
         graph.hidden = graph.hidden.filter((ref) => ref !== id);
     }
+    forgetCardTask(graph, id);
     graph.objectives.forEach((o) => {
         if (!isObject(o)) {
             return;
@@ -875,6 +891,24 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             case 'take':
             case 'show_item':
                 return [f('item', str.logicitem, {select: groups(doc, itemsOfScene, v('item') || null, true)})];
+            case 'card_done': {
+                // Which random order, which of its cards, and how many are done with it.
+                const all = shufflesIn(doc.graph);
+                const shuffle = all.find((one) => String(one.id) === v('shuffle'));
+                const cards = list(shuffle && shuffle.cards).filter(isObject);
+                const choose = (key, first, options) => {
+                    const lost = v(key) && !options.some((o) => o.value === v(key)) ? [{value: v(key), label: v(key)}] : [];
+                    return {select: [{label: '', options: first.concat(lost, options)
+                        .map((o) => ({...o, selected: o.value === v(key)}))}]};
+                };
+                return [f('shuffle', str.shuffleorder, choose('shuffle', [],
+                    all.map((one) => ({value: String(one.id), label: String(one.name || one.id)})))),
+                    f('card', str.shufflewhich, choose('card', [{value: '', label: str.shuffleanycard}],
+                        cards.map((card) => ({value: String(card.id), label: cardName(doc.graph, card)})))),
+                    f('place', str.shuffleplace, choose('place', [{value: '', label: str.shuffleanyplace}],
+                        cards.map((card, i) => ({value: String(i + 1), label: String(i + 1)}))
+                            .concat({value: 'last', label: str.shuffleplacelast})))];
+            }
             case 'showed_item':
                 return [f('id', str.logicitem, {select: [{label: '', options: [{value: '', label: str.logicanything,
                     selected: !v('id')}]}].concat(groups(doc, itemsOfScene, v('id') || null, false))})];
@@ -1152,6 +1186,21 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         }
     };
 
+    /**
+     * The choices of an action's menu with what the cards of the random orders have after them.
+     *
+     * @param {Object} doc The document.
+     * @param {Object[]} choices The menu's groups.
+     * @param {string} current What is chosen.
+     * @returns {Object[]}
+     */
+    const withCards = (doc, choices, current) => {
+        const options = cardOptions(doc.graph, ['thing'], str).map((o) => ({...o, selected: o.value === current}));
+        return options.length ? choices.map((group) => ({...group,
+            options: group.options.filter((o) => !options.some((one) => one.value === o.value))}))
+            .filter((group) => group.options.length).concat({label: str.shuffles, options}) : choices;
+    };
+
     const actionContext = (doc, actions, index, ruleindex) => {
         const action = actions[index];
         const what = isObject(action) ? String(action.do || '') : '';
@@ -1162,12 +1211,16 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             uid: uid,
             dooptions: ACTIONS.map((a) => ({value: a, label: str[`logicaction_${a}`], selected: a === what})),
             hastarget: what !== 'finish' && what !== 'end_attempt' && what !== '' && !FIELD_ACTIONS.includes(what),
-            targetgroups: targetGroups(doc, what, action),
+            targetgroups: withCards(doc, targetGroups(doc, what, action), what === 'unlock' ? action.objective : action.target),
             fields: (FIELD_ACTIONS.includes(what) || TARGET_FIELDS.includes(what)
                 ? mechanicsFields(doc, 'action', `vrroom-logic-${uid}-r${ruleindex}-a${index}`, what, action) : [])
                 .concat(DELAYED.includes(what)
                     ? waitFields(doc, actions, index, `vrroom-logic-${uid}-r${ruleindex}-a${index}`) : []),
         };
+        ctx.fields.filter((one) => one.isselect && !one.multiple && CARD_FIELDS.includes(one.key) && what !== 'weather')
+            .forEach((one) => {
+                one.groups = withCards(doc, one.groups, action[one.key]);
+            });
         ctx.hasfields = ctx.fields.length > 0;
         return ctx;
     };
@@ -1181,12 +1234,12 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             heading: fill(str.logicrule, index + 1),
             isfirst: index === 0,
             islast: index === count - 1,
-            once: rule.once !== false,
+            once: runsOnce(rule, on),
             triggeroptions: TRIGGERS.map((t) => ({value: t, label: str[`logictrigger_${t}`], selected: t === kind})),
             isevent: kind === 'event',
             isobjectivetrigger: kind === 'objective_completed' || kind === 'objective_unlocked',
             triggerfields: ['objective_completed', 'meter', 'carried_into', 'laid_wrong', 'showed_item', 'time_reached',
-                'together'].includes(kind)
+                'together', 'card_done'].includes(kind)
                 ? mechanicsFields(doc, 'trigger', `vrroom-logic-${uid}-r${index}`, kind, on) : [],
             actions: list(rule.actions).map((a, i, all) => actionContext(doc, all, i, index)),
         };
@@ -1603,6 +1656,15 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         } else {
             node[key] = kind === 'text' ? String(target.value) : raw;
         }
+        if (node.on === 'card_done') {
+            if (key === 'shuffle') {
+                // Another order has other cards.
+                delete node.card;
+                delete node.place;
+            } else if (key === 'place' && /^[0-9]+$/.test(raw)) {
+                node.place = Number(raw);
+            }
+        }
         if (key === 'into' && raw === '' && node.type === 'collect') {
             // A room count needs a zone to count deliveries into: without one the task is each student's own again.
             delete node.scope;
@@ -1681,6 +1743,10 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                         rule.on.zone = firstOf(draft, zonesOf);
                         rule.once = false;
                     } else if (value === 'laid_wrong') {
+                        rule.once = false;
+                    } else if (value === 'card_done') {
+                        const first = shufflesIn(graph)[0];
+                        rule.on.shuffle = first ? String(first.id) : '';
                         rule.once = false;
                     } else if (value === 'time_reached') {
                         // Story editor: the first time of the room clock (none yet: chosen once the clock has one).

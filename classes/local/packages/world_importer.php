@@ -19,6 +19,7 @@ namespace mod_vrroom\local\packages;
 use mod_vrroom\local\editor\editor_manager;
 use mod_vrroom\local\graph\common_meters;
 use mod_vrroom\local\graph\graph_validator;
+use mod_vrroom\local\graph\shuffles;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\live_settings;
 use mod_vrroom\local\panorama;
@@ -138,6 +139,9 @@ final class world_importer {
 
     /** @var array The world's meter ids and what each is now: [old => new]. */
     private array $meterids = [];
+
+    /** @var array The ids of the world's random orders and what each is now: [old => new]. */
+    private array $shuffleids = [];
 
     /** @var array[] The activity's meters that the world fills too, as they become: [id => meter]. */
     private array $joined = [];
@@ -882,7 +886,7 @@ final class world_importer {
      */
     private function references(string $roomid, array $scene): array {
         $exact = fn($id) => is_string($id) ? ($this->renamed[$roomid][$id] ?? $id) : $id;
-        $scene = id_paths::map($scene, id_paths::SCENE, [
+        $scene = id_paths::map(shuffles::renamed($scene, $this->shuffleids), id_paths::SCENE, [
             'zone' => $exact,
             'spawn' => $exact,
             'character' => $exact,
@@ -1141,8 +1145,8 @@ final class world_importer {
     }
 
     /**
-     * The new ids of the world's objectives, rules and meters: each kept, or renamed when the activity's graph has it
-     * already (add mode); a meter both have in common keeps its id (common_meters). Worked out before the rooms, whose
+     * The new ids of the world's objectives, rules, meters and random orders: each kept, or renamed when the activity's graph
+     * has it already (add mode); a meter both have in common keeps its id (common_meters). Worked out before the rooms, whose
      * conditions name the objectives.
      *
      * @param array|null $world The world's graph (checked), or null when it has none.
@@ -1153,7 +1157,8 @@ final class world_importer {
             return;
         }
         $used = [];
-        foreach (['objectives' => 'objective', 'rules' => 'rule', 'meters' => 'meter'] as $list => $kind) {
+        $lists = ['objectives' => 'objective', 'rules' => 'rule', 'meters' => 'meter', 'shuffles' => 'shuffle'];
+        foreach ($lists as $list => $kind) {
             $used[$kind] = [];
             foreach (is_array($graph[$list] ?? null) ? $graph[$list] : [] as $entry) {
                 if (is_array($entry) && isset($entry['id'])) {
@@ -1166,10 +1171,10 @@ final class world_importer {
                 $this->existinghints[] = (string)($hint['id'] ?? '');
             }
         }
-        $maps = ['objective' => [], 'rule' => [], 'meter' => []];
+        $maps = ['objective' => [], 'rule' => [], 'meter' => [], 'shuffle' => []];
         $meters = array_column(is_array($graph['meters'] ?? null) ? $graph['meters'] : [], null, 'id');
         $rules = is_array($world['rules'] ?? null) ? $world['rules'] : [];
-        foreach (['objectives' => 'objective', 'rules' => 'rule', 'meters' => 'meter'] as $list => $kind) {
+        foreach ($lists as $list => $kind) {
             foreach (is_array($world[$list] ?? null) ? $world[$list] : [] as $entry) {
                 $old = (string)$entry['id'];
                 if ($kind === 'meter' && isset($meters[$old]) && common_meters::meant($meters[$old], $entry)) {
@@ -1191,6 +1196,7 @@ final class world_importer {
         $this->objectiveids = $maps['objective'];
         $this->ruleids = $maps['rule'];
         $this->meterids = $maps['meter'];
+        $this->shuffleids = $maps['shuffle'];
     }
 
     /**
@@ -1203,6 +1209,7 @@ final class world_importer {
      * @return array The world's graph.
      */
     private function world_graph(array $world, int $offset): array {
+        $world = shuffles::renamed($world, $this->shuffleids);
         $usedhints = [];
         foreach ($this->existinghints as $hintid) {
             $usedhints[$hintid] = true;
@@ -1255,6 +1262,9 @@ final class world_importer {
             'objective' => fn($id) => is_string($id) ? ($this->objectiveids[$id] ?? $id) : $id,
             'rule' => fn($id) => is_string($id) ? ($this->ruleids[$id] ?? $id) : $id,
             'meter' => fn($id) => is_string($id) ? ($this->meterids[$id] ?? $id) : $id,
+            // What a card of a random order names: a task or a meter by its own id, a room, or a thing (a set's copy too).
+            'any' => fn($id) => !is_string($id) ? $id
+                : ($task($id) ?? (in_array($id, $this->docscene, true) ? $this->graph_scene($id) : self::piece($id, $thing))),
             // In a rule's condition: a conversation's ending, and an activity of the other course (told once imported).
             'ending' => $thing,
             'activity' => function ($id) {
@@ -1272,10 +1282,10 @@ final class world_importer {
     }
 
     /**
-     * The activity's tasks with the world's after them (replace mode: the activity's graph is empty), its meters and
-     * roles with the world's after them, and the world's timelimit, roles_alone, movement, hide_locked, rules_while_locked and
-     * quiet_take where the activity has none. Every top-level key graph_validator and the runtime read is carried; one left
-     * out here is lost on import.
+     * The activity's tasks with the world's after them (replace mode: the activity's graph is empty), its meters,
+     * roles and random orders with the world's after them, and the world's timelimit, roles_alone, movement, hide_locked,
+     * rules_while_locked and quiet_take where the activity has none. Every top-level key graph_validator and the runtime
+     * read is carried; one left out here is lost on import.
      *
      * @param array $graph The activity's graph.
      * @param array $world The world's graph, in the activity's ids.
@@ -1319,6 +1329,13 @@ final class world_importer {
         }
         if ($roles || array_key_exists('roles', $graph)) {
             $merged['roles'] = $roles;
+        }
+        $orders = array_merge(
+            is_array($graph['shuffles'] ?? null) ? $graph['shuffles'] : [],
+            is_array($world['shuffles'] ?? null) ? $world['shuffles'] : []
+        );
+        if ($orders || array_key_exists('shuffles', $graph)) {
+            $merged['shuffles'] = $orders;
         }
         // One value each: the activity's when it has one, else the world's.
         foreach (['timelimit', 'roles_alone', 'movement', 'hide_locked', 'rules_while_locked', 'quiet_take'] as $key) {

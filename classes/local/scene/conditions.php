@@ -19,7 +19,7 @@ namespace mod_vrroom\local\scene;
 /**
  * Conditions and the room clock (dev-docs mavr/moodle-mod_vrroom DESIGN-airport-round.md §1 and §2).
  *
- * A condition is one of these objects, each with exactly one key (time and round have a second one, is):
+ * A condition is one of these objects, each with exactly one key (time and round have a second one, is; shuffle has more):
  *
  * - {"ending": "<charid>-<Ending>"}: the student reached that conversation ending (since the last house-rule reset);
  * - {"object": id}: the student used (interacted with) that thing;
@@ -32,6 +32,9 @@ namespace mod_vrroom\local\scene;
  *   is always "before");
  * - {"round": 1 to MAX_ROUND, "is": "from"|"only"}: the room has started that many times (a house rule's reset and a rule's
  *   start_again each start it once more): from that round on, or in that one only;
+ * - {"shuffle": "<shuffle id>", "card": "<card id>", "is": "drawn"|"next"|"here"|"done"}: that card of a random order is in
+ *   the game this round, comes next, is the one reached last, or is reached; with "place": n instead of "is": it is the nth;
+ *   {"shuffle": "<shuffle id>", "is": "over"}: every card drawn is reached;
  * - {"not": C}, {"all": [C...]}, {"any": [C...]}: logic, all and any with 1 to MAX_LIST entries.
  *
  * Depth counts the logic objects (not, all, any) on the way from the outside down to an atom ({"ending"} is 0 deep,
@@ -68,11 +71,14 @@ final class conditions {
     /** @var float Latest time on a room clock, in minutes after the start. */
     public const MAX_MINUTES = 600.0;
     /** @var string[] The atoms every place a condition may stand allows. */
-    public const ATOMS = ['ending', 'object', 'objective', 'activity', 'time', 'has', 'round'];
+    public const ATOMS = ['ending', 'object', 'objective', 'activity', 'time', 'has', 'round', 'shuffle'];
     /** @var int The highest round a condition may ask for. */
     public const MAX_ROUND = 50;
     /** @var string[] Which rounds it means: that one and all after it, or that one only. */
     public const ROUND_IS = ['from', 'only'];
+
+    /** @var string[] What a condition may ask of a card in a random order. */
+    public const CARD_IS = ['drawn', 'next', 'here', 'done'];
 
     /** @var string Pattern of an item's id (a scene's items, the has condition, give and take). */
     public const ITEM_PATTERN = '/^[a-z][a-z0-9_]{0,31}$/';
@@ -151,6 +157,23 @@ final class conditions {
                     || !in_array($node['is'] ?? null, self::ROUND_IS, true)
             ) {
                 $errors[] = get_string('condcheck_round', 'mod_vrroom', (object)['where' => $where, 'max' => self::MAX_ROUND]);
+            }
+            return;
+        }
+        if (array_key_exists('shuffle', $node)) {
+            $atoms++;
+            $cards = $context['shuffles'] ?? null;
+            if (!self::is_shuffle_atom($node)) {
+                $errors[] = get_string('condcheck_shuffle', 'mod_vrroom', $where);
+            } else if (
+                is_array($cards) && (!isset($cards[$node['shuffle']])
+                    || (isset($node['card']) && !isset($cards[$node['shuffle']][$node['card']])))
+            ) {
+                $errors[] = get_string(
+                    'condcheck_shuffle_unknown',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'value' => implode('.', array_filter([$node['shuffle'], $node['card'] ?? '']))]
+                );
             }
             return;
         }
@@ -236,6 +259,49 @@ final class conditions {
     }
 
     /**
+     * Whether a condition that names a shuffle is a right one: all of it over, or one card and what is asked of it.
+     *
+     * @param array $node The condition.
+     * @return bool
+     */
+    private static function is_shuffle_atom(array $node): bool {
+        if (!self::is_id($node['shuffle'] ?? null)) {
+            return false;
+        }
+        if (count($node) === 2) {
+            return ($node['is'] ?? null) === 'over';
+        }
+        return count($node) === 3 && self::is_id($node['card'] ?? null) && (in_array($node['is'] ?? null, self::CARD_IS, true)
+            || (is_int($node['place'] ?? null) && $node['place'] >= 1
+                && $node['place'] <= \mod_vrroom\local\graph\shuffles::MAX_CARDS));
+    }
+
+    /**
+     * Whether a condition on a shuffle holds.
+     *
+     * @param array $node The condition.
+     * @param array $facts The facts (shuffles: shuffle id => order, done, next, over).
+     * @return bool
+     */
+    private static function shuffle_holds(array $node, array $facts): bool {
+        $state = self::is_shuffle_atom($node) ? $facts['shuffles'][$node['shuffle']] ?? null : null;
+        if (!is_array($state)) {
+            return false;
+        }
+        $card = $node['card'] ?? null;
+        if (isset($node['place'])) {
+            return ($state['order'][$node['place'] - 1] ?? null) === $card;
+        }
+        return match ($node['is']) {
+            'over' => (bool)$state['over'],
+            'drawn' => in_array($card, $state['order'], true),
+            'done' => in_array($card, $state['done'], true),
+            'next' => $state['next'] === $card,
+            'here' => $state['done'] && $state['done'][count($state['done']) - 1] === $card,
+        };
+    }
+
+    /**
      * The condition of a rule as it is held against the facts: itself, or one that never holds when it is no condition (unknown,
      * broken, or larger than a condition may be: a file made elsewhere can hold anything, and nothing refuses it before).
      *
@@ -253,7 +319,7 @@ final class conditions {
      * @param mixed $condition The condition (checked by check()).
      * @param array $facts ['used' => string[], 'objectives' => string[], 'activities' => int[], 'rules' => string[],
      *     'cleared' => string[] (optional), 'times' => [name => float|null], 'now' => float, 'round' => int (which time
-     *     the room has started; the first when it is missing)]; a missing list is empty.
+     *     the room has started; the first when it is missing), 'shuffles' => evaluation_result's]; a missing list is empty.
      * @return bool
      */
     public static function holds($condition, array $facts): bool {
@@ -275,6 +341,9 @@ final class conditions {
             $round = (int)($facts['round'] ?? 1);
             return is_int($condition['round']) && (($condition['is'] ?? null) === 'from' ? $round >= $condition['round']
                 : ($condition['is'] ?? null) === 'only' && $round === $condition['round']);
+        }
+        if (array_key_exists('shuffle', $condition)) {
+            return self::shuffle_holds($condition, $facts);
         }
         if (count($condition) !== 1) {
             return false;

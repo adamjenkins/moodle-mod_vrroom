@@ -42,6 +42,7 @@ import Notification from 'core/notification';
 import {getStrings} from 'core/str';
 import {carryable, piecesOf} from 'vrroomruntime_builtin/listcarry';
 import {init as initItems} from 'mod_vrroom/editor_items-lazy';
+import {init as initShuffles} from 'mod_vrroom/editor_shuffles-lazy';
 import {COSTUMES} from 'mod_vrroom/editor_characters-lazy';
 import {helpFor, withHelp} from 'mod_vrroom/editor_help';
 import {thresholdInWords} from 'mod_vrroom/editor_words-lazy';
@@ -686,6 +687,11 @@ export const init = (container, model, hooks = {}) => {
     itemsbox.className = 'vrroom-editor-items mt-3';
     itemsbox.dataset.region = 'vrroom-editor-items';
     const items = initItems(itemsbox, model, {announce: hooks.announce});
+    // What comes in a random order: a section of its own too.
+    const shufflesbox = document.createElement('section');
+    shufflesbox.className = 'mb-3';
+    shufflesbox.dataset.region = 'vrroom-editor-shuffles';
+    const shuffles = initShuffles(shufflesbox, model);
 
     const doc = () => model.getDocument();
     const graphOf = (d) => (isObject(d.graph) ? d.graph : {});
@@ -1160,7 +1166,7 @@ export const init = (container, model, hooks = {}) => {
         // A form being filled in is kept: the panel is drawn again only for changes from elsewhere.
         const active = document.activeElement;
         if (!force && active && container.contains(active)
-                && (active.closest('[data-preset]') || itemsbox.contains(active))) {
+                && (active.closest('[data-preset]') || itemsbox.contains(active) || shufflesbox.contains(active))) {
             return;
         }
         // A role's field just changed keeps the focus when the panel is drawn again.
@@ -1201,7 +1207,7 @@ export const init = (container, model, hooks = {}) => {
         meterlist.setAttribute('aria-labelledby', meterheading.id);
         meters.forEach((m, i) => meterlist.append(meterCard(m, i, graph)));
         container.append(meterheading, meters.length ? meterlist : el('p', 'text-body-secondary', str.mechanicsnometers),
-            rolesCard(graph), presets, itemsbox);
+            rolesCard(graph), shufflesbox, presets, itemsbox);
         const again = keep ? container.querySelector(keep) : null;
         if (again) {
             again.focus();
@@ -1238,6 +1244,7 @@ export const init = (container, model, hooks = {}) => {
             destroyed = true;
             unsubscribe();
             items.destroy();
+            shuffles.destroy();
             container.replaceChildren();
         },
     };

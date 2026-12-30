@@ -146,7 +146,7 @@ class report_attempt implements renderable, templatable {
         // rooms they were in); any other room as before.
         if (
             attempt_manager::room_option($this->attempt) || attempt_manager::shared_option($this->attempt, $graph)
-                || graph_validator::starts_again($graph)
+                || graph_validator::starts_again($graph) || !empty($graph['shuffles'])
         ) {
             $options = attempt_manager::evaluator_options($this->attempt, $graph);
         }
@@ -156,6 +156,10 @@ class report_attempt implements renderable, templatable {
         $rows = [];
         foreach ($result->objectives as $id => $objective) {
             $id = (string)$id;
+            if (in_array($id, $result->notdrawn, true)) {
+                // On a card that did not come in this student's order.
+                continue;
+            }
             $status = (string)$objective['status'];
             if (!empty($objective['before']) && $status !== evaluator::OBJECTIVE_COMPLETED) {
                 $status = 'before';

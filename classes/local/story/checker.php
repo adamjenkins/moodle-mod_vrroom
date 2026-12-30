@@ -18,6 +18,7 @@ namespace mod_vrroom\local\story;
 
 use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\graph\graph_validator;
+use mod_vrroom\local\graph\shuffles;
 use mod_vrroom\local\packages\glb_inspector;
 use mod_vrroom\local\scene\conditions;
 use mod_vrroom\local\scene\counted;
@@ -43,8 +44,10 @@ use mod_vrroom\local\scene\scene_validator;
  * Not modelled, so never the reason for an alarm: the walk itself (only whether a place lies inside a zone closed by
  * a house rule in force), role-play clearances (they need a partner), meters, questions and other course activities
  * (assumed not done). A room that a rule starts again is walked once more with all that may be kept by then, until that brings
- * nothing new; nothing is claimed there about what one round alone can no longer do. Each problem: ['code', 'severity'
- * (error|warning|notice), 'message', 'refs' => [[kind, id]]].
+ * nothing new; nothing is claimed there about what one round alone can no longer do. What comes in a random order is walked as if
+ * every card lay open, and once more for each card without its task: whatever may come before it must be possible then. What an
+ * action does to a card's thing only ever helps in the walk, and a condition on the order may hold or not. Each problem:
+ * ['code', 'severity' (error|warning|notice), 'message', 'refs' => [[kind, id]]].
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -58,7 +61,7 @@ final class checker {
     private const AI_EFFORT = 'effort';
 
     /** @var string The checker's version: a change of what it reports changes this (cached results are keyed by it). */
-    const VERSION = '2026122801';
+    const VERSION = '2026123101';
 
     /** @var int Most story states walked before the checker stops and says so. */
     const MAX_STATES = 20000;
@@ -83,6 +86,14 @@ final class checker {
     private array $required = [];
     /** @var array[] The graph's rules. */
     private array $rules = [];
+    /** @var array[] What comes in a random order (shuffles::of()). */
+    private array $shuffles = [];
+    /** @var array[] The tasks on cards: task => [shuffle, card]. */
+    private array $cards = [];
+    /** @var string|null The task that is not done in this walk (check_shuffles()). */
+    private ?string $without = null;
+    /** @var array<string,bool> Every task that could be done at some point of the last walk. */
+    private array $could = [];
     /** @var array[] House rules by id: rule + scene index. */
     private array $houserules = [];
     /** @var array[] Zones by id: [scene, center, size, name]. */
@@ -191,6 +202,7 @@ final class checker {
         $checker->check_rule_keys($graph);
         $checker->check_moves();
         $checker->walk();
+        $checker->check_shuffles($scenes);
         $order = ['error' => 0, 'warning' => 1, 'notice' => 2];
         $problems = $checker->problems;
         usort($problems, fn($a, $b) => $order[$a['severity']] <=> $order[$b['severity']]);
@@ -258,6 +270,7 @@ final class checker {
             }
         }
         $this->rules = array_values(array_filter(self::listof($graph['rules'] ?? []), 'is_array'));
+        $this->read_shuffles($graph);
         $this->companions = room_characters::companions($scenes, $this->rules);
         $this->hidden = array_values(array_filter(self::listof($graph['hidden'] ?? []), 'is_string'));
         $clock = null;
@@ -368,6 +381,41 @@ final class checker {
     }
 
     /**
+     * Read what comes in a random order, and write out the actions that ask for a card with what each card has. Such an action
+     * is about one card at a time, so one that closes something is left out: it never is the reason for an alarm.
+     *
+     * @param array $graph the graph
+     */
+    private function read_shuffles(array $graph): void {
+        $this->shuffles = shuffles::of($graph);
+        foreach ($this->shuffles as $id => $shuffle) {
+            foreach ($shuffle['cards'] as $card => $def) {
+                if (isset($this->objectives[$def['task']])) {
+                    $this->cards[$def['task']] = [(string)$id, (string)$card];
+                }
+            }
+        }
+        foreach ($this->shuffles ? $this->rules : [] as $k => $rule) {
+            $actions = [];
+            foreach (self::listof($rule['actions'] ?? []) as $action) {
+                if (!shuffles::asks_for_card($action)) {
+                    $actions[] = $action;
+                    continue;
+                }
+                foreach (shuffles::variants($action, $this->shuffles) as $one) {
+                    $do = $one['do'] ?? '';
+                    if ($do === 'teleport' && is_string($one['character'] ?? null) && is_string($one['target'] ?? null)) {
+                        $this->maybeat[$one['character']][] = $one['target'];
+                    } else if ($do !== 'take' && !in_array($do, self::CLOSING, true)) {
+                        $actions[] = $one;
+                    }
+                }
+            }
+            $this->rules[$k]['actions'] = $actions;
+        }
+    }
+
+    /**
      * Note where a scene's room sets a student down by itself: the far end of each teleport pad ('links'), the foot of
      * each pole ('slides') and the standing point of each seat a visitor can take (where the viewer asks: seats.js).
      * Rooms that are not installed pack rooms (presets, a missing pack) have none.
@@ -440,6 +488,13 @@ final class checker {
                 // Any of the tasks a rule waits for may be the last.
                 foreach (str_starts_with($fact, 'o:') ? self::listof($rule['on']['and'] ?? []) : [] as $task) {
                     $this->risky['o:' . $task] = true;
+                }
+            }
+            if ($closing && ($rule['on']['on'] ?? '') === 'card_done') {
+                foreach ($this->cards as $task => [$shuffle]) {
+                    if ($shuffle === ($rule['on']['shuffle'] ?? null)) {
+                        $this->risky['o:' . $task] = true;
+                    }
                 }
             }
         }
@@ -1141,6 +1196,7 @@ final class checker {
         $boxed = [];
         $this->check_boxed($start, null, null, $boxed);
         $this->cut = false;
+        $this->could = [];
         for ($key = 0; $key < count($states); $key++) {
             $state = $states[$key];
             $children[$key] = [];
@@ -1172,6 +1228,10 @@ final class checker {
             $this->too_big(count($states), count($states) - $key);
         }
         unset($numbers);
+        if ($this->without !== null) {
+            // Only what could be done without that task was asked.
+            return;
+        }
         if ($this->startsagain) {
             $this->met = ['facts' => [], 'items' => [], 'starts' => $starts];
             foreach ($states as $state) {
@@ -1233,6 +1293,7 @@ final class checker {
             $again->carried = $carried;
             $again->walk();
             $this->cut = $again->cut;
+            $this->could += $again->could;
             foreach (array_keys($this->met) as $what) {
                 $this->met[$what] += $again->met[$what];
             }
@@ -1266,9 +1327,17 @@ final class checker {
      */
     private function steps(array $state): array {
         $steps = [];
+        $asked = [];
         foreach ($this->makeable($state) as $fact) {
             if (isset($this->risky[$fact])) {
-                $steps[] = $fact;
+                // Of a random order's tasks one stands for all: their orders among each other come to the same.
+                $shuffle = str_starts_with($fact, 'o:') ? ($this->cards[substr($fact, 2)][0] ?? null) : null;
+                if ($shuffle === null || !isset($asked[$shuffle])) {
+                    $steps[] = $fact;
+                }
+                if ($shuffle !== null) {
+                    $asked[$shuffle] = true;
+                }
             }
         }
         if ($state['clock'] < count($this->times)) {
@@ -1353,7 +1422,12 @@ final class checker {
     private function fire_fact(array $state, string $fact): array {
         if (str_starts_with($fact, 'o:')) {
             $state = $this->fire($state, ['on' => 'objective_completed', 'objective' => substr($fact, 2)]);
-            $done = $this->required && !array_diff($this->required, $this->done($state));
+            if (isset($this->cards[substr($fact, 2)])) {
+                [$shuffle, $card] = $this->cards[substr($fact, 2)];
+                $state = $this->fire($state, ['on' => 'card_done', 'shuffle' => $shuffle, 'card' => $card,
+                    'place' => $this->cards_done($shuffle, $state)]);
+            }
+            $done = $this->required && $this->all_done($state);
             if ($done) {
                 $state = $this->fire($state, ['on' => 'all_required_completed']);
             }
@@ -1378,6 +1452,14 @@ final class checker {
                 continue;
             }
             if ($trigger['on'] === 'time_reached' && (($on['time'] ?? null) !== $trigger['time'] || $this->nodeadline)) {
+                continue;
+            }
+            if (
+                $trigger['on'] === 'card_done' && (($on['shuffle'] ?? null) !== $trigger['shuffle']
+                    || (isset($on['card']) && $on['card'] !== $trigger['card'])
+                    || (isset($on['place']) && $trigger['place'] !== ($on['place'] === 'last'
+                        ? $this->to_do($trigger['shuffle']) : $on['place'])))
+            ) {
                 continue;
             }
             if ($trigger['on'] === 'objective_completed') {
@@ -1528,8 +1610,9 @@ final class checker {
             }
         }
         foreach ($this->objectives as $id => $objective) {
-            if ($this->can_complete($objective, $state, $closed)) {
+            if ((string)$id !== $this->without && $this->can_complete($objective, $state, $closed)) {
                 $made[] = 'o:' . $id;
+                $this->could[$id] = true;
             }
         }
         return array_values(array_filter(array_unique($made), fn($fact) => empty($state['facts'][$fact])));
@@ -1575,7 +1658,11 @@ final class checker {
     private function find_unplayed(): void {
         foreach ($this->rules as $rule) {
             $on = is_array($rule['on'] ?? null) ? $rule['on'] : [];
-            $played = in_array($on['on'] ?? '', ['start', 'time_reached', 'objective_completed', 'all_required_completed'], true)
+            $played = in_array(
+                $on['on'] ?? '',
+                ['start', 'time_reached', 'objective_completed', 'all_required_completed', 'card_done'],
+                true
+            )
                 || (($on['on'] ?? '') === 'event' && ($on['verb'] ?? 'interacted') === 'interacted');
             foreach ($played ? [] : self::listof($rule['actions'] ?? []) as $action) {
                 $do = is_array($action) ? $action['do'] ?? '' : '';
@@ -1701,7 +1788,7 @@ final class checker {
             $each = array_map(fn($child) => self::may_be($child, $facts), $condition);
             return [!in_array(false, array_column($each, 0), true), in_array(true, array_column($each, 1), true)];
         }
-        if (isset($condition['activity']) || isset($condition['cleared'])) {
+        if (isset($condition['activity']) || isset($condition['cleared']) || isset($condition['shuffle'])) {
             return [true, true];
         }
         if (isset($condition['round']) && !empty($facts['loops'])) {
@@ -1755,7 +1842,8 @@ final class checker {
     }
 
     /**
-     * What a house rule's conditions may come to in some round, where the room may start again and one of them asks for it.
+     * What a house rule's conditions may come to in some round, where the room may start again and one of them asks for it; or
+     * with some random order, where one asks for that.
      *
      * @param mixed $conditions the rule's from or until
      * @param array $facts
@@ -1765,11 +1853,11 @@ final class checker {
         $asks = fn($condition): bool => (bool)array_filter([$condition], function ($one) {
             $found = false;
             array_walk_recursive($one, function ($value, $key) use (&$found) {
-                $found = $found || $key === 'round';
+                $found = $found || $key === 'round' || $key === 'shuffle';
             });
             return $found;
         });
-        $list = $this->loops ? array_filter(self::listof($conditions), 'is_array') : [];
+        $list = $this->loops || $this->shuffles ? array_filter(self::listof($conditions), 'is_array') : [];
         $asking = array_filter($list, $asks);
         $now = array_filter($list, fn($condition) => conditions::holds($condition, $facts));
         return [
@@ -2063,7 +2151,9 @@ final class checker {
                 continue;
             }
             $errors = [];
-            if (!conditions::check($rule['when'], 'when', $errors, ['times' => array_fill_keys(array_keys($this->times), true)])) {
+            $names = ['times' => array_fill_keys(array_keys($this->times), true),
+                'shuffles' => array_map(fn($one): array => array_fill_keys(array_keys($one['cards']), true), $this->shuffles)];
+            if (!conditions::check($rule['when'], 'when', $errors, $names)) {
                 $this->problem('rule_when', 'warning', ['rule' => $id, 'why' => implode(' ', $errors)], [['rule', $id]]);
                 continue;
             }
@@ -2107,7 +2197,7 @@ final class checker {
      */
     private function not_followed($condition): bool {
         foreach (is_array($condition) ? $condition : [] as $key => $value) {
-            if ($key === 'activity' || $key === 'cleared' || ($key === 'round' && $this->loops)) {
+            if (in_array($key, ['activity', 'cleared', 'shuffle'], true) || ($key === 'round' && $this->loops)) {
                 return true;
             }
             if ($key === 'objective' && is_string($value)) {
@@ -2176,6 +2266,8 @@ final class checker {
                 $ever[substr($fact, 2)] = true;
             }
         }
+        // Any card may be drawn, though the story ends once enough of them are done.
+        $ever += array_intersect_key($this->could, $this->cards);
         $this->ever = array_keys($ever);
         $missing = array_values(array_filter($this->required, fn($id) => empty($ever[$id])));
         if ($missing && !$capped) {
@@ -2217,7 +2309,7 @@ final class checker {
         // Good: all required tasks done, or a state from which such a state can be reached.
         $good = [];
         foreach ($states as $key => $state) {
-            if (!array_diff($this->required, $this->done($state))) {
+            if ($this->all_done($state)) {
                 $good[$key] = true;
             }
         }
@@ -2304,7 +2396,95 @@ final class checker {
         return array_values(array_filter($this->required, fn($id) => empty($done[$id])));
     }
 
+    /**
+     * What keeps a random order from being finished: a task on a card that nobody can do, one that waits for another card which
+     * may come later or not at all, and conditions and texts of the rooms that ask for an order there is not.
+     *
+     * @param array $scenes the scene documents
+     */
+    private function check_shuffles(array $scenes): void {
+        foreach (array_diff(shuffles::named($scenes), array_map('strval', array_keys($this->shuffles))) as $name) {
+            $this->problem('shuffle_unknown', 'warning', ['shuffle' => $name], []);
+        }
+        if ($this->cut) {
+            return;
+        }
+        $could = $this->could;
+        foreach ($this->cards as $task => [$shuffle]) {
+            if (!isset($could[$task]) && !in_array((string)$task, $this->required, true)) {
+                $this->problem('shuffle_stuck', 'error', ['task' => $this->task_name((string)$task),
+                    'shuffle' => $shuffle], [['objective', (string)$task]]);
+            }
+        }
+        foreach ($this->cards as $other => [$shuffle, $card]) {
+            $def = $this->shuffles[$shuffle];
+            // The first is done before all others; and with all of them open at once, one can do whichever comes first.
+            if ($card === $def['first'] || (!$def['next'] && !$def['pooled']) || !isset($could[$other])) {
+                continue;
+            }
+            $again = clone $this;
+            $again->problems = [];
+            $again->without = (string)$other;
+            $again->walk();
+            if ($again->cut) {
+                $this->too_big($this->maxstates, 1);
+                return;
+            }
+            foreach ($this->cards as $task => [$in, $one]) {
+                // The last one comes after every other that was drawn.
+                if (
+                    $in !== $shuffle || $task === $other || !isset($could[$task]) || isset($again->could[$task])
+                        || ($one === $def['last'] && !$def['pooled'])
+                ) {
+                    continue;
+                }
+                $this->problem('shuffle_waits', 'error', ['task' => $this->task_name((string)$task),
+                    'other' => $this->task_name((string)$other)], [['objective', (string)$task], ['objective', (string)$other]]);
+            }
+        }
+    }
+
     // Small helpers.
+
+    /**
+     * How many tasks of a random order a round has.
+     *
+     * @param string $shuffle
+     * @return int
+     */
+    private function to_do(string $shuffle): int {
+        return min($this->shuffles[$shuffle]['take'], count(array_filter($this->cards, fn($at): bool => $at[0] === $shuffle)));
+    }
+
+    /**
+     * How many tasks of a random order are done in a state.
+     *
+     * @param string $shuffle
+     * @param array $state
+     * @return int
+     */
+    private function cards_done(string $shuffle, array $state): int {
+        return count(array_filter($this->done($state), fn($id): bool => ($this->cards[$id][0] ?? null) === $shuffle));
+    }
+
+    /**
+     * Whether every required task is done: of a random order that draws some of its cards, as many as it draws.
+     *
+     * @param array $state
+     * @return bool
+     */
+    private function all_done(array $state): bool {
+        foreach (array_diff($this->required, $this->done($state)) as $id) {
+            $shuffle = $this->cards[$id][0] ?? null;
+            if (
+                $shuffle === null || !$this->shuffles[$shuffle]['pooled']
+                    || $this->cards_done($shuffle, $state) < $this->to_do($shuffle)
+            ) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     /**
      * The tasks done in a state.

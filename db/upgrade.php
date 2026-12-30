@@ -391,5 +391,17 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026122500, 'vrroom');
     }
 
+    if ($oldversion < 2026123100) {
+        // What an attempt's random orders are worked out from: its own, and that of everybody who starts the same day.
+        $table = new xmldb_table('vrroom_attempts');
+        foreach (['seed' => 'brains', 'dayseed' => 'seed'] as $name => $previous) {
+            $field = new xmldb_field($name, XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', $previous);
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        upgrade_mod_savepoint(true, 2026123100, 'vrroom');
+    }
+
     return true;
 }

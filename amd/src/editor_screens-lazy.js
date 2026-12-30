@@ -28,6 +28,7 @@ import Notification from 'core/notification';
 import {getStrings} from 'core/str';
 import {findScene} from 'mod_vrroom/editor_model-lazy';
 import {conditionPicker} from 'mod_vrroom/editor_conditions-lazy';
+import {cardOptions} from 'mod_vrroom/editor_shuffles-lazy';
 import {screenName} from 'mod_vrroom/editor_storyflow-lazy';
 import {withHelp} from 'mod_vrroom/editor_help';
 
@@ -38,13 +39,13 @@ export const MAX_TEXT = 80;
 /** @var {number} Most lines of a sheet (room_screens::MAX_LINES). */
 export const MAX_LINES = 6;
 /** @var {string[]} The condition kinds a screen may test (as a person's opening). */
-export const SCREEN_ATOMS = Object.freeze(['ending', 'objective', 'time', 'activity', 'object', 'has', 'round']);
+export const SCREEN_ATOMS = Object.freeze(['ending', 'objective', 'time', 'activity', 'object', 'has', 'round', 'shuffle']);
 
-const STRINGS = ['storyscreeninsert', 'storyscreenminutes', 'storyscreennever', 'storyscreenpreview',
+const STRINGS = ['shuffleinsert', 'shuffleref_here', 'shuffleref_next', 'storyscreeninsert', 'storyscreenminutes',
+    'storyscreennever', 'storyscreenpreview',
     'storyscreenremoveentry', 'storyscreens', 'storyscreenshelp', 'storyscreenchange', 'storyscreenstop', 'storyscreenif',
-    'storyscreenshows', 'storyscreenotherwise', 'storyscreenalways', 'storyscreenadd',
-    'storyscreentext', 'storyscreencolor', 'storyscreentitle', 'storyscreenlines', 'storyscreentoday',
-    'storyscreenunknown'];
+    'storyscreenshows', 'storyscreenotherwise', 'storyscreenalways', 'storyscreenadd', 'storyscreentext', 'storyscreencolor',
+    'storyscreentitle', 'storyscreenlines', 'storyscreentoday', 'storyscreenunknown'];
 
 /**
  * The fields a teacher edits on a screen of this layout (the rest stay as the room's screen has them).
@@ -147,8 +148,15 @@ export const previewText = (text, times, words) => String(text === null || text 
  * @param {HTMLInputElement|HTMLTextAreaElement} input The box.
  * @param {string} name The clock time's name.
  */
-export const insertTime = (input, name) => {
-    const code = `{time:${name}}`;
+export const insertTime = (input, name) => insertCode(input, `{time:${name}}`);
+
+/**
+ * Write something into a text box at its cursor (else at its end).
+ *
+ * @param {HTMLInputElement|HTMLTextAreaElement} input The box.
+ * @param {string} code {time:name} or {card:order.next.name}
+ */
+export const insertCode = (input, code) => {
     const value = String(input.value || '');
     const start = Number.isInteger(input.selectionStart) ? input.selectionStart : value.length;
     const end = Number.isInteger(input.selectionEnd) ? input.selectionEnd : start;
@@ -319,18 +327,21 @@ export const init = (region, model, context) => {
             label.append(input);
             box.append(label);
         });
-        // "Insert a clock time": writes {time:name} into the lines (a board) or the text (a cell) where the cursor is.
+        // "Insert a clock time": writes {time:name}, or what a random order's card has,
+        // into the lines (a board) or the text (a cell) where the cursor is.
         const target = inputs.lines || inputs.text;
         const names = Object.keys(times);
-        if (target && names.length) {
+        const cards = cardOptions(model.getDocument().graph, ['text', 'number'], str);
+        if (target && (names.length || cards.length)) {
             const label = make('label', 'small d-flex flex-column');
             label.htmlFor = `${target.id}-time`;
-            label.append(make('span', '', str.storyscreeninsert));
+            label.append(make('span', '', cards.length ? str.shuffleinsert : str.storyscreeninsert));
             const select = make('select', 'form-select form-select-sm w-auto');
             select.id = `${target.id}-time`;
             select.dataset.key = `${name}|${key}|inserttime`;
             select.add(new Option('', ''));
-            names.forEach((n) => select.add(new Option(n, n)));
+            names.forEach((n) => select.add(new Option(n, `{time:${n}}`)));
+            cards.forEach((one) => select.add(new Option(one.label, one.value)));
             // Remember the cursor: choosing in the menu takes the focus from the box.
             let cursor = null;
             target.addEventListener('blur', () => {
@@ -343,7 +354,7 @@ export const init = (region, model, context) => {
                 if (cursor) {
                     target.setSelectionRange(cursor[0], cursor[1]);
                 }
-                insertTime(target, select.value);
+                insertCode(target, select.value);
                 select.value = '';
                 target.dispatchEvent(new Event('change'));
             });

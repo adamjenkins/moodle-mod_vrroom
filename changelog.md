@@ -3,13 +3,26 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.2.13] - 2026-12-30
+## [0.2.13] - 2026-12-31
 
-Version 2026123002, no database change. Released with it: `vrroomruntime_builtin` 0.2.13 (2026123002). Changed templates: `editor_logic`, and `listview`
+Version 2026123100. Database: `vrroom_attempts` has two new columns, `seed` and `dayseed`. Released with it: `vrroomruntime_builtin` 0.2.13 (2026123002). Changed templates: `editor_logic`, and `listview`
 and `shell` of the runtime.
 
 ### Added
 
+- Random orders (`shuffles` in the graph; `classes/local/graph/shuffles.php` and its twin `shuffles.js`): up to 8 decks of at most 24
+  cards. A card holds a task, what appears with it (`shows`) and its own ids, numbers (`things`) and texts (`words`). `take` draws some
+  of the cards, `first` and `last` keep their place, `reveal` turns them over one after another or all at once, `clears` takes away
+  what came with a card. Every round draws again and never repeats the order before it.
+- `{card:<order>.next.<name>}`, also `here` and a place from 1, in actions and texts, so that one rule serves every order; the trigger
+  `card_done`; the condition `shuffle` in rules, conversations, screens and house rules.
+- The order comes from `vrroom_attempts.seed`, set by the server as the attempt begins; with `same` from `dayseed`, one for all who
+  start the activity on one day. Page, list view, marks and reports draw the same. Backups, the privacy export and world files have it;
+  a world added to an activity gets its orders renamed where the id is taken. A preview draws anew at every start.
+- With `take` the points belong to the places in the order. The attempt report leaves out the tasks that did not come.
+- The story check finds a card nobody can finish and one that waits for a card which may come later.
+- The section *Random orders* of the room editor (`editor_shuffles-lazy.js`), with the cards among the choices of rules, conditions and
+  screens.
 - A menu on the left hand in a headset (`xrmenu.js`), opened by *Menu* on the wrist in place of its board: a button that goes round
   the paces the activity and the room allow, the tasks with their hints, *Get a hint* and *Take me there* (a jump in a short fade),
   the moves to dance, the things carried, the sound, the microphone in a live room, the way back to the start, the list view and the exit.

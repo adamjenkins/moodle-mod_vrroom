@@ -59,7 +59,7 @@ final class graph_validator {
 
     /** @var string[] Rule trigger kinds. */
     public const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed',
-        'meter', 'carried_into', 'laid_wrong', 'time_reached', 'together'];
+        'meter', 'carried_into', 'laid_wrong', 'time_reached', 'together', 'card_done'];
 
     /** @var string Where a teleport sends a person who walks with the visitor from then on, from room to room. */
     public const WITH = '@visitor';
@@ -505,6 +505,10 @@ final class graph_validator {
             self::find_cycles((string) $start, $after, $state, $errors);
         }
 
+        // Things in a random order: shuffle id => its cards' ids.
+        $shuffles = self::validate_shuffles($graph, $objectives, $types, $errors);
+        $defs = shuffles::of($graph);
+
         // Rules.
         $ruleids = [];
         $again = self::starts_again($graph);
@@ -526,7 +530,7 @@ final class graph_validator {
             if (array_key_exists('once', $rule) && !is_bool($rule['once'])) {
                 $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', "{$where}.once");
             }
-            self::validate_trigger($rule['on'] ?? null, "{$where}.on", $types, $meters, $errors, $times);
+            self::validate_trigger($rule['on'] ?? null, "{$where}.on", $types, $meters, $errors, $times, $shuffles);
             $actions = $rule['actions'] ?? null;
             if (!self::is_list($actions) || !$actions) {
                 $errors[] = get_string('graphcheck_nonemptyarray', 'mod_vrroom', "{$where}.actions");
@@ -534,29 +538,35 @@ final class graph_validator {
             }
             $carried = self::is_object($rule['on'] ?? null)
                 && in_array($rule['on']['on'] ?? null, ['carried_into', 'laid_wrong'], true);
-            foreach ($actions as $a => $action) {
-                self::validate_action($action, "{$where}.actions[{$a}]", $types, $slots, $meters, $errors);
-                if (self::is_object($action) && ($action['do'] ?? null) === 'remove_object') {
-                    $object = $action['object'] ?? null;
-                    if ($object === 'carried' && !$carried) {
-                        $errors[] = get_string('graphcheck_carriedtrigger', 'mod_vrroom', "{$where}.actions[{$a}].object");
-                    } else if ($object !== 'carried' && (!is_string($object) || !preg_match(self::PIECE_PATTERN, $object))) {
-                        $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.actions[{$a}].object");
+            foreach ($actions as $a => $whole) {
+                self::validate_card_refs($whole, "{$where}.actions[{$a}]", $defs, $errors);
+                // One that asks for a card is checked with what each card would put into it; the same problem is told once.
+                $found = [];
+                foreach (shuffles::variants($whole, $defs) as $action) {
+                    self::validate_action($action, "{$where}.actions[{$a}]", $types, $slots, $meters, $found);
+                    if (self::is_object($action) && ($action['do'] ?? null) === 'remove_object') {
+                        $object = $action['object'] ?? null;
+                        if ($object === 'carried' && !$carried) {
+                            $found[] = get_string('graphcheck_carriedtrigger', 'mod_vrroom', "{$where}.actions[{$a}].object");
+                        } else if ($object !== 'carried' && (!is_string($object) || !preg_match(self::PIECE_PATTERN, $object))) {
+                            $found[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.actions[{$a}].object");
+                        }
+                    }
+                    if (
+                        self::is_object($action) && in_array($action['do'] ?? null, ['meter_add', 'meter_set', 'meter_decay'], true)
+                            && in_array($action['meter'] ?? null, $shared, true)
+                            && (self::restarts($rule) || ($rule['on']['on'] ?? null) === 'start')
+                    ) {
+                        $found[] = get_string('graphcheck_againshared', 'mod_vrroom', "{$where}.actions[{$a}].meter");
+                    }
+                    if (self::is_object($action) && ($action['do'] ?? null) === 'start_again') {
+                        if (($rule['on']['on'] ?? null) === 'start') {
+                            $found[] = get_string('graphcheck_againstart', 'mod_vrroom', "{$where}.actions[{$a}]");
+                        }
+                        self::validate_start_again($action, "{$where}.actions[{$a}]", $types, $found);
                     }
                 }
-                if (
-                    self::is_object($action) && in_array($action['do'] ?? null, ['meter_add', 'meter_set', 'meter_decay'], true)
-                        && in_array($action['meter'] ?? null, $shared, true)
-                        && (self::restarts($rule) || ($rule['on']['on'] ?? null) === 'start')
-                ) {
-                    $errors[] = get_string('graphcheck_againshared', 'mod_vrroom', "{$where}.actions[{$a}].meter");
-                }
-                if (self::is_object($action) && ($action['do'] ?? null) === 'start_again') {
-                    if (($rule['on']['on'] ?? null) === 'start') {
-                        $errors[] = get_string('graphcheck_againstart', 'mod_vrroom', "{$where}.actions[{$a}]");
-                    }
-                    self::validate_start_again($action, "{$where}.actions[{$a}]", $types, $errors);
-                }
+                array_push($errors, ...array_values(array_unique($found)));
             }
         }
         foreach ($edited ? self::fast_repeats($graph['meters'] ?? null, $rules) : [] as $k) {
@@ -773,6 +783,7 @@ final class graph_validator {
      * @param array $meters meter id => [threshold id => true]
      * @param string[] $errors errors, appended to
      * @param array|null $times the rooms' clock time names => true; null when the rooms are not known here
+     * @param array $shuffles shuffle id => [card id => true]
      */
     private static function validate_trigger(
         mixed $on,
@@ -780,7 +791,8 @@ final class graph_validator {
         array $types,
         array $meters,
         array &$errors,
-        ?array $times = null
+        ?array $times = null,
+        array $shuffles = []
     ): void {
         if (!self::is_object($on)) {
             $errors[] = get_string('graphcheck_notobject', 'mod_vrroom', $where);
@@ -861,6 +873,24 @@ final class graph_validator {
             case 'together':
                 self::validate_together($on, $where, $errors);
                 break;
+            case 'card_done':
+                $cards = is_string($on['shuffle'] ?? null) ? $shuffles[$on['shuffle']] ?? null : null;
+                if ($cards === null) {
+                    $errors[] = get_string('graphcheck_unknownshuffle', 'mod_vrroom', (object)['where' => "{$where}.shuffle",
+                        'ref' => is_scalar($on['shuffle'] ?? null) ? (string)$on['shuffle'] : '']);
+                    break;
+                }
+                if (isset($on['card']) && (!is_string($on['card']) || !isset($cards[$on['card']]))) {
+                    $errors[] = get_string('graphcheck_shufflecard', 'mod_vrroom', "{$where}.card");
+                }
+                $place = $on['place'] ?? null;
+                if (
+                    $place !== null && $place !== 'last'
+                        && (!self::is_integer($place) || $place < 1 || $place > count($cards))
+                ) {
+                    $errors[] = get_string('graphcheck_shuffleplace', 'mod_vrroom', "{$where}.place");
+                }
+                break;
             case 'time_reached':
                 // A time of the room clock comes (DESIGN-airport-round §3): once an attempt, never for one that never
                 // comes.
@@ -875,6 +905,236 @@ final class graph_validator {
                     );
                 }
                 break;
+        }
+    }
+
+    /**
+     * Validate the graph's shuffles.
+     *
+     * @param array $graph the graph
+     * @param array $objectives its objectives
+     * @param array $types objective id => type
+     * @param string[] $errors errors, appended to
+     * @return array shuffle id => [card id => true]
+     */
+    private static function validate_shuffles(array $graph, array $objectives, array $types, array &$errors): array {
+        $known = [];
+        if (!array_key_exists('shuffles', $graph)) {
+            return $known;
+        }
+        if (!self::is_list($graph['shuffles']) || count($graph['shuffles']) > shuffles::MAX_SHUFFLES) {
+            $errors[] = get_string('graphcheck_shuffles', 'mod_vrroom', shuffles::MAX_SHUFFLES);
+            return $known;
+        }
+        $tasks = [];
+        foreach ($graph['shuffles'] as $k => $shuffle) {
+            $where = "shuffles[{$k}]";
+            if (!self::is_object($shuffle)) {
+                $errors[] = get_string('graphcheck_notobject', 'mod_vrroom', $where);
+                continue;
+            }
+            $id = $shuffle['id'] ?? null;
+            if (!self::is_id($id)) {
+                $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.id");
+            } else if (preg_match('/^[0-9]+$/D', $id) === 1) {
+                $errors[] = get_string('graphcheck_alldigits', 'mod_vrroom', "{$where}.id");
+            } else if (isset($known[$id])) {
+                $errors[] = get_string('graphcheck_notunique', 'mod_vrroom', "{$where}.id");
+            }
+            if (isset($shuffle['name']) && !is_string($shuffle['name'])) {
+                $errors[] = get_string('graphcheck_notstring', 'mod_vrroom', "{$where}.name");
+            }
+            $ids = [];
+            $cards = $shuffle['cards'] ?? null;
+            if (!self::is_list($cards) || !$cards || count($cards) > shuffles::MAX_CARDS) {
+                $errors[] = get_string(
+                    'graphcheck_shufflecards',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.cards", 'max' => shuffles::MAX_CARDS]
+                );
+            } else {
+                foreach ($cards as $c => $card) {
+                    self::validate_card($card, "{$where}.cards[{$c}]", $types, $ids, $tasks, $errors);
+                }
+                self::validate_draw($shuffle, $where, $objectives, $ids, $errors);
+            }
+            if (self::is_id($id) && preg_match('/^[0-9]+$/D', $id) !== 1) {
+                $known[$id] ??= $ids;
+            }
+        }
+        foreach ($objectives as $k => $objective) {
+            $steps = self::is_object($objective) && ($objective['type'] ?? null) === 'sequence' ? $objective['steps'] ?? [] : [];
+            if (is_array($steps) && array_filter($steps, fn($ref): bool => is_string($ref) && isset($tasks[$ref]))) {
+                $errors[] = get_string('graphcheck_shufflestep', 'mod_vrroom', "objectives[{$k}].steps");
+            }
+        }
+        return $known;
+    }
+
+    /**
+     * Validate one card of a shuffle.
+     *
+     * @param mixed $card the card
+     * @param string $where path of the card
+     * @param array $types objective id => type
+     * @param array $ids the shuffle's cards so far (id => true), filled here
+     * @param array $tasks every shuffle's tasks so far (id => true), filled here
+     * @param string[] $errors errors, appended to
+     */
+    private static function validate_card(
+        mixed $card,
+        string $where,
+        array $types,
+        array &$ids,
+        array &$tasks,
+        array &$errors
+    ): void {
+        if (!self::is_object($card)) {
+            $errors[] = get_string('graphcheck_notobject', 'mod_vrroom', $where);
+            return;
+        }
+        $id = $card['id'] ?? null;
+        if (!self::is_id($id)) {
+            $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.id");
+        } else if (isset($ids[$id])) {
+            $errors[] = get_string('graphcheck_notunique', 'mod_vrroom', "{$where}.id");
+        } else {
+            $ids[$id] = true;
+        }
+        $task = $card['task'] ?? null;
+        if ($task !== null) {
+            if (!self::is_id($task)) {
+                $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.task");
+            } else if (!array_key_exists($task, $types)) {
+                $errors[] = get_string(
+                    'graphcheck_unknownobjective',
+                    'mod_vrroom',
+                    (object)['where' => "{$where}.task", 'ref' => $task]
+                );
+            } else if (isset($tasks[$task])) {
+                $errors[] = get_string('graphcheck_shuffletask', 'mod_vrroom', "{$where}.task");
+            }
+            if (self::is_id($task)) {
+                $tasks[$task] = true;
+            }
+        }
+        if (isset($card['shows']) && !self::is_id_list($card['shows'], true)) {
+            $errors[] = get_string('graphcheck_idarray', 'mod_vrroom', "{$where}.shows");
+        }
+        // What the card holds: its things (ids and numbers) and its words.
+        $seen = [];
+        foreach (['things', 'words'] as $list) {
+            if (!isset($card[$list])) {
+                continue;
+            }
+            if (!self::is_object($card[$list])) {
+                $errors[] = get_string('graphcheck_notobject', 'mod_vrroom', "{$where}.{$list}");
+                continue;
+            }
+            foreach ($card[$list] as $key => $value) {
+                $right = $list === 'words'
+                    ? is_string($value) && mb_strlen($value, 'UTF-8') <= shuffles::MAX_WORDS
+                    : self::is_number($value) || (is_string($value) && preg_match(shuffles::THING_PATTERN, $value) === 1);
+                if (
+                    preg_match(shuffles::KEY_PATTERN, (string)$key) !== 1 || !$right || isset($seen[$key])
+                        || count($seen) >= shuffles::MAX_KEYS
+                ) {
+                    $errors[] = get_string('graphcheck_shufflekey', 'mod_vrroom', "{$where}.{$list}.{$key}");
+                }
+                $seen[$key] = true;
+            }
+        }
+    }
+
+    /**
+     * Validate how a shuffle is drawn: how many cards, the first and the last, and whether what the draw may swap is worth the
+     * same.
+     *
+     * @param array $shuffle the shuffle, its cards checked
+     * @param string $where path of the shuffle
+     * @param array $objectives the graph's objectives
+     * @param array $ids its cards (id => true)
+     * @param string[] $errors errors, appended to
+     */
+    private static function validate_draw(array $shuffle, string $where, array $objectives, array $ids, array &$errors): void {
+        $ends = array_filter(['first', 'last'], fn(string $end): bool => isset($shuffle[$end]));
+        foreach ($ends as $end) {
+            if (
+                !is_string($shuffle[$end]) || !isset($ids[$shuffle[$end]])
+                    || ($end === 'last' && $shuffle['last'] === ($shuffle['first'] ?? null))
+            ) {
+                $errors[] = get_string('graphcheck_shufflecard', 'mod_vrroom', "{$where}.{$end}");
+            }
+        }
+        $least = max(1, count($ends));
+        $cards = array_filter($shuffle['cards'], [self::class, 'is_object']);
+        $take = $shuffle['take'] ?? null;
+        if ($take !== null && (!self::is_integer($take) || $take < $least || $take > count($cards))) {
+            $errors[] = get_string(
+                'graphcheck_shuffletake',
+                'mod_vrroom',
+                (object)['where' => "{$where}.take", 'min' => $least, 'max' => count($cards)]
+            );
+        }
+        if (isset($shuffle['reveal']) && !in_array($shuffle['reveal'], ['next', 'all'], true)) {
+            $errors[] = get_string('graphcheck_unknown', 'mod_vrroom', "{$where}.reveal");
+        }
+        foreach (['clears', 'same'] as $key) {
+            if (isset($shuffle[$key]) && !is_bool($shuffle[$key])) {
+                $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', "{$where}.{$key}");
+            }
+        }
+        if (($shuffle['reveal'] ?? null) !== 'all' && array_filter($cards, fn(array $card): bool => !isset($card['task']))) {
+            $errors[] = get_string('graphcheck_shuffleeach', 'mod_vrroom', $where);
+        }
+        if ($take !== null && self::is_integer($take) && $take < count($cards)) {
+            $worth = [];
+            foreach ($cards as $card) {
+                $id = $card['id'] ?? null;
+                if ($id === ($shuffle['first'] ?? false) || $id === ($shuffle['last'] ?? false)) {
+                    continue;
+                }
+                $worth[''] = $worth[''] ?? false;
+                $key = '';
+                foreach (isset($card['task']) ? $objectives : [] as $objective) {
+                    if (self::is_object($objective) && ($objective['id'] ?? null) === $card['task']) {
+                        $points = $objective['points'] ?? 0;
+                        $key = (self::is_number($points) ? (float)$points : 0.0) . ' '
+                            . (int)(($objective['required'] ?? 0) === true);
+                        break;
+                    }
+                }
+                $worth[$key] = true;
+            }
+            if (count(array_filter($worth)) > 1) {
+                $errors[] = get_string('graphcheck_shufflesame', 'mod_vrroom', $where);
+            }
+        }
+    }
+
+    /**
+     * Validate the card references of an action.
+     *
+     * @param mixed $action the action
+     * @param string $where path of the action
+     * @param array $defs shuffles::of() the graph
+     * @param string[] $errors errors, appended to
+     */
+    private static function validate_card_refs(mixed $action, string $where, array $defs, array &$errors): void {
+        foreach (shuffles::refs($action) as [$ref, $parts]) {
+            $def = $parts === null ? null : $defs[$parts[0]] ?? null;
+            if ($parts !== null && $def === null) {
+                $errors[] = get_string(
+                    'graphcheck_unknownshuffle',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'ref' => $parts[0]]
+                );
+            } else if (
+                $parts === null || ($parts[1] === ''
+                    && !array_filter($def['cards'], fn(array $card): bool => isset($card['fields'][$parts[3]])))
+            ) {
+                $errors[] = get_string('graphcheck_shuffleref', 'mod_vrroom', (object)['where' => $where, 'ref' => $ref]);
+            }
         }
     }
 

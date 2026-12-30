@@ -837,7 +837,9 @@ final class editor_manager {
             }
         }
         $objectives = is_array($graph['objectives'] ?? null) ? $graph['objectives'] : [];
-        $rules = is_array($graph['rules'] ?? null) ? $graph['rules'] : [];
+        // An action that asks for a card of a random order is checked with what each card has.
+        $rules = \mod_vrroom\local\graph\shuffles::spelled_out($graph)['rules'] ?? [];
+        $rules = is_array($rules) ? $rules : [];
         // Who walks with the visitor can be left in any room.
         $anywhere = array_fill_keys(array_map('strval', array_merge(array_keys($spawns), $allzones)), true);
         foreach (\mod_vrroom\local\scene\room_characters::companions($scenes, $rules) as $who) {
@@ -951,6 +953,13 @@ final class editor_manager {
         foreach ($graph['hidden'] ?? [] as $k => $id) {
             if (!isset($hideable[(string)$id])) {
                 $add("hidden[{$k}] \"{$id}\" is not an object or block in any room", 'erroreditorhiddenmissing', null, (string)$id);
+            }
+        }
+        foreach (\mod_vrroom\local\graph\shuffles::of($graph) as $id => $shuffle) {
+            foreach (array_merge([], ...array_column($shuffle['cards'], 'shows')) as $shown) {
+                if (!isset($hideable[$shown])) {
+                    $add("shuffle \"{$id}\" shows \"{$shown}\", which is in no room", 'erroreditorshuffleshows', $shown, $shown);
+                }
             }
         }
         foreach ($rules as $k => $rule) {
@@ -1956,6 +1965,7 @@ final class editor_manager {
         'creatures' => ['erroreditoritem_animal', '', []],
         'objectives' => ['erroreditoritem_task', 'title', []],
         'rules' => ['erroreditoritem_rule', '', []],
+        'shuffles' => ['erroreditoritem_shuffle', 'name', []],
     ];
 
     /**
@@ -1977,7 +1987,7 @@ final class editor_manager {
             }
             [$itemstring, $namekey, $fields] = self::ITEM_FIELDS[$m[2]];
             $ingraph = $m[1] === '';
-            if ($ingraph !== in_array($m[2], ['objectives', 'rules'], true)) {
+            if ($ingraph !== in_array($m[2], ['objectives', 'rules', 'shuffles'], true)) {
                 continue;
             }
             $scene = $ingraph ? null : ($scenes[(int)$m[1]] ?? null);

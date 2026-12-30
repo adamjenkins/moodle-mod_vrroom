@@ -1,0 +1,179 @@
+{
+ "about": "The orders drawn (shuffles::deal() in PHP and deal() in shuffles.js) for a seed, a round and a shuffle \"race\" with cards c1, c2 ...: both must give these, for ever, or a visit that has begun would change its order.",
+ "cases": [
+  {
+   "seed": 1,
+   "round": 1,
+   "cards": 3,
+   "order": [ "c1", "c3", "c2" ]
+  },
+  {
+   "seed": 1,
+   "round": 1,
+   "cards": 9,
+   "take": 6,
+   "order": [ "c1", "c7", "c3", "c6", "c9", "c2" ]
+  },
+  {
+   "seed": 1,
+   "round": 1,
+   "cards": 24,
+   "first": "c3",
+   "last": "c24",
+   "order": [ "c3", "c6", "c1", "c8", "c20", "c12", "c14", "c19", "c10", "c7", "c21", "c15", "c2", "c4", "c16", "c23", "c11", "c17", "c18", "c9", "c22", "c5", "c13", "c24" ]
+  },
+  {
+   "seed": 1,
+   "round": 1,
+   "cards": 5,
+   "take": 3,
+   "first": "c5",
+   "order": [ "c5", "c3", "c4" ]
+  },
+  {
+   "seed": 1,
+   "round": 2,
+   "cards": 3,
+   "order": [ "c1", "c2", "c3" ]
+  },
+  {
+   "seed": 1,
+   "round": 2,
+   "cards": 9,
+   "take": 6,
+   "order": [ "c2", "c5", "c7", "c4", "c1", "c3" ]
+  },
+  {
+   "seed": 1,
+   "round": 2,
+   "cards": 24,
+   "first": "c3",
+   "last": "c24",
+   "order": [ "c3", "c5", "c18", "c21", "c15", "c22", "c11", "c20", "c16", "c7", "c13", "c2", "c12", "c17", "c19", "c8", "c6", "c23", "c4", "c10", "c9", "c1", "c14", "c24" ]
+  },
+  {
+   "seed": 1,
+   "round": 2,
+   "cards": 5,
+   "take": 3,
+   "first": "c5",
+   "order": [ "c5", "c3", "c2" ]
+  },
+  {
+   "seed": 2,
+   "round": 1,
+   "cards": 3,
+   "order": [ "c3", "c1", "c2" ]
+  },
+  {
+   "seed": 2,
+   "round": 1,
+   "cards": 9,
+   "take": 6,
+   "order": [ "c5", "c6", "c2", "c3", "c4", "c9" ]
+  },
+  {
+   "seed": 2,
+   "round": 1,
+   "cards": 24,
+   "first": "c3",
+   "last": "c24",
+   "order": [ "c3", "c15", "c20", "c22", "c16", "c13", "c4", "c1", "c12", "c2", "c17", "c19", "c9", "c14", "c23", "c5", "c11", "c18", "c10", "c21", "c6", "c7", "c8", "c24" ]
+  },
+  {
+   "seed": 2,
+   "round": 1,
+   "cards": 5,
+   "take": 3,
+   "first": "c5",
+   "order": [ "c5", "c2", "c1" ]
+  },
+  {
+   "seed": 2147483647,
+   "round": 1,
+   "cards": 3,
+   "order": [ "c1", "c2", "c3" ]
+  },
+  {
+   "seed": 2147483647,
+   "round": 1,
+   "cards": 9,
+   "take": 6,
+   "order": [ "c4", "c8", "c5", "c7", "c1", "c9" ]
+  },
+  {
+   "seed": 2147483647,
+   "round": 1,
+   "cards": 24,
+   "first": "c3",
+   "last": "c24",
+   "order": [ "c3", "c12", "c20", "c17", "c14", "c18", "c13", "c15", "c1", "c22", "c8", "c16", "c11", "c5", "c10", "c19", "c6", "c9", "c2", "c7", "c23", "c4", "c21", "c24" ]
+  },
+  {
+   "seed": 2147483647,
+   "round": 1,
+   "cards": 5,
+   "take": 3,
+   "first": "c5",
+   "order": [ "c5", "c1", "c4" ]
+  },
+  {
+   "seed": 0,
+   "round": 1,
+   "cards": 3,
+   "order": [ "c1", "c3", "c2" ]
+  },
+  {
+   "seed": 0,
+   "round": 1,
+   "cards": 9,
+   "take": 6,
+   "order": [ "c6", "c1", "c4", "c3", "c7", "c9" ]
+  },
+  {
+   "seed": 0,
+   "round": 1,
+   "cards": 24,
+   "first": "c3",
+   "last": "c24",
+   "order": [ "c3", "c16", "c22", "c9", "c4", "c5", "c11", "c6", "c7", "c2", "c8", "c12", "c13", "c1", "c15", "c21", "c14", "c10", "c18", "c20", "c19", "c23", "c17", "c24" ]
+  },
+  {
+   "seed": 0,
+   "round": 1,
+   "cards": 5,
+   "take": 3,
+   "first": "c5",
+   "order": [ "c5", "c3", "c2" ]
+  },
+  {
+   "seed": 987654321,
+   "round": 37,
+   "cards": 3,
+   "order": [ "c3", "c1", "c2" ]
+  },
+  {
+   "seed": 987654321,
+   "round": 37,
+   "cards": 9,
+   "take": 6,
+   "order": [ "c4", "c2", "c9", "c7", "c6", "c1" ]
+  },
+  {
+   "seed": 987654321,
+   "round": 37,
+   "cards": 24,
+   "first": "c3",
+   "last": "c24",
+   "order": [ "c3", "c1", "c7", "c20", "c16", "c9", "c22", "c11", "c14", "c15", "c4", "c2", "c5", "c8", "c21", "c13", "c23", "c17", "c12", "c19", "c18", "c6", "c10", "c24" ]
+  },
+  {
+   "seed": 987654321,
+   "round": 37,
+   "cards": 5,
+   "take": 3,
+   "first": "c5",
+   "order": [ "c5", "c4", "c1" ]
+  }
+ ]
+}

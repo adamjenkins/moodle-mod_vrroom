@@ -221,6 +221,11 @@ export const describe = (c, names, words) => {
     if (Object.prototype.hasOwnProperty.call(c, 'round')) {
         return fmt(c.is === 'only' ? words.condroundonly : words.condroundfrom, {a: String(c.round)});
     }
+    if (Object.prototype.hasOwnProperty.call(c, 'shuffle')) {
+        const word = c.card === undefined ? 'condshuffleover' : 'condcard' + (c.place === undefined ? c.is : 'place');
+        const card = String(c.card === undefined ? c.shuffle : c.card);
+        return fmt(words[word], {a: card, card: card, place: String(c.place)});
+    }
     if (isObject(c.not)) {
         return fmt(words.condnot, {a: describe(c.not, names, words)});
     }
@@ -244,10 +249,11 @@ export const describe = (c, names, words) => {
 /**
  * The room clock of a panel state, as ruleStatus() takes it.
  *
- * @param {Object} state {times, now}
- * @returns {{times: Object, now: number}}
+ * @param {Object} state {times, now, facts}
+ * @returns {{times: Object, now: number, shuffles: Object}}
  */
-const clockOfState = (state) => ({times: isObject(state.times) ? state.times : {}, now: Number(state.now) || 0});
+const clockOfState = (state) => ({times: isObject(state.times) ? state.times : {}, now: Number(state.now) || 0,
+    shuffles: (isObject(state.facts) && state.facts.shuffles) || {}});
 
 /**
  * What was used since the last house-rule reset (ids of interacted objects: things, and endings '<person>-<End>').
@@ -291,7 +297,7 @@ export const ruleRows = (scene, state, names, words) => {
         if (status.cleared) {
             // An until that holds says why; with none, someone in an enforcer's role let the student through.
             const untilfacts = {used: usedSinceReset(state.events), objectives: state.completed,
-                activities: state.activities, times: clock.times, now: clock.now};
+                activities: state.activities, times: clock.times, now: clock.now, shuffles: clock.shuffles};
             const met = rule.until.find((c) => holds(c, untilfacts));
             row.state = 'cleared';
             row.why = met ? fmt(words.whycleared, {a: describe(met, names, words)}) : words.whyletthrough;

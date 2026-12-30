@@ -302,6 +302,44 @@ final class world_story_test extends \advanced_testcase {
     }
 
     /**
+     * Added a second time, a random order is another one: its cards keep the renamed tasks and things, and the triggers,
+     * conditions and references ask for it by its new id.
+     */
+    public function test_a_random_order_follows_the_renamed_ids(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $context] = $this->activity();
+        $annex = function (array $scene): array {
+            $scene['characters'][0]['dialogue']['start'][0]['when'] = ['shuffle' => 'race', 'is' => 'over'];
+            return $scene;
+        };
+        $change = function (\ZipArchive $zip): void {
+            $graph = self::graph(false);
+            $graph['shuffles'] = [['id' => 'race', 'cards' => [['id' => 'one', 'task' => $graph['objectives'][0]['id'],
+                'shows' => ['crate'], 'things' => ['goes' => 'annex-door', 'wait' => 2], 'words' => ['clue' => 'crate']]]]];
+            $graph['rules'][] = ['id' => 'r-card', 'on' => ['on' => 'card_done', 'shuffle' => 'race'],
+                'when' => ['shuffle' => 'race', 'card' => 'one', 'is' => 'here'],
+                'actions' => [['do' => 'say', 'text' => '{card:race.here.clue}']]];
+            $zip->addFromString('graph.json', json_encode($graph));
+        };
+        foreach ([true, false] as $replace) {
+            $result = world_importer::import($this->world($annex, $change), $vrroom, $context, 2, $replace);
+            $this->assertTrue($result['ok'], json_encode($result['errors']));
+        }
+        $graph = instance_manager::get_graph((int)$vrroom->id);
+        [$first, $second] = $graph['shuffles'];
+        $this->assertSame(['race', 'race-2'], [$first['id'], $second['id']]);
+        $this->assertSame([$first['cards'][0]['task'] . '-2', ['crate-2'], ['goes' => 'annex-door-2', 'wait' => 2],
+            ['clue' => 'crate']], [$second['cards'][0]['task'], $second['cards'][0]['shows'], $second['cards'][0]['things'],
+            $second['cards'][0]['words']]);
+        $rule = array_column($graph['rules'], null, 'id')['r-card-2'];
+        $this->assertSame(['race-2', 'race-2', '{card:race-2.here.clue}'], [$rule['on']['shuffle'], $rule['when']['shuffle'],
+            $rule['actions'][0]['text']]);
+        $scene = self::scene_named((int)$vrroom->id, 'Annex');
+        $this->assertSame('race-2', $scene['characters'][0]['dialogue']['start'][0]['when']['shuffle']);
+    }
+
+    /**
      * Added a second time, a thing with a handle is renamed, short enough for what is done with it; what changes with it, the
      * conditions and the rules that name a stop follow.
      */

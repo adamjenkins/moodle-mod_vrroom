@@ -543,7 +543,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         }
         $data->requireddone = empty($data->requireddone) ? 0 : 1;
         $data->graphversion = max(0, (int)($data->graphversion ?? 0));
-        foreach (['timestart', 'timefinish', 'timedue', 'timemodified'] as $field) {
+        foreach (['seed', 'dayseed', 'timestart', 'timefinish', 'timedue', 'timemodified'] as $field) {
             $data->$field = max(0, (int)($data->$field ?? 0));
         }
         $slotmap = json_decode((string)($data->slotmap ?? ''), true);

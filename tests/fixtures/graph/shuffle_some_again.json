@@ -1,0 +1,201 @@
+{
+  "name": "shuffle_some_again",
+  "intent": "Two of four cards come, two others or another way round after starting again; the marks belong to the places, so both rounds are out of 4 and a place keeps its best.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "visit-market",
+        "type": "visit_zone",
+        "title": "Go to market",
+        "zone": "market",
+        "points": 2,
+        "required": true
+      },
+      {
+        "id": "visit-bridge",
+        "type": "visit_zone",
+        "title": "Go to bridge",
+        "zone": "bridge",
+        "points": 2,
+        "required": true
+      },
+      {
+        "id": "visit-mill",
+        "type": "visit_zone",
+        "title": "Go to mill",
+        "zone": "mill",
+        "points": 2,
+        "required": true
+      },
+      {
+        "id": "visit-tower",
+        "type": "visit_zone",
+        "title": "Go to tower",
+        "zone": "tower",
+        "points": 2,
+        "required": true
+      }
+    ],
+    "shuffles": [
+      {
+        "id": "race",
+        "take": 2,
+        "cards": [
+          {
+            "id": "market",
+            "task": "visit-market",
+            "shows": [
+              "sign-market"
+            ],
+            "things": {
+              "goes": "spot-market",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the market."
+            }
+          },
+          {
+            "id": "bridge",
+            "task": "visit-bridge",
+            "shows": [
+              "sign-bridge"
+            ],
+            "things": {
+              "goes": "spot-bridge",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the bridge."
+            }
+          },
+          {
+            "id": "mill",
+            "task": "visit-mill",
+            "shows": [
+              "sign-mill"
+            ],
+            "things": {
+              "goes": "spot-mill",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the mill."
+            }
+          },
+          {
+            "id": "tower",
+            "task": "visit-tower",
+            "shows": [
+              "sign-tower"
+            ],
+            "things": {
+              "goes": "spot-tower",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the tower."
+            }
+          }
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-bell",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "bell"
+        },
+        "once": false,
+        "actions": [
+          {
+            "do": "start_again",
+            "target": "gate"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "mill",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "bell",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "market",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "bridge",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "options": {
+    "seeds": {
+      "own": 3,
+      "shared": 0
+    }
+  },
+  "expect": {
+    "eventstatus": [
+      "applied",
+      "ignored",
+      "applied",
+      "applied"
+    ],
+    "hidden": [
+      "sign-mill",
+      "sign-tower",
+      "visit-mill",
+      "visit-tower"
+    ],
+    "again": {
+      "round": 2,
+      "since": 2,
+      "target": "gate"
+    },
+    "shuffles": {
+      "race": {
+        "order": [
+          "market",
+          "bridge"
+        ],
+        "done": [
+          "market",
+          "bridge"
+        ],
+        "next": null,
+        "over": true
+      }
+    },
+    "notdrawn": [
+      "visit-mill",
+      "visit-tower"
+    ],
+    "earnedpoints": 4,
+    "maxpoints": 4,
+    "score": 1,
+    "requireddone": 2,
+    "requiredtotal": 2
+  }
+}

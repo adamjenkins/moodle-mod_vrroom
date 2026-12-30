@@ -887,4 +887,60 @@ final class checker_test extends \basic_testcase {
         $story = self::in_any_order(10);
         $this->assertSame([], self::found($story, true));
     }
+
+    /**
+     * A race through three places, each with its task.
+     *
+     * @param array $extra What else the random order has.
+     * @param array $rules The rules.
+     * @param array $hidden What is not there at the start.
+     * @return array
+     */
+    private static function race(array $extra = [], array $rules = [], array $hidden = []): array {
+        $places = ['mill', 'bridge', 'tower'];
+        $scene = ['schema' => 'vrroom-scene/1', 'id' => 's', 'name' => 'Town',
+            'spawn' => [['id' => 'gate', 'position' => [0, 0, 0], 'yaw' => 0]],
+            'interactables' => array_map(fn(string $id, int $n): array => ['id' => $id, 'kind' => 'hotspot', 'name' => ucfirst($id),
+                'position' => [$n, 1, 2]], [...$places, 'bell'], range(0, 3))];
+        $graph = ['schema' => 'vrroom-graph/1', 'hidden' => $hidden,
+            'objectives' => array_map(fn(string $id): array => ['id' => "to-{$id}", 'type' => 'interact', 'target' => $id,
+                'title' => ucfirst($id), 'required' => true, 'points' => 1], $places),
+            'shuffles' => [$extra + ['id' => 'race', 'cards' => array_map(fn(string $id): array => ['id' => $id,
+                'task' => "to-{$id}", 'words' => ['clue' => $id], 'things' => ['goes' => $id]], $places)]], 'rules' => $rules];
+        return ['scenes' => [$scene], 'graph' => $graph];
+    }
+
+    public function test_a_random_order_somebody_can_finish(): void {
+        $say = [['id' => 'r', 'on' => ['on' => 'card_done', 'shuffle' => 'race'],
+            'actions' => [['do' => 'say', 'text' => '{card:race.next.clue}'],
+                ['do' => 'show', 'target' => '{card:race.next.goes}']]]];
+        $this->assertSame([], self::found(self::race([], $say)));
+        $this->assertSame([], self::found(self::race(['take' => 2], $say)));
+        $this->assertSame([], self::found(self::race(['reveal' => 'all'], $say)));
+        // What only the bell shows can come late: the bell is always there.
+        $bell = [['id' => 'r', 'on' => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object', 'id' => 'bell'],
+            'actions' => [['do' => 'show', 'target' => 'mill']]]];
+        $this->assertSame([], self::found(self::race([], $bell, ['mill'])));
+    }
+
+    public function test_a_random_order_nobody_can_finish(): void {
+        $this->assertContains('error task_unreachable objective:to-mill', self::found(self::race([], [], ['mill'])));
+        // The mill appears only once the bridge is done, which may well come after it.
+        $shown = [['id' => 'r', 'on' => ['on' => 'objective_completed', 'objective' => 'to-bridge'],
+            'actions' => [['do' => 'show', 'target' => 'mill']]]];
+        $waits = 'error shuffle_waits objective:to-mill,objective:to-bridge';
+        $this->assertContains($waits, self::found(self::race([], $shown, ['mill'])));
+        // The bridge always first: nothing is wrong. With all of them open one does the bridge first oneself, unless it may
+        // not have come at all.
+        $this->assertSame([], self::found(self::race(['first' => 'bridge'], $shown, ['mill'])));
+        $this->assertSame([], self::found(self::race(['reveal' => 'all'], $shown, ['mill'])));
+        $this->assertContains($waits, self::found(self::race(['reveal' => 'all', 'take' => 2], $shown, ['mill'])));
+    }
+
+    public function test_a_random_order_the_activity_does_not_have(): void {
+        $story = self::race();
+        $story['scenes'][0]['screens'] = ['board' => [['when' => ['shuffle' => 'walk', 'is' => 'over'], 'text' => 'Well done']]];
+        $problems = array_column(checker::check($story['scenes'], $story['graph']), null, 'code');
+        $this->assertStringContainsString('"walk"', $problems['shuffle_unknown']['message']);
+    }
 }

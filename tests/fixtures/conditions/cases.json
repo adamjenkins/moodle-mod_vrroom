@@ -1,5 +1,5 @@
 {
-  "about": "Shared fixture for conditions (DESIGN-airport-round §1): PHP classes/local/scene/conditions.php and JS runtime/builtin/amd/src/conditions.js must give the same results. holds: each case's condition held against its facts (a case without facts uses base_facts; a case with facts uses those alone, a missing list being empty). check: whether a condition is valid in a context (depth: logic objects not/all/any from the outside down to an atom, at most 4; at most 16 atoms; all/any 1 to 8 entries; atoms: extra atoms allowed; rules: house rule id => whether it has a from; times: clock names; items: the room's item ids; a missing key is not checked). Times are seconds into the attempt; null = never comes.",
+  "about": "Shared fixture for conditions (DESIGN-airport-round §1): PHP classes/local/scene/conditions.php and JS runtime/builtin/amd/src/conditions.js must give the same results. holds: each case's condition held against its facts (a case without facts uses base_facts; a case with facts uses those alone, a missing list being empty). check: whether a condition is valid in a context (depth: logic objects not/all/any from the outside down to an atom, at most 4; at most 16 atoms; all/any 1 to 8 entries; atoms: extra atoms allowed; rules: house rule id => whether it has a from; times: clock names; items: the room's item ids; shuffles: random order id => its card ids; a missing key is not checked). Times are seconds into the attempt; null = never comes.",
   "base_facts": {
     "used": [
       "c-airport-security-Through_security",
@@ -654,6 +654,323 @@
         "round": 2
       },
       "holds": true
+    },
+    {
+      "name": "card drawn",
+      "condition": {
+        "shuffle": "race",
+        "card": "tower",
+        "is": "drawn"
+      },
+      "facts": {
+        "shuffles": {
+          "race": {
+            "order": [
+              "mill",
+              "bridge",
+              "tower"
+            ],
+            "done": [
+              "mill",
+              "bridge"
+            ],
+            "next": "tower",
+            "over": false
+          }
+        }
+      },
+      "holds": true
+    },
+    {
+      "name": "card not drawn",
+      "condition": {
+        "shuffle": "race",
+        "card": "market",
+        "is": "drawn"
+      },
+      "facts": {
+        "shuffles": {
+          "race": {
+            "order": [
+              "mill",
+              "bridge",
+              "tower"
+            ],
+            "done": [
+              "mill",
+              "bridge"
+            ],
+            "next": "tower",
+            "over": false
+          }
+        }
+      },
+      "holds": false
+    },
+    {
+      "name": "card next",
+      "condition": {
+        "shuffle": "race",
+        "card": "tower",
+        "is": "next"
+      },
+      "facts": {
+        "shuffles": {
+          "race": {
+            "order": [
+              "mill",
+              "bridge",
+              "tower"
+            ],
+            "done": [
+              "mill",
+              "bridge"
+            ],
+            "next": "tower",
+            "over": false
+          }
+        }
+      },
+      "holds": true
+    },
+    {
+      "name": "card not next",
+      "condition": {
+        "shuffle": "race",
+        "card": "mill",
+        "is": "next"
+      },
+      "facts": {
+        "shuffles": {
+          "race": {
+            "order": [
+              "mill",
+              "bridge",
+              "tower"
+            ],
+            "done": [
+              "mill",
+              "bridge"
+            ],
+            "next": "tower",
+            "over": false
+          }
+        }
+      },
+      "holds": false
+    },
+    {
+      "name": "card here",
+      "condition": {
+        "shuffle": "race",
+        "card": "bridge",
+        "is": "here"
+      },
+      "facts": {
+        "shuffles": {
+          "race": {
+            "order": [
+              "mill",
+              "bridge",
+              "tower"
+            ],
+            "done": [
+              "mill",
+              "bridge"
+            ],
+            "next": "tower",
+            "over": false
+          }
+        }
+      },
+      "holds": true
+    },
+    {
+      "name": "card done, not here",
+      "condition": {
+        "shuffle": "race",
+        "card": "mill",
+        "is": "here"
+      },
+      "facts": {
+        "shuffles": {
+          "race": {
+            "order": [
+              "mill",
+              "bridge",
+              "tower"
+            ],
+            "done": [
+              "mill",
+              "bridge"
+            ],
+            "next": "tower",
+            "over": false
+          }
+        }
+      },
+      "holds": false
+    },
+    {
+      "name": "card done",
+      "condition": {
+        "shuffle": "race",
+        "card": "mill",
+        "is": "done"
+      },
+      "facts": {
+        "shuffles": {
+          "race": {
+            "order": [
+              "mill",
+              "bridge",
+              "tower"
+            ],
+            "done": [
+              "mill",
+              "bridge"
+            ],
+            "next": "tower",
+            "over": false
+          }
+        }
+      },
+      "holds": true
+    },
+    {
+      "name": "card not done",
+      "condition": {
+        "shuffle": "race",
+        "card": "tower",
+        "is": "done"
+      },
+      "facts": {
+        "shuffles": {
+          "race": {
+            "order": [
+              "mill",
+              "bridge",
+              "tower"
+            ],
+            "done": [
+              "mill",
+              "bridge"
+            ],
+            "next": "tower",
+            "over": false
+          }
+        }
+      },
+      "holds": false
+    },
+    {
+      "name": "card in its place",
+      "condition": {
+        "shuffle": "race",
+        "card": "bridge",
+        "place": 2
+      },
+      "facts": {
+        "shuffles": {
+          "race": {
+            "order": [
+              "mill",
+              "bridge",
+              "tower"
+            ],
+            "done": [
+              "mill",
+              "bridge"
+            ],
+            "next": "tower",
+            "over": false
+          }
+        }
+      },
+      "holds": true
+    },
+    {
+      "name": "card in another place",
+      "condition": {
+        "shuffle": "race",
+        "card": "bridge",
+        "place": 1
+      },
+      "facts": {
+        "shuffles": {
+          "race": {
+            "order": [
+              "mill",
+              "bridge",
+              "tower"
+            ],
+            "done": [
+              "mill",
+              "bridge"
+            ],
+            "next": "tower",
+            "over": false
+          }
+        }
+      },
+      "holds": false
+    },
+    {
+      "name": "order not over",
+      "condition": {
+        "shuffle": "race",
+        "is": "over"
+      },
+      "facts": {
+        "shuffles": {
+          "race": {
+            "order": [
+              "mill",
+              "bridge",
+              "tower"
+            ],
+            "done": [
+              "mill",
+              "bridge"
+            ],
+            "next": "tower",
+            "over": false
+          }
+        }
+      },
+      "holds": false
+    },
+    {
+      "name": "order over",
+      "condition": {
+        "shuffle": "race",
+        "is": "over"
+      },
+      "facts": {
+        "shuffles": {
+          "race": {
+            "order": [
+              "mill"
+            ],
+            "done": [
+              "mill"
+            ],
+            "next": null,
+            "over": true
+          }
+        }
+      },
+      "holds": true
+    },
+    {
+      "name": "card of an order that is not there",
+      "condition": {
+        "shuffle": "race",
+        "card": "mill",
+        "is": "done"
+      },
+      "facts": {},
+      "holds": false
     }
   ],
   "check": [
@@ -1230,6 +1547,156 @@
         "round": 2,
         "is": "from",
         "has": "cup"
+      },
+      "valid": false
+    },
+    {
+      "name": "card of a random order",
+      "condition": {
+        "shuffle": "race",
+        "card": "mill",
+        "is": "next"
+      },
+      "context": {
+        "shuffles": {
+          "race": {
+            "mill": true,
+            "bridge": true
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "place of a card",
+      "condition": {
+        "shuffle": "race",
+        "card": "mill",
+        "place": 2
+      },
+      "context": {
+        "shuffles": {
+          "race": {
+            "mill": true,
+            "bridge": true
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "random order over",
+      "condition": {
+        "shuffle": "race",
+        "is": "over"
+      },
+      "context": {
+        "shuffles": {
+          "race": {
+            "mill": true,
+            "bridge": true
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "random order that is not there",
+      "condition": {
+        "shuffle": "walk",
+        "is": "over"
+      },
+      "context": {
+        "shuffles": {
+          "race": {
+            "mill": true,
+            "bridge": true
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "card that is not there",
+      "condition": {
+        "shuffle": "race",
+        "card": "tower",
+        "is": "next"
+      },
+      "context": {
+        "shuffles": {
+          "race": {
+            "mill": true,
+            "bridge": true
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "card with another is",
+      "condition": {
+        "shuffle": "race",
+        "card": "mill",
+        "is": "soon"
+      },
+      "context": {
+        "shuffles": {
+          "race": {
+            "mill": true,
+            "bridge": true
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "card without is",
+      "condition": {
+        "shuffle": "race",
+        "card": "mill"
+      },
+      "context": {
+        "shuffles": {
+          "race": {
+            "mill": true,
+            "bridge": true
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "place 0",
+      "condition": {
+        "shuffle": "race",
+        "card": "mill",
+        "place": 0
+      },
+      "context": {
+        "shuffles": {
+          "race": {
+            "mill": true,
+            "bridge": true
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "over with a card",
+      "condition": {
+        "shuffle": "race",
+        "card": "mill",
+        "is": "over"
+      },
+      "context": {
+        "shuffles": {
+          "race": {
+            "mill": true,
+            "bridge": true
+          }
+        }
       },
       "valid": false
     }

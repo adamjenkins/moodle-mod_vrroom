@@ -62,7 +62,7 @@ test('no place in the data reaches the teacher, whatever is wrong', () => {
 
 test('every word is a string of the page, and the server uses the same', () => {
     assert.deepEqual([...WORD_KEYS, ...PROBLEM_KEYS].filter((key) => !strings[key]), []);
-    const php = Object.fromEntries([...read('classes/local/editor/path_words.php').matchAll(/^        '([a-z_]+)' => '(logic[a-z]+)',$/gm)]
+    const php = Object.fromEntries([...read('classes/local/editor/path_words.php').matchAll(/^        '([a-z_]+)' => '((?:logic|shuffle)[a-z]+)',$/gm)]
         .map(([, key, value]) => [key, value]));
     assert.deepEqual(php, FIELDS);
 });
@@ -82,6 +82,10 @@ test('the place in a refusal leads to its field: the card, the action or hint in
         ['[data-key="text"]', '[data-field="text"]', '[data-field="hinttext"]']);
     assert.deepEqual(words.selectorsOf('meters[1].min').cards, ['[data-meter-index="1"]']);
     assert.equal(words.selectorsOf('schema'), null);
+    assert.deepEqual(words.selectorsOf('shuffles[1].cards[2].shows'),
+        {cards: ['[data-shuffle-index="1"]', '[data-card-index="2"]'], fields: ['[data-key="shows"]', '[data-field="shows"]']});
+    assert.equal(words.pathInWords('shuffles[0].cards[1].task', {shuffles: [{id: 'race', name: 'The race'}]}, strings),
+        'Random order 1 "The race", Card 2, Task');
     // What the page calls otherwise than the data is there under that name.
     const page = ['objective', 'rule'].map((name) => read(`templates/editor_logic_${name}.mustache`)).join('');
     Object.values(words.PAGE_FIELDS).forEach((name) => assert.ok(page.includes(`data-field="${name}"`), name));

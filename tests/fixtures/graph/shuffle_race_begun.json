@@ -1,0 +1,273 @@
+{
+  "name": "shuffle_race_begun",
+  "intent": "A race just begun: the signs of the cards not turned over and their tasks are not there.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "visit-market",
+        "type": "visit_zone",
+        "title": "Go to market",
+        "zone": "market",
+        "points": 1,
+        "required": true
+      },
+      {
+        "id": "visit-bridge",
+        "type": "visit_zone",
+        "title": "Go to bridge",
+        "zone": "bridge",
+        "points": 1,
+        "required": true
+      },
+      {
+        "id": "visit-mill",
+        "type": "visit_zone",
+        "title": "Go to mill",
+        "zone": "mill",
+        "points": 1,
+        "required": true
+      },
+      {
+        "id": "visit-tower",
+        "type": "visit_zone",
+        "title": "Go to tower",
+        "zone": "tower",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "shuffles": [
+      {
+        "id": "race",
+        "name": "The cat",
+        "reveal": "next",
+        "clears": true,
+        "last": "tower",
+        "cards": [
+          {
+            "id": "market",
+            "task": "visit-market",
+            "shows": [
+              "sign-market"
+            ],
+            "things": {
+              "goes": "spot-market",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the market."
+            }
+          },
+          {
+            "id": "bridge",
+            "task": "visit-bridge",
+            "shows": [
+              "sign-bridge"
+            ],
+            "things": {
+              "goes": "spot-bridge",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the bridge."
+            }
+          },
+          {
+            "id": "mill",
+            "task": "visit-mill",
+            "shows": [
+              "sign-mill"
+            ],
+            "things": {
+              "goes": "spot-mill",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the mill."
+            }
+          },
+          {
+            "id": "tower",
+            "task": "visit-tower",
+            "shows": [
+              "sign-tower"
+            ],
+            "things": {
+              "goes": "spot-tower",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the tower."
+            }
+          }
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-start",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "{card:race.next.clue}"
+          },
+          {
+            "do": "teleport",
+            "target": "{card:race.next.goes}",
+            "character": "cat"
+          },
+          {
+            "do": "meter_add",
+            "meter": "time",
+            "amount": "{card:race.next.wait}"
+          }
+        ]
+      },
+      {
+        "id": "r-next",
+        "on": {
+          "on": "card_done",
+          "shuffle": "race"
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "{card:race.next.clue} {card:race.done} of {card:race.all}."
+          }
+        ]
+      },
+      {
+        "id": "r-second",
+        "on": {
+          "on": "card_done",
+          "shuffle": "race",
+          "place": 2
+        },
+        "actions": [
+          {
+            "do": "show",
+            "target": "milk"
+          }
+        ]
+      },
+      {
+        "id": "r-bridge",
+        "on": {
+          "on": "card_done",
+          "shuffle": "race",
+          "card": "bridge"
+        },
+        "actions": [
+          {
+            "do": "hide",
+            "target": "boat"
+          }
+        ]
+      },
+      {
+        "id": "r-last",
+        "on": {
+          "on": "card_done",
+          "shuffle": "race",
+          "place": "last"
+        },
+        "when": {
+          "shuffle": "race",
+          "is": "over"
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "You have her."
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      "milk"
+    ],
+    "meters": [
+      {
+        "id": "time",
+        "name": "Time",
+        "start": 50,
+        "min": 0,
+        "max": 100,
+        "shown": "bar"
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "bridge",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "options": {
+    "seeds": {
+      "own": 7,
+      "shared": 0
+    }
+  },
+  "expect": {
+    "eventstatus": [
+      "applied"
+    ],
+    "hidden": [
+      "boat",
+      "milk",
+      "sign-bridge",
+      "sign-market",
+      "sign-tower",
+      "visit-market",
+      "visit-tower"
+    ],
+    "effects": [
+      {
+        "event": -1,
+        "rule": "r-start",
+        "do": "say",
+        "target": "",
+        "text": "She ran to the bridge.",
+        "from": ""
+      },
+      {
+        "event": -1,
+        "rule": "r-start",
+        "do": "teleport",
+        "target": "spot-bridge",
+        "character": "cat"
+      },
+      {
+        "event": 0,
+        "rule": "r-next",
+        "do": "say",
+        "target": "",
+        "text": "She ran to the mill. 1 of 4.",
+        "from": ""
+      }
+    ],
+    "shuffles": {
+      "race": {
+        "order": [
+          "bridge",
+          "mill",
+          "market",
+          "tower"
+        ],
+        "done": [
+          "bridge"
+        ],
+        "next": "mill",
+        "over": false
+      }
+    }
+  }
+}

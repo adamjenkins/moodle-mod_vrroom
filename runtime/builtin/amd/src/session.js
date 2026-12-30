@@ -30,6 +30,7 @@ import Log from 'core/log';
 import Notification from 'core/notification';
 import {get_string as getString} from 'core/str';
 import {evaluate, weigh, STATUS, PREVIEW_VERB} from 'vrroomruntime_builtin/graph';
+import {shufflesOf, asksForCard, fillCards} from 'vrroomruntime_builtin/shuffles';
 import {clockTimes, fillTimes} from 'vrroomruntime_builtin/conditions';
 import {rulesOf, ruleStatus} from 'vrroomruntime_builtin/houserules';
 import {createQueue, buildStatement} from 'vrroomruntime_builtin/statements';
@@ -401,6 +402,8 @@ class Session {
         this.answeredlocked = '';
         // How many of the conversation endings the server recorded itself are among those events (takeServerEndings()).
         this.endingsseen = endingsOf(config.state).length;
+        // What comes in a random order (shuffles.js); its texts are filled in by fill().
+        this.shuffles = shufflesOf(this.graph);
         this.listeners = [];
         this.channel = 'builtin-3d';
         this.sceneid = null;
@@ -432,6 +435,10 @@ class Session {
         // The student can do group tasks alone (their override): their own part in a together is enough.
         if (config.groupalone === true) {
             this.evaluatoroptions.groupalone = true;
+        }
+        // What the orders are worked out from: the server's, kept with the attempt.
+        if (this.shuffles.size) {
+            this.evaluatoroptions.seeds = config.seeds || {};
         }
         this.metertimer = null;
         this.failasked = false;
@@ -722,9 +729,10 @@ class Session {
         let donebefore = 0;
         const inroom = !!this.sharedpresent && this.sharedpresent.some(([, to]) => to === null);
         const withdrawn = new Set(local.withdrawn || []);
+        const notdrawn = new Set(local.notdrawn || []);
         const {held, notyours, claimed} = heldRoles(local, server, this.serverfresh, inroom, !!this.claimpending);
         this.objectivedefs.forEach((def) => {
-            if (notyours.has(String(def.id))) {
+            if (notyours.has(String(def.id)) || notdrawn.has(String(def.id))) {
                 return;
             }
             const loc = (local.objectives && local.objectives[def.id]) || {status: 'locked', earned: 0};
@@ -905,13 +913,15 @@ class Session {
     }
 
     /**
-     * A text with the room clock's {time:name} written as the time (HH:MM in the user's zone, or "no time limit").
+     * A text with the room clock's {time:name} written as the time (HH:MM in the user's zone, or "no time limit"), and what
+     * it asks of a random order ({card:...}, shuffles.js) as that round has it.
      *
      * @param {string} text The text.
      * @returns {string}
      */
     fill(text) {
-        const s = String(text === null || text === undefined ? '' : text);
+        const asked = String(text === null || text === undefined ? '' : text);
+        const s = asksForCard(asked) ? fillCards(asked, this.shuffles, this.local && this.local.shuffles) : asked;
         return s.indexOf('{time:') < 0 ? s : fillTimes(s, this.clock());
     }
 
@@ -1019,7 +1029,7 @@ class Session {
      * the tasks completed, the course activities completed when the room loaded, the house rules of the current
      * room cleared now, the room clock's times and the second of the attempt now.
      *
-     * @returns {Object} {used, objectives, activities, rules, items (the ids held now), times, now, round}
+     * @returns {Object} {used, objectives, activities, rules, items (the ids held now), times, now, round, shuffles}
      */
     conditionFacts() {
         const events = this.allEvents().slice(this.roundStart());
@@ -1030,11 +1040,12 @@ class Session {
         const times = this.clockTimes();
         const now = this.attemptSeconds();
         const items = new Set((this.view && Array.isArray(this.view.items)) ? this.view.items : []);
-        const rules = new Set(rulesOf(this.getScene(this.sceneid))
-            .filter((r) => ruleStatus(r, events, objectives, activities, {times: times, now: now, items: items}).cleared)
+        const shuffles = (this.local && this.local.shuffles) || {};
+        const rules = new Set(rulesOf(this.getScene(this.sceneid)).filter((r) =>
+            ruleStatus(r, events, objectives, activities, {times: times, now: now, items: items, shuffles: shuffles}).cleared)
             .map((r) => r.id));
         return {used: used, objectives: objectives, activities: activities, rules: rules, items: items, times: times,
-            now: now, round: this.resets() + 1};
+            now: now, round: this.resets() + 1, shuffles: shuffles};
     }
 
     /**
@@ -2593,6 +2604,13 @@ class Session {
         this.landing = null;
         this.effectsseen = 0;
         this.glitched = new Set();
+        if (this.shuffles.size) {
+            // Another draw: what the server said of the first one no longer goes.
+            const seed = () => 1 + Math.floor(Math.random() * 0x7ffffffe);
+            this.evaluatoroptions = {...this.evaluatoroptions, seeds: {own: seed(), shared: seed()}};
+            this.serverfresh = false;
+            this.serverstate = {...this.serverstate, objectives: []};
+        }
         const view = this.active;
         const sceneid = this.sceneid;
         // Before what the start sets going again: what a rule set turning stops.

@@ -572,6 +572,32 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
+     * The order is the server's: only the checkpoint whose turn it is counts, whatever the page says it drew.
+     *
+     * @return void
+     */
+    public function test_a_random_order_is_the_servers(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $task = fn(string $name): array => ['id' => "to-{$name}", 'type' => 'visit_zone', 'title' => $name,
+            'zone' => $fx->zones[$name], 'points' => 1, 'required' => true];
+        $graph = ['schema' => 'vrroom-graph/1', 'objectives' => [$task('Vase'), $task('Portrait')], 'rules' => [],
+            'shuffles' => [['id' => 'race', 'cards' => [['id' => 'Vase', 'task' => 'to-Vase'],
+                ['id' => 'Portrait', 'task' => 'to-Portrait']]]]];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->vrroom->id,
+            'version' => $fx->vrroom->graphversion]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $id = (int)$attempt->id;
+        [$first, $second] = attempt_manager::evaluate($attempt)->shuffles['race']['order'];
+        $this->setUser($fx->student);
+        $enter = fn(string $name) => $this->statement($fx->student, 'entered', $this->zone_iri($fx, $name), $id);
+        $this->assertSame([false, true, true], handler::create('mod_vrroom')->process_statements([
+            $enter($second), $enter($first), $enter($second)]));
+        $state = attempt_manager::evaluate(attempt_manager::get_attempt($id))->shuffles['race'];
+        $this->assertSame([[$first, $second], true], [$state['done'], $state['over']]);
+    }
+
+    /**
      * Nobody talks to somebody without a conversation: a statement that says so is refused.
      *
      * @return void

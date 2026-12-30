@@ -147,6 +147,10 @@ export const describeCondition = (condition, names, characters, t) => {
     if (Object.prototype.hasOwnProperty.call(condition, 'round')) {
         return t(condition.is === 'only' ? 'storycondround_only' : 'storycondround_from', {round: condition.round});
     }
+    if (Object.prototype.hasOwnProperty.call(condition, 'shuffle')) {
+        const is = condition.place === undefined ? condition.is : 'place';
+        return t(`storycondcard_${is}`, {shuffle: condition.shuffle, card: condition.card, place: condition.place});
+    }
     const key = Object.keys(condition)[0];
     const value = condition[key];
     const inner = (list, joiner) => '(' + (list || []).map((c) => describeCondition(c, names, characters, t))
@@ -502,6 +506,9 @@ export const nodeWords = (node, names, t) => { // eslint-disable-line complexity
                 break;
             case 'all_required_completed':
                 label = t('storyruleallrequired');
+                break;
+            case 'card_done':
+                label = t('storyrulecard', {shuffle: on.shuffle});
                 break;
             case 'together':
                 label = t('storyruletogether', {people: groupOf(Object.assign({type: 'together'}, on), new Map()).together});

@@ -23,7 +23,7 @@
  * The golden fixtures in mod/vrroom/tests/fixtures/graph are run against both; any change here
  * must be made there too.
  *
- * It imports only conditions.js, which has no imports, so that both grunt (AMD build) and node --test load it.
+ * It imports only conditions.js and shuffles.js, which have no imports, so that both grunt (AMD build) and node --test load it.
  *
  * A rule's when (a condition, conditions.js) is looked at the moment its trigger comes, before its once: a rule whose
  * when does not hold then has not run, and may run at a later trigger. All the rules of one trigger see the same moment.
@@ -34,6 +34,8 @@
  */
 
 import {holds, ofRule, roundsOf} from 'vrroomruntime_builtin/conditions';
+import {Shuffles, shufflesOf, variants, cardRefs, MAX_SHUFFLES, MAX_CARDS, MAX_KEYS, MAX_WORDS, KEY, THING}
+    from 'vrroomruntime_builtin/shuffles';
 
 /** Event statuses. */
 export const STATUS = Object.freeze({
@@ -112,7 +114,7 @@ const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const isAlong = (value) => value === '@visitor' || value === '@home';
 const OBJECTIVE_TYPES = ['visit_zone', 'interact', 'answer_question', 'collect', 'sequence', 'meter_reached', 'together'];
 const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked', 'all_required_completed', 'meter', 'carried_into',
-    'laid_wrong', 'time_reached', 'together'];
+    'laid_wrong', 'time_reached', 'together', 'card_done'];
 /** @var {RegExp} The name of a time on a scene's room clock (time_reached; scene_validator WORD). */
 const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
@@ -247,13 +249,16 @@ export const PROBLEM_KEYS = Object.freeze([
     'graphcheck_partorclip', 'graphcheck_passfraction', 'graphcheck_passfractiononly', 'graphcheck_repeat',
     'graphcheck_rolecostume',
     'graphcheck_roles', 'graphcheck_rolesalone', 'graphcheck_rolespot', 'graphcheck_roomneedsinto',
-    'graphcheck_rules', 'graphcheck_saidto', 'graphcheck_scalevalue', 'graphcheck_schema', 'graphcheck_slotnoquestion',
+    'graphcheck_rules', 'graphcheck_saidto', 'graphcheck_scalevalue', 'graphcheck_schema', 'graphcheck_shufflecard',
+    'graphcheck_shufflecards', 'graphcheck_shuffleeach', 'graphcheck_shufflekey', 'graphcheck_shuffleplace',
+    'graphcheck_shuffleref', 'graphcheck_shuffles', 'graphcheck_shufflesame', 'graphcheck_shufflestep',
+    'graphcheck_shuffletake', 'graphcheck_shuffletask', 'graphcheck_slotnoquestion',
     'graphcheck_stepsself', 'graphcheck_stepssequence', 'graphcheck_taskroles', 'graphcheck_text',
     'graphcheck_textlength', 'graphcheck_thresholds', 'graphcheck_timelimit', 'graphcheck_timename',
     'graphcheck_togetherpeople', 'graphcheck_togetherwhat', 'graphcheck_togetherwithin', 'graphcheck_turnspeed',
     'graphcheck_unknown', 'graphcheck_unknownaction', 'graphcheck_unknownmeter', 'graphcheck_unknownobjective',
-    'graphcheck_unknownthreshold', 'graphcheck_unknowntrigger', 'graphcheck_updown', 'graphcheck_vector',
-    'graphcheck_weatherfade',
+    'graphcheck_unknownshuffle', 'graphcheck_unknownthreshold', 'graphcheck_unknowntrigger', 'graphcheck_updown',
+    'graphcheck_vector', 'graphcheck_weatherfade',
     'graphcheck_weatherto',
 ]);
 
@@ -620,7 +625,8 @@ const compile = (graph) => {
             id: str(raw.id),
             on,
             when: raw.when === null || raw.when === undefined ? null : ofRule(raw.when),
-            once: raw.once !== false,
+            // A rule on every card reached runs at each of them, unless it says once.
+            once: on.on === 'card_done' && raw.once === undefined ? isGiven(on.card) || isGiven(on.place) : raw.once !== false,
             actions: asList(raw.actions).filter(isObject),
         });
     });
@@ -659,7 +665,7 @@ const compile = (graph) => {
     objectives.filter((o) => o.type === 'collect' && o.into !== '')
         .forEach((o) => Array.from(o.targets).forEach((target) => belongs(o.into, target)));
     return {objectives, index, rules, hidden, meters, goals, roles, rolesAlone: g.roles_alone === 'one' ? 'one' : 'all', together,
-        rulesWhileLocked: g.rules_while_locked === true};
+        rulesWhileLocked: g.rules_while_locked === true, shuffles: shufflesOf(g)};
 };
 
 /**
@@ -778,6 +784,9 @@ class Run {
         this.nextOwn = 0;
         /** @type {Map<number, number>} Tasks done in a round that start_again ended: position => the most they earned. */
         this.banked = new Map();
+        /** @type {Set<number>} Those whose place in an order earned it, not they themselves (settlePlaces()). */
+        this.placed = new Set();
+        this.cards = new Shuffles(compiled.shuffles, options ? options.seeds : {});
         // The student left the page (gone), or nothing has come from them for AWAY_AFTER seconds (quiet): some meters wait.
         this.waiting = Array.from(this.meters.values()).some((meter) => meter.waits);
         this.gone = false;
@@ -806,7 +815,8 @@ class Run {
         this.activities = asList(options ? options.activities : null).filter(Number.isInteger);
         this.used = new Set();
         /** @type {Set<string>} What some rule shows, hides, gives or takes after a delay (changedBy()). */
-        this.delayed = new Set(this.rules.flatMap((rule) => rule.actions).filter((action) => Object.keys(waitOf(action)).length)
+        this.delayed = new Set(this.rules.flatMap((rule) => rule.actions)
+            .flatMap((action) => variants(action, compiled.shuffles)).filter((action) => Object.keys(waitOf(action)).length)
             .map(changedBy).filter((what) => what));
         this.status = this.objectives.map(() => OBJECTIVE.LOCKED);
         this.earned = this.objectives.map(() => 0);
@@ -840,6 +850,7 @@ class Run {
         // Replies that counted, as "<id>\n<line>", since the last reset.
         this.countedOn = new Set();
 
+        this.drawCards();
         this.unlockPass(false);
         this.queue.push({on: 'start'});
         this.processQueue(-1);
@@ -1226,6 +1237,10 @@ class Run {
     restart(keep = null) {
         this.objectives.forEach((objective, pos) => {
             const done = this.status[pos] === OBJECTIVE.COMPLETED;
+            const pooled = this.cards.isPooled(objective.id);
+            if (pooled && done && (keep || objective.type === 'answer_question')) {
+                this.cards.bank(objective.id, this.earned[pos]);
+            }
             if (objective.type === 'answer_question' && done) {
                 return;
             }
@@ -1233,7 +1248,7 @@ class Run {
                 if ((done && keeps(keep.tasks, objective.id)) || this.isRoomsTask(pos)) {
                     return;
                 }
-                if (done) {
+                if (done && !pooled) {
                     this.banked.set(pos, Math.max(this.banked.get(pos) || 0, this.earned[pos]));
                 }
                 this.collectBase.delete(pos);
@@ -1269,8 +1284,28 @@ class Run {
         });
         this.resetMeters();
         this.queue = [];
+        this.drawCards();
         this.unlockPass(false);
         this.queue.push({on: 'start'});
+    }
+
+    /**
+     * Draw the round's orders. Where not every card is drawn, the places keep the marks of the rounds before: what the third
+     * checkpoint earned stays, though another one is the third now.
+     */
+    drawCards() {
+        this.cards.draw(this.round, (id) => this.index.has(id) && this.status[this.index.get(id)] === OBJECTIVE.COMPLETED);
+        this.objectives.forEach((objective, pos) => {
+            if (this.cards.isPooled(objective.id)) {
+                const earned = this.cards.bankedAt(objective.id);
+                this.banked.delete(pos);
+                this.placed.delete(pos);
+                if (earned !== null) {
+                    this.banked.set(pos, earned);
+                    this.placed.add(pos);
+                }
+            }
+        });
     }
 
     /**
@@ -1365,6 +1400,10 @@ class Run {
         this.earned[pos] = Math.max(0, round7(base - this.penalty[pos]));
         const id = this.objectives[pos].id;
         this.queue.push({on: 'objective_completed', objective: id});
+        const reached = this.cards.reach(id);
+        if (reached) {
+            this.queue.push(reached);
+        }
         this.objectives.forEach((sequence, spos) => {
             if (sequence.type !== 'sequence' || this.status[spos] !== OBJECTIVE.AVAILABLE) {
                 return;
@@ -1413,7 +1452,10 @@ class Run {
      * @returns {boolean}
      */
     conditionsMet(objective, earnedPoints) {
-        for (const id of objective.after) {
+        if (!this.cards.isOpen(objective.id)) {
+            return false;
+        }
+        for (const id of objective.after.filter((one) => this.cards.isDrawn(one))) {
             if (!this.index.has(id) || this.status[this.index.get(id)] !== OBJECTIVE.COMPLETED) {
                 return false;
             }
@@ -1486,7 +1528,7 @@ class Run {
         if (trigger.on !== 'objective_completed' || on.on !== trigger.on || !Array.isArray(on.and)) {
             return false;
         }
-        const tasks = [on.objective].concat(on.and).map(str);
+        const tasks = [on.objective].concat(on.and).map(str).filter((id) => this.cards.isDrawn(id));
         return tasks.includes(trigger.objective)
             && tasks.every((id) => this.index.has(id) && this.status[this.index.get(id)] === OBJECTIVE.COMPLETED)
             && !this.queue.some((next) => next.on === 'objective_completed' && tasks.includes(next.objective));
@@ -1495,9 +1537,10 @@ class Run {
     /**
      * The facts a rule's when is held against at a trigger (as evaluator::rule_facts() on the server).
      *
+     * @param {Object} trigger
      * @returns {Object}
      */
-    ruleFacts() {
+    ruleFacts(trigger) {
         return {
             used: new Set(this.used),
             objectives: new Set(this.objectives.filter((o, pos) => this.status[pos] === OBJECTIVE.COMPLETED).map((o) => o.id)),
@@ -1506,6 +1549,7 @@ class Run {
             times: this.clockTimes,
             now: this.clock,
             round: this.round,
+            shuffles: trigger.states || this.cards.states(),
         };
     }
 
@@ -1532,7 +1576,7 @@ class Run {
             const trigger = this.queue.shift();
             processed++;
             // Every rule of one trigger sees the moment it came, not what a rule before it has done since.
-            const facts = this.hasWhen ? this.ruleFacts() : null;
+            const facts = this.hasWhen ? this.ruleFacts(trigger) : null;
             this.rules.forEach((rule, rpos) => {
                 if (!triggerMatches(trigger, rule.on) && !this.lastDone(trigger, rule.on)) {
                     return;
@@ -1556,8 +1600,9 @@ class Run {
                 }
                 this.fired[rpos] = true;
                 this.carriedPiece = trigger.on === 'carried_into' || trigger.on === 'laid_wrong' ? trigger.piece : null;
-                rule.actions.forEach((action) => {
-                    if (!this.stopped()) {
+                rule.actions.forEach((raw) => {
+                    const action = this.stopped() ? null : this.cards.fill(raw, trigger.states);
+                    if (action) {
                         this.runTimed(i, rule.id, action);
                         ran.count++;
                     }
@@ -1700,7 +1745,8 @@ class Run {
      * @param {string} id the objective's id
      */
     unlockObjective(id) {
-        if (this.index.has(id) && this.status[this.index.get(id)] === OBJECTIVE.LOCKED && this.mine(this.index.get(id))) {
+        if (this.index.has(id) && this.status[this.index.get(id)] === OBJECTIVE.LOCKED && this.mine(this.index.get(id))
+                && this.cards.isOpen(id)) {
             this.status[this.index.get(id)] = OBJECTIVE.AVAILABLE;
             this.queue.push({on: 'objective_unlocked', objective: id});
         }
@@ -2091,7 +2137,7 @@ class Run {
             Array.from(this.people.keys()).sort().map((id) => [id, this.people.get(id)]),
             this.status, this.pointer, this.fired, this.finished, this.allReqFired, this.weather,
             Array.from(this.meterState, ([id, state]) => [state.rate, this.rateOf(id, state)]),
-            Math.min(this.round, this.roundCap),
+            Math.min(this.round, this.roundCap), this.cards.states(),
         ]);
     }
 
@@ -2463,6 +2509,9 @@ class Run {
      * @returns {boolean}
      */
     mine(pos) {
+        if (!this.cards.isDrawn(this.objectives[pos].id)) {
+            return false;
+        }
         const roles = this.objectives[pos].roles;
         if (!roles.length || this.roles.size === 0) {
             return true;
@@ -2627,10 +2676,13 @@ class Run {
         const objectives = {};
         let maxPoints = 0;
         const notyours = [];
+        const notdrawn = [];
         const withdrawn = [];
         this.objectives.forEach((objective, pos) => {
             const yours = this.mine(pos);
-            if (!yours) {
+            if (!this.cards.isDrawn(objective.id)) {
+                notdrawn.push(objective.id);
+            } else if (!yours) {
                 notyours.push(objective.id);
             } else if (this.isWithdrawn(pos)) {
                 withdrawn.push(objective.id);
@@ -2644,6 +2696,7 @@ class Run {
                 required: objective.required,
                 hintsused: this.hintsUsed[pos].size,
                 ...(yours && this.banked.has(pos) ? {before: true} : {}),
+                ...(yours && this.placed.has(pos) ? {placed: true} : {}),
             };
         });
         maxPoints = round7(maxPoints);
@@ -2655,7 +2708,7 @@ class Run {
         } else if (total > 0) {
             score = round5(done / total);
         }
-        const hidden = Array.from(this.hidden);
+        const hidden = Array.from(new Set([...this.hidden, ...this.cards.heldBack()]));
         hidden.sort((a, b) => {
             if (a === b) {
                 return 0;
@@ -2687,6 +2740,8 @@ class Run {
             ...(this.people.size ? {people: Object.fromEntries(this.people)} : {}),
             ...(this.startedAgain ? {again: {round: this.round, ...this.startedAgain}} : {}),
             ...(withdrawn.length ? {withdrawn: withdrawn.sort()} : {}),
+            // Only in a graph with shuffles: the orders drawn, how far they are, and the tasks that are not in the game.
+            ...(this.cards.defs.size ? {shuffles: this.cards.states(), notdrawn: notdrawn.sort()} : {}),
         };
     }
 
@@ -2755,6 +2810,9 @@ const triggerMatches = (trigger, on) => { // eslint-disable-line complexity
             return str(on.time) === trigger.time;
         case 'together':
             return on._key === trigger.key;
+        case 'card_done':
+            return str(on.shuffle) === trigger.shuffle && (!isGiven(on.card) || str(on.card) === trigger.card)
+                && (!isGiven(on.place) || (on.place === 'last' ? trigger.last : on.place === trigger.place));
         case 'start':
         case 'all_required_completed':
             return true;
@@ -2942,8 +3000,9 @@ const validateAnd = (on, where, types, errors) => {
  * @param {Map} types objective id => type
  * @param {Map} meters meter id => Set of threshold ids
  * @param {Array<{key: string, a: *}>} errors problems, appended to
+ * @param {Map} shuffles shuffle id => Set of its cards' ids
  */
-const validateTrigger = (on, where, types, meters, errors) => { // eslint-disable-line complexity
+const validateTrigger = (on, where, types, meters, errors, shuffles = new Map()) => { // eslint-disable-line complexity
     if (!isObject(on)) {
         errors.push({key: 'graphcheck_notobject', a: where});
         return;
@@ -2989,7 +3048,196 @@ const validateTrigger = (on, where, types, meters, errors) => { // eslint-disabl
         case 'together':
             validateTogether(on, where, errors);
             break;
+        case 'card_done': {
+            const cards = shuffles.get(on.shuffle);
+            if (!cards) {
+                errors.push({key: 'graphcheck_unknownshuffle', a: {where: `${where}.shuffle`, ref: str(on.shuffle)}});
+                break;
+            }
+            if (isGiven(on.card) && !cards.has(on.card)) {
+                errors.push({key: 'graphcheck_shufflecard', a: `${where}.card`});
+            }
+            if (isGiven(on.place) && on.place !== 'last'
+                    && (!Number.isInteger(on.place) || on.place < 1 || on.place > cards.size)) {
+                errors.push({key: 'graphcheck_shuffleplace', a: `${where}.place`});
+            }
+            break;
+        }
     }
+};
+
+/**
+ * Validate what a card holds: its things (ids and numbers) and its words (graph_validator validate_card_fields()).
+ *
+ * @param {Object} card the card
+ * @param {string} where path of the card
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateCardFields = (card, where, errors) => {
+    const seen = new Set();
+    ['things', 'words'].filter((list) => isGiven(card[list])).forEach((list) => {
+        if (!isObject(card[list]) && !(Array.isArray(card[list]) && !card[list].length)) {
+            errors.push({key: 'graphcheck_notobject', a: `${where}.${list}`});
+            return;
+        }
+        Object.entries(card[list]).forEach(([key, value]) => {
+            const right = list === 'words' ? typeof value === 'string' && Array.from(value).length <= MAX_WORDS
+                : isFiniteNumber(value) || (typeof value === 'string' && THING.test(value));
+            if (!KEY.test(key) || !right || seen.has(key) || seen.size >= MAX_KEYS) {
+                errors.push({key: 'graphcheck_shufflekey', a: `${where}.${list}.${key}`});
+            }
+            seen.add(key);
+        });
+    });
+};
+
+/**
+ * Validate one card of a shuffle.
+ *
+ * @param {*} card the card
+ * @param {string} where path of the card
+ * @param {Map} types objective id => type
+ * @param {{ids: Set, tasks: Set}} seen the shuffle's cards and every shuffle's tasks so far, filled here
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateCard = (card, where, types, seen, errors) => {
+    if (!isObject(card)) {
+        errors.push({key: 'graphcheck_notobject', a: where});
+        return;
+    }
+    if (!isId(card.id)) {
+        errors.push({key: 'graphcheck_notid', a: `${where}.id`});
+    } else if (seen.ids.has(card.id)) {
+        errors.push({key: 'graphcheck_notunique', a: `${where}.id`});
+    } else {
+        seen.ids.add(card.id);
+    }
+    if (isGiven(card.task)) {
+        if (!isId(card.task)) {
+            errors.push({key: 'graphcheck_notid', a: `${where}.task`});
+        } else if (!types.has(card.task)) {
+            errors.push({key: 'graphcheck_unknownobjective', a: {where: `${where}.task`, ref: card.task}});
+        } else if (seen.tasks.has(card.task)) {
+            errors.push({key: 'graphcheck_shuffletask', a: `${where}.task`});
+        }
+        seen.tasks.add(card.task);
+    }
+    if (isGiven(card.shows) && !isIdList(card.shows, true)) {
+        errors.push({key: 'graphcheck_idarray', a: `${where}.shows`});
+    }
+    validateCardFields(card, where, errors);
+};
+
+/**
+ * Validate how a shuffle is drawn: how many cards, the first and the last, and whether what the draw may swap is worth the same.
+ *
+ * @param {Object} shuffle the shuffle, its cards checked
+ * @param {string} where path of the shuffle
+ * @param {Array} objectives the graph's objectives
+ * @param {Set} ids its cards
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateDraw = (shuffle, where, objectives, ids, errors) => {
+    const ends = ['first', 'last'].filter((end) => isGiven(shuffle[end]));
+    ends.forEach((end) => {
+        if (!ids.has(shuffle[end]) || (end === 'last' && shuffle.last === shuffle.first)) {
+            errors.push({key: 'graphcheck_shufflecard', a: `${where}.${end}`});
+        }
+    });
+    const least = Math.max(1, ends.length);
+    const cards = shuffle.cards.filter(isObject);
+    if (isGiven(shuffle.take) && (!Number.isInteger(shuffle.take) || shuffle.take < least || shuffle.take > cards.length)) {
+        errors.push({key: 'graphcheck_shuffletake', a: {where: `${where}.take`, min: least, max: cards.length}});
+    }
+    if (isGiven(shuffle.reveal) && !['next', 'all'].includes(shuffle.reveal)) {
+        errors.push({key: 'graphcheck_unknown', a: `${where}.reveal`});
+    }
+    ['clears', 'same'].filter((key) => isGiven(shuffle[key]) && typeof shuffle[key] !== 'boolean')
+        .forEach((key) => errors.push({key: 'graphcheck_notbool', a: `${where}.${key}`}));
+    if (shuffle.reveal !== 'all' && cards.some((card) => !isGiven(card.task))) {
+        errors.push({key: 'graphcheck_shuffleeach', a: where});
+    }
+    if (Number.isInteger(shuffle.take) && shuffle.take < cards.length) {
+        const worth = cards.filter((card) => card.id !== shuffle.first && card.id !== shuffle.last).map((card) => {
+            const task = objectives.find((one) => isObject(one) && isGiven(card.task) && one.id === card.task);
+            return task ? `${num(task.points, 0)} ${task.required === true}` : '';
+        });
+        if (new Set(worth).size > 1) {
+            errors.push({key: 'graphcheck_shufflesame', a: where});
+        }
+    }
+};
+
+/**
+ * Validate the graph's shuffles (graph_validator validate_shuffles(), the same messages).
+ *
+ * @param {Object} graph the graph
+ * @param {Array} objectives its objectives
+ * @param {Map} types objective id => type
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ * @returns {Map} shuffle id => Set of its cards' ids
+ */
+const validateShuffles = (graph, objectives, types, errors) => {
+    const known = new Map();
+    if (!has(graph, 'shuffles')) {
+        return known;
+    }
+    if (!Array.isArray(graph.shuffles) || graph.shuffles.length > MAX_SHUFFLES) {
+        errors.push({key: 'graphcheck_shuffles', a: MAX_SHUFFLES});
+        return known;
+    }
+    const tasks = new Set();
+    graph.shuffles.forEach((shuffle, k) => {
+        const where = `shuffles[${k}]`;
+        if (!isObject(shuffle)) {
+            errors.push({key: 'graphcheck_notobject', a: where});
+            return;
+        }
+        const ids = new Set();
+        if (!isId(shuffle.id)) {
+            errors.push({key: 'graphcheck_notid', a: `${where}.id`});
+        } else if (DIGITS_PATTERN.test(shuffle.id)) {
+            errors.push({key: 'graphcheck_alldigits', a: `${where}.id`});
+        } else if (known.has(shuffle.id)) {
+            errors.push({key: 'graphcheck_notunique', a: `${where}.id`});
+        } else {
+            known.set(shuffle.id, ids);
+        }
+        if (isGiven(shuffle.name) && typeof shuffle.name !== 'string') {
+            errors.push({key: 'graphcheck_notstring', a: `${where}.name`});
+        }
+        if (!Array.isArray(shuffle.cards) || !shuffle.cards.length || shuffle.cards.length > MAX_CARDS) {
+            errors.push({key: 'graphcheck_shufflecards', a: {where: `${where}.cards`, max: MAX_CARDS}});
+            return;
+        }
+        shuffle.cards.forEach((card, c) => validateCard(card, `${where}.cards[${c}]`, types, {ids, tasks}, errors));
+        validateDraw(shuffle, where, objectives, ids, errors);
+    });
+    objectives.forEach((objective, k) => {
+        if (isObject(objective) && objective.type === 'sequence' && asList(objective.steps).some((ref) => tasks.has(ref))) {
+            errors.push({key: 'graphcheck_shufflestep', a: `objectives[${k}].steps`});
+        }
+    });
+    return known;
+};
+
+/**
+ * Validate the card references of an action.
+ *
+ * @param {*} action the action
+ * @param {string} where path of the action
+ * @param {Map} defs shufflesOf() the graph
+ * @param {Array<{key: string, a: *}>} errors problems, appended to
+ */
+const validateCardRefs = (action, where, defs, errors) => {
+    cardRefs(action).forEach(({ref, parts}) => {
+        const def = parts ? defs.get(parts[0]) : undefined;
+        if (parts && !def) {
+            errors.push({key: 'graphcheck_unknownshuffle', a: {where, ref: parts[0]}});
+        } else if (!parts || (!parts[1] && !Array.from(def.cards.values()).some((card) => card.fields.has(parts[3])))) {
+            errors.push({key: 'graphcheck_shuffleref', a: {where, ref}});
+        }
+    });
 };
 
 /**
@@ -4114,6 +4362,10 @@ export const validate = (graph) => {
     const state = new Map();
     after.forEach((edges, start) => findCycles(start, after, state, errors));
 
+    // Things in a random order: shuffle id => its cards' ids.
+    const shuffles = validateShuffles(graph, objectives, types, errors);
+    const defs = shufflesOf(graph);
+
     // Rules.
     const ruleIds = new Set();
     const again = rules.some(restarts);
@@ -4134,29 +4386,37 @@ export const validate = (graph) => {
         if (has(rule, 'once') && typeof rule.once !== 'boolean') {
             errors.push({key: 'graphcheck_notbool', a: `${where}.once`});
         }
-        validateTrigger(rule.on, `${where}.on`, types, meters, errors);
+        validateTrigger(rule.on, `${where}.on`, types, meters, errors, shuffles);
         const actions = rule.actions;
         if (!Array.isArray(actions) || actions.length === 0) {
             errors.push({key: 'graphcheck_nonemptyarray', a: `${where}.actions`});
             return;
         }
         const carried = isObject(rule.on) && ['carried_into', 'laid_wrong'].includes(rule.on.on);
-        actions.forEach((action, a) => {
-            validateAction(action, `${where}.actions[${a}]`, types, slots, meters, errors);
+        const check = (action, a, out) => {
+            validateAction(action, `${where}.actions[${a}]`, types, slots, meters, out);
             if (isObject(action) && action.do === 'remove_object') {
-                validateRemoveObject(action.object, `${where}.actions[${a}]`, carried, errors);
+                validateRemoveObject(action.object, `${where}.actions[${a}]`, carried, out);
             }
             const onstart = isObject(rule.on) && rule.on.on === 'start';
             if (again && (onstart || restarts(rule)) && isObject(action) && roomMeters.has(action.meter)
                     && ['meter_add', 'meter_set', 'meter_decay'].includes(action.do)) {
-                errors.push({key: 'graphcheck_againshared', a: `${where}.actions[${a}].meter`});
+                out.push({key: 'graphcheck_againshared', a: `${where}.actions[${a}].meter`});
             }
             if (isObject(action) && action.do === 'start_again') {
                 if (onstart) {
-                    errors.push({key: 'graphcheck_againstart', a: `${where}.actions[${a}]`});
+                    out.push({key: 'graphcheck_againstart', a: `${where}.actions[${a}]`});
                 }
-                validateStartAgain(action, `${where}.actions[${a}]`, types, errors);
+                validateStartAgain(action, `${where}.actions[${a}]`, types, out);
             }
+        };
+        actions.forEach((action, a) => {
+            validateCardRefs(action, `${where}.actions[${a}]`, defs, errors);
+            // One that asks for a card is checked with what each card would put into it; the same problem is told once.
+            const found = [];
+            variants(action, defs).forEach((one) => check(one, a, found));
+            const told = new Set();
+            errors.push(...found.filter((problem) => !told.has(JSON.stringify(problem)) && told.add(JSON.stringify(problem))));
         });
     });
     fastRepeats(graph.meters, rules).forEach((k) => errors.push({key: 'graphcheck_repeat',

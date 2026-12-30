@@ -1,0 +1,216 @@
+{
+  "name": "shuffles_invalid",
+  "intent": "Random orders: ids, cards, tasks on two cards or none, how many come, keys, triggers, references and conditions.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "visit-a",
+        "type": "visit_zone",
+        "title": "Go to a",
+        "zone": "a",
+        "points": 1,
+        "required": true
+      },
+      {
+        "id": "visit-b",
+        "type": "visit_zone",
+        "title": "Go to b",
+        "zone": "b",
+        "points": 1,
+        "required": true
+      },
+      {
+        "id": "visit-c",
+        "type": "visit_zone",
+        "title": "Go to c",
+        "zone": "c",
+        "points": 3,
+        "required": true
+      },
+      {
+        "id": "seq",
+        "type": "sequence",
+        "title": "S",
+        "steps": [
+          "visit-a"
+        ]
+      }
+    ],
+    "shuffles": [
+      {
+        "id": "one",
+        "cards": [
+          {
+            "id": "a",
+            "task": "visit-a",
+            "shows": [
+              "sign-a"
+            ],
+            "things": {
+              "goes": "spot-a",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the a."
+            }
+          },
+          {
+            "id": "b",
+            "task": "visit-b",
+            "shows": [
+              "sign-b"
+            ],
+            "things": {
+              "goes": "spot-b",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the b."
+            }
+          },
+          {
+            "id": "c",
+            "task": "visit-a",
+            "things": {
+              "Clue": "x"
+            },
+            "shows": [
+              "has space"
+            ]
+          }
+        ],
+        "take": 5,
+        "first": "zz",
+        "reveal": "some",
+        "clears": 1,
+        "same": "yes"
+      },
+      {
+        "id": "one",
+        "name": 5,
+        "cards": []
+      },
+      {
+        "id": "two",
+        "take": 1,
+        "cards": [
+          {
+            "id": "b",
+            "task": "visit-b",
+            "shows": [
+              "sign-b"
+            ],
+            "things": {
+              "goes": "spot-b",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the b."
+            }
+          },
+          {
+            "id": "c",
+            "task": "visit-c",
+            "shows": [
+              "sign-c"
+            ],
+            "things": {
+              "goes": "spot-c",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the c."
+            }
+          },
+          {
+            "id": "c"
+          },
+          {
+            "id": "d",
+            "task": "nope"
+          }
+        ]
+      },
+      {
+        "id": "x y",
+        "cards": [
+          {
+            "id": "q",
+            "words": {
+              "a": 7
+            }
+          }
+        ]
+      },
+      "text"
+    ],
+    "rules": [
+      {
+        "id": "r1",
+        "on": {
+          "on": "card_done",
+          "shuffle": "none"
+        },
+        "actions": [
+          {
+            "do": "hide",
+            "target": "x"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "on": {
+          "on": "card_done",
+          "shuffle": "one",
+          "card": "q",
+          "place": 9
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "{card:one.next.nothing}"
+          },
+          {
+            "do": "show",
+            "target": "{card:gone.next.goes}"
+          },
+          {
+            "do": "say",
+            "text": "{card:one.now}"
+          }
+        ]
+      }
+    ]
+  },
+  "errors": [
+    "shuffles[0].cards[2].task is on another card already",
+    "shuffles[0].cards[2].shows must be an array of ids",
+    "shuffles[0].cards[2].things.Clue must be a name (a-z, 0-9 and _, from a letter) with an id, a number or a text of at most 500 characters, once on a card and at most 12 on it",
+    "shuffles[0].first must be one of the cards of the random order",
+    "shuffles[0].take must be a whole number from 1 to 3",
+    "shuffles[0].reveal is unknown",
+    "shuffles[0].clears must be true or false",
+    "shuffles[0].same must be true or false",
+    "shuffles[1].id is not unique",
+    "shuffles[1].name must be a string",
+    "shuffles[1].cards must be a list of 1 to 24 cards",
+    "shuffles[2].cards[0].task is on another card already",
+    "shuffles[2].cards[2].id is not unique",
+    "shuffles[2].cards[3].task refers to unknown objective \"nope\"",
+    "shuffles[2]: when one card comes after another, every card needs a task",
+    "shuffles[2]: when only some of the cards come, their tasks need the same points and must all be required or all optional",
+    "shuffles[3].id is not a valid id",
+    "shuffles[3].cards[0].words.a must be a name (a-z, 0-9 and _, from a letter) with an id, a number or a text of at most 500 characters, once on a card and at most 12 on it",
+    "shuffles[3]: when one card comes after another, every card needs a task",
+    "shuffles[4] must be an object",
+    "objectives[3].steps cannot contain a task that is on a card of a random order",
+    "rules[0].on.shuffle refers to unknown random order \"none\"",
+    "rules[1].on.card must be one of the cards of the random order",
+    "rules[1].on.place must be last, or a number from 1 to the number of cards",
+    "rules[1].actions[0] asks for {card:one.next.nothing}, which no card of the random order has",
+    "rules[1].actions[1] refers to unknown random order \"gone\"",
+    "rules[1].actions[2] asks for {card:one.now}, which no card of the random order has"
+  ]
+}

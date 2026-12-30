@@ -139,14 +139,15 @@ test('an item a rule\'s condition asks for is in use, and is renamed there too',
 test('a rule\'s condition can name what stands in any room', async() => {
     const {ruleStory, RULE_ATOMS} = await import('mod_vrroom/editor_logic-lazy');
     const {atoms} = await import('mod_vrroom/editor_conditions-lazy');
-    const story = ruleStory({graph: {objectives: [{id: 'o', title: 'Ring'}]}, scenes: [
+    const story = ruleStory({graph: {objectives: [{id: 'o', title: 'Ring'}],
+        shuffles: [{id: 'race', name: 'The race', cards: [{id: 'a', task: 'o'}]}]}, scenes: [
         {id: 'one', interactables: [{id: 'bell', title: 'Bell'}], items: [{id: 'key', name: 'Key'}], clock: {times: {noon: 5}}},
         {id: 'two', interactables: [{id: 'gate', title: 'Gate'}], characters: [{id: 'bo', name: 'Bo',
             dialogue: {start: 'a', lines: {a: {text: 'Hi', replies: [{text: 'Bye', end: 'Done'}]}}}}]},
     ]}, [{cmid: 7, name: 'Quiz'}]);
     const offered = Object.fromEntries(atoms(RULE_ATOMS).map((a) => [a.key, a.options(story).map((o) => o.value)]));
     assert.deepEqual(offered, {ending: ['bo-Done'], objective: ['o'], time: ['noon'], activity: [7], object: ['bell', 'gate'],
-        has: ['key'], round: Array.from({length: 50}, (_, i) => i + 1)});
+        has: ['key'], round: Array.from({length: 50}, (_, i) => i + 1), shuffle: ['race/a', 'race/']});
 });
 
 test('what a rule keeps when it starts the room again: everything, some of it, or nothing', async() => {

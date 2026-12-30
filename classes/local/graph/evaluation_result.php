@@ -72,6 +72,8 @@ final class evaluation_result {
      * @param array|null $again once start_again ran: ['round' => which round it is, 'since' => index of its first event,
      *     'target' => the start point it began at]; null while none has
      * @param string[] $withdrawn ids of the optional tasks a rule has withdrawn, sorted ascending: out of maxpoints
+     * @param array|null $shuffles the orders drawn and how far each is; null in a graph without shuffles
+     * @param string[] $notdrawn ids of the tasks on cards not drawn this round, sorted ascending
      */
     public function __construct(
         /** @var string[] status of each input event, in input order */
@@ -120,6 +122,10 @@ final class evaluation_result {
         public readonly ?array $again = null,
         /** @var string[] ids of the optional tasks a rule has withdrawn, sorted ascending: out of maxpoints */
         public readonly array $withdrawn = [],
+        /** @var array|null shuffle id => order, done, next, over (shuffles::states()); null in a graph without shuffles */
+        public readonly ?array $shuffles = null,
+        /** @var string[] ids of the tasks on cards not drawn this round, sorted ascending: out of the points */
+        public readonly array $notdrawn = [],
     ) {
     }
 
@@ -171,6 +177,11 @@ final class evaluation_result {
         if ($this->withdrawn !== []) {
             $array['withdrawn'] = array_values($this->withdrawn);
         }
+        // Only in a graph with shuffles, likewise.
+        if ($this->shuffles !== null) {
+            $array['shuffles'] = $this->shuffles;
+            $array['notdrawn'] = array_values($this->notdrawn);
+        }
         return $array;
     }
 
@@ -190,14 +201,16 @@ final class evaluation_result {
     }
 
     /**
-     * Ids of the objectives completed now or in a round that start_again ended, in graph order.
+     * Ids of the objectives completed now or in a round that start_again ended, in graph order. One that only stands at a place
+     * reached before (placed) was not done itself.
      *
      * @return string[]
      */
     public function done_ids(): array {
         return array_map('strval', array_keys(array_filter(
             $this->objectives,
-            fn(array $objective): bool => $objective['status'] === evaluator::OBJECTIVE_COMPLETED || !empty($objective['before'])
+            fn(array $objective): bool => $objective['status'] === evaluator::OBJECTIVE_COMPLETED
+                || (!empty($objective['before']) && empty($objective['placed']))
         )));
     }
 }

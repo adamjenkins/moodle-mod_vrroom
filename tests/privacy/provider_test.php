@@ -142,7 +142,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertEqualsCanonicalizing(
             [
                 'userid', 'attempt', 'state', 'failreason', 'score', 'requireddone', 'brains', 'timestart', 'timefinish',
-                'timedue', 'timemodified',
+                'timedue', 'timemodified', 'seed', 'dayseed',
             ],
             array_keys($fields['vrroom_attempts'])
         );
@@ -270,6 +270,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $data = $writer->get_data($subcontext);
         $this->assertEquals(1, $data->attempt);
         $this->assertSame('inprogress', $data->state);
+        $this->assertSame([0, 0], [$data->seed, $data->dayseed]);
 
         $related = $writer->get_related_data($subcontext, 'statements');
         $verbs = array_column(array_map(fn($s) => (array)$s, $related->statements), 'verb');

@@ -25,6 +25,7 @@
  *
  * The atoms are a registry: registerAtom({key, label, options(story), hasIs}) adds one (VR Assign's "Has an item")
  * without editing this file. Built in: a conversation ending, a task done, a time of the room clock (before or after),
+ * how often the room has started, a card of a random order (editor_shuffles),
  * a house rule cleared (only in a house rule's from), a course activity complete, a thing used, and someone at a
  * role-play place letting the student through (only in a house rule's until).
  *
@@ -45,7 +46,8 @@ const ATOMS = new Map();
  * Add an atom to the picker.
  *
  * @param {Object} atom {key, label (lang string key of mod_vrroom, or text), options(story) → [{value, label}],
- *     hasIs (a time's before/after), is ([[value, words key]]: a second choice of another kind, the first by default)}
+ *     hasIs (a time's before/after), is ([[value, words key]]: a second choice of another kind, the first by default),
+ *     isLabel (words key of what that choice is called)}
  */
 export const registerAtom = (atom) => {
     if (atom && typeof atom.key === 'string' && typeof atom.options === 'function') {
@@ -121,6 +123,18 @@ registerAtom({key: 'round', label: 'storyatomround', is: [['from', 'storypickfro
     options: () => Array.from({length: MAX_ROUND}, (_, i) => ({value: i + 1, label: String(i + 1)}))});
 
 /**
+ * A condition on a card of a random order as a row: its atom knows how (editor_shuffles).
+ *
+ * @param {boolean} negate
+ * @param {Object} atom
+ * @returns {Object|null}
+ */
+const cardRow = (negate, atom) => {
+    const row = ATOMS.has('shuffle') ? ATOMS.get('shuffle').fromCondition(atom) : null;
+    return row && {negate: negate, key: 'shuffle', ...row};
+};
+
+/**
  * One atom (possibly under a not) as a row, or null.
  *
  * @param {*} node A condition.
@@ -148,6 +162,9 @@ const rowOf = (node) => {
             ? {negate: negate, key: 'round', value: atom.round, is: atom.is} : null;
     }
     const keys = Object.keys(atom);
+    if (keys.includes('shuffle')) {
+        return cardRow(negate, atom);
+    }
     if (keys.length !== 1 || ['not', 'all', 'any'].includes(keys[0])) {
         return null;
     }
@@ -185,8 +202,12 @@ export const fromCondition = (condition) => {
  * @returns {Object|null}
  */
 export const toCondition = (picked) => {
-    const plainOf = (row) => (row.key === 'round' ? {round: row.value, is: row.is === 'only' ? 'only' : 'from'}
-        : {[row.key]: row.value});
+    const plainOf = (row) => {
+        if (row.key === 'shuffle') {
+            return ATOMS.get('shuffle').toCondition(row);
+        }
+        return row.key === 'round' ? {round: row.value, is: row.is === 'only' ? 'only' : 'from'} : {[row.key]: row.value};
+    };
     const atomOf = (row) => {
         const atom = row.key === 'time' ? {time: row.value, is: row.is === 'before' ? 'before' : 'after'} : plainOf(row);
         return row.negate ? {not: atom} : atom;
@@ -287,7 +308,7 @@ export const picker = (container, options) => {
     };
     const choicesOf = (row) => {
         const atom = ATOMS.get(row.key);
-        const choices = atom ? atom.options(options.story) : [];
+        const choices = atom ? atom.options(options.story, words) : [];
         const list = choices.map((c) => [c.value, c.label]);
         if (row.value === '' || row.value === undefined) {
             list.unshift(['', w('storypickchoose')]);
@@ -351,7 +372,7 @@ export const picker = (container, options) => {
                     }));
             }
             if (atom && atom.is) {
-                line.append(select(w('storypickround'), atom.is.map(([value, key]) => [value, w(key)]),
+                line.append(select(w(atom.isLabel || 'storypickround'), atom.is.map(([value, key]) => [value, w(key)]),
                     atom.is.some(([value]) => value === row.is) ? row.is : atom.is[0][0], (v) => {
                         row.is = v;
                         emit();
@@ -396,12 +417,13 @@ export const picker = (container, options) => {
  * a getter that has the words once that module has loaded them); a label that is none of these words is shown as it is.
  */
 const PICKER_WORDS = ['storyatomactivity', 'storyatomcleared', 'storyatomending', 'storyatomobject', 'storyatomobjective',
-    'storyatomround', 'storyatomrule', 'storyatomtime', 'storycondactivity', 'storycondafter', 'storycondand', 'storycondbefore',
-    'storycondcleared', 'storycondending', 'storycondnot', 'storycondobject', 'storycondobjective', 'storycondor',
-    'storycondround_from', 'storycondround_only', 'storycondrule', 'storypickadd', 'storypickafter', 'storypickall',
-    'storypickany', 'storypickbefore',
-    'storypickchoose', 'storypickfrom', 'storypickis', 'storypickkind', 'storypickmode', 'storypicknegate', 'storypicknot',
-    'storypickonly', 'storypickremove', 'storypickreplace', 'storypickround', 'storypicktimeis', 'storypickvalue'];
+    'storyatomround', 'storyatomrule', 'storyatomshuffle', 'storyatomtime', 'storycondactivity', 'storycondafter', 'storycondand',
+    'storycondbefore', 'storycondcleared', 'storycondending', 'storycondnot', 'storycondobject', 'storycondobjective',
+    'storycondor', 'storycondround_from', 'storycondround_only', 'storycondrule', 'storypickadd', 'storypickafter',
+    'storypickall', 'storypickany', 'storypickbefore', 'storypickcard_done', 'storypickcard_drawn', 'storypickcard_here',
+    'storypickcard_next', 'storypickcardis', 'storypickcardover', 'storypickchoose', 'storypickfrom', 'storypickis',
+    'storypickkind', 'storypickmode', 'storypicknegate', 'storypicknot', 'storypickonly', 'storypickremove', 'storypickreplace',
+    'storypickround', 'storypicktimeis', 'storypickvalue'];
 
 /** @var {Object} The words loaded so far, by key. */
 const loadedWords = {};

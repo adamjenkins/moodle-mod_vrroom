@@ -1046,6 +1046,13 @@ export const forgetIds = (doc, ids) => {
     if (doc.graph && Array.isArray(doc.graph.hidden)) {
         doc.graph.hidden = doc.graph.hidden.filter((id) => !ids.has(String(id)));
     }
+    if (doc.graph && Array.isArray(doc.graph.shuffles)) {
+        doc.graph.shuffles.flatMap((shuffle) => (shuffle && shuffle.cards) || [])
+            .filter((card) => card && Array.isArray(card.shows))
+            .forEach((card) => {
+                card.shows = card.shows.filter((id) => !ids.has(String(id)));
+            });
+    }
 };
 
 /**

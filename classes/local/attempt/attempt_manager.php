@@ -23,6 +23,7 @@ use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\graph\evaluation_result;
 use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\graph\room_timeline;
+use mod_vrroom\local\graph\shuffles;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\launch\config_builder;
 use mod_vrroom\local\questions\mode;
@@ -211,6 +212,8 @@ final class attempt_manager {
                 'score' => null,
                 'requireddone' => 0,
                 'brains' => null,
+                'seed' => shuffles::new_seed(),
+                'dayseed' => shuffles::day_seed((int)$vrroom->id, $timenow),
                 'timestart' => $timenow,
                 'timefinish' => 0,
                 'timedue' => $timelimit > 0 ? $timenow + $timelimit : 0,
@@ -448,7 +451,21 @@ final class attempt_manager {
         global $DB;
         $vrroom = $DB->get_record('vrroom', ['id' => $attempt->vrroomid], 'id, timepressure') ?: (object)[];
         return mode::evaluator_options_for((int)$attempt->vrroomid) + mechanics::evaluator_options($vrroom, $attempt)
-            + self::room_option($attempt, $graph) + self::shared_option($attempt, $graph);
+            + self::room_option($attempt, $graph) + self::shared_option($attempt, $graph) + self::seeds_option($attempt, $graph);
+    }
+
+    /**
+     * The evaluator's seeds option for an attempt: what the orders of its graph's shuffles are worked out from, or [] when the
+     * graph has none.
+     *
+     * @param \stdClass $attempt vrroom_attempts row
+     * @param array|null $graph the attempt's graph when the caller has it; null: read here
+     * @return array
+     */
+    public static function seeds_option(\stdClass $attempt, ?array $graph = null): array {
+        $graph ??= instance_manager::get_graph((int)$attempt->vrroomid, (int)$attempt->graphversion);
+        return empty($graph['shuffles']) ? []
+            : ['seeds' => ['own' => (int)($attempt->seed ?? 0), 'shared' => (int)($attempt->dayseed ?? 0)]];
     }
 
     /**

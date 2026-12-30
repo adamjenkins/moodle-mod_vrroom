@@ -29,7 +29,8 @@ namespace mod_vrroom\local\scene;
  *   task graph rule), houserule, meter, activity (a course module id), item (a thing a student carries,
  *   DESIGN-carry-and-show), cutscene (one of the activity's own cut scenes, DESIGN-cutscene-editor), label (a name
  *   the room shows, DESIGN-room-labels), place (a zone, thing or person that can be pointed at,
- *   DESIGN-directions), role (one of the graph's roles, DESIGN-shared-state). "condition" is a condition tree
+ *   DESIGN-directions), role (one of the graph's roles, DESIGN-shared-state), any (an id of any of these kinds, or a
+ *   number: a random order's cards). "condition" is a condition tree
  *   (conditions.php): its atoms carry the kinds of ATOM_KINDS (an ending: ending).
  * - filter (optional): a function given the object holding the last key and its ancestors (root first, a list's entry
  *   after the list); the place counts only when it returns true (a trigger's id is a scene's only when its type is
@@ -55,7 +56,7 @@ final class id_paths {
     /** @var string The kind of a place that holds a condition tree. */
     public const CONDITION = 'condition';
 
-    /** @var array The kind of id each condition atom names (atoms not listed, such as time, round and cleared, name none). */
+    /** @var array The kind of id each condition atom names (atoms not listed, such as time, round and shuffle, name none). */
     public const ATOM_KINDS = [
         'ending' => 'ending',
         'object' => 'object',
@@ -206,6 +207,11 @@ final class id_paths {
             // What a start_again keeps, where it lists it one by one.
             ['rules[].actions[].keep.items[]', 'item'],
             ['rules[].actions[].keep.tasks[]', 'objective'],
+            // What comes in a random order: a card's task, what is there while it is its turn, and what it names (a zone, a
+            // thing, a person, an item, a meter or a task: which of them is not written).
+            ['shuffles[].cards[].task', 'objective'],
+            ['shuffles[].cards[].shows[]', 'any'],
+            ['shuffles[].cards[].things.*', 'any'],
         ];
     }
 

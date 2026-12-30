@@ -64,6 +64,14 @@
       "threshold": "low"
     }
   ],
+  "shuffles": [
+    {
+      "id": "race",
+      "cards": [
+        {"id": "one", "task": "o-card", "shows": ["any-shown"], "things": {"goes": "any-thing", "wait": 2}, "words": {"clue": "This way."}}
+      ]
+    }
+  ],
   "rules": [
     {
       "id": "r-objective",

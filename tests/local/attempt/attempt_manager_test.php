@@ -17,6 +17,7 @@
 namespace mod_vrroom\local\attempt;
 
 use mod_vrroom\external\helper;
+use mod_vrroom\local\graph\shuffles;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\launch\config_builder;
 
@@ -130,6 +131,50 @@ final class attempt_manager_test extends \advanced_testcase {
         $this->assertTrue($resumed);
         $this->assertEquals($attempt->id, $again->id);
         $this->assertSame(1, $DB->count_records('vrroom_attempts', ['vrroomid' => $fx->vrroom->id]));
+    }
+
+    /**
+     * An attempt draws its random orders once, from its own row: whoever reads it sees the same, another round has another
+     * order, and one that is the same for everybody is that of the day the attempt began.
+     *
+     * @return void
+     */
+    public function test_random_orders_belong_to_the_attempt(): void {
+        global $DB;
+        $fx = $this->setup_activity();
+        $zone = fn(int $n): array => ['id' => "to-{$n}", 'type' => 'visit_zone', 'title' => "To {$n}", 'zone' => "z-{$n}",
+            'points' => 1, 'required' => true];
+        $card = fn(int $n): array => ['id' => "c-{$n}", 'task' => "to-{$n}"];
+        $graph = ['schema' => 'vrroom-graph/1', 'objectives' => array_map($zone, range(1, 12)), 'shuffles' => [
+            ['id' => 'own', 'cards' => array_map($card, range(1, 6))],
+            ['id' => 'day', 'same' => true, 'cards' => array_map($card, range(7, 12))],
+        ], 'rules' => []];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $fx->vrroom->id,
+            'version' => $fx->vrroom->graphversion]);
+        [$attempt] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$fx->student->id);
+        $row = attempt_manager::get_attempt((int)$attempt->id);
+        $this->assertGreaterThan(0, (int)$row->seed);
+        $this->assertEquals([$attempt->seed, $attempt->dayseed], [$row->seed, $row->dayseed]);
+        $this->assertSame(shuffles::day_seed((int)$fx->vrroom->id, (int)$row->timestart), (int)$row->dayseed);
+        $seeds = ['own' => (int)$row->seed, 'shared' => (int)$row->dayseed];
+        $this->assertSame(['seeds' => $seeds], attempt_manager::seeds_option($row));
+        $orders = attempt_manager::evaluate($row)->shuffles;
+        $this->assertSame($orders, attempt_manager::evaluate($attempt)->shuffles);
+
+        $other = $this->getDataGenerator()->create_and_enrol($fx->course, 'student');
+        [$second] = attempt_manager::start_or_resume($fx->cm, $fx->vrroom, (int)$other->id);
+        $this->assertNotEquals($row->seed, $second->seed);
+        $DB->set_field('vrroom_attempts', 'dayseed', $row->dayseed, ['id' => $second->id]);
+        $second = attempt_manager::get_attempt((int)$second->id);
+        $this->assertSame($orders['day'], attempt_manager::evaluate($second)->shuffles['day']);
+
+        // A graph without them asks for nothing.
+        $this->assertSame([], attempt_manager::seeds_option($row, ['objectives' => []]));
+        // One day is one order, the next another, and another activity has its own.
+        $noon = make_timestamp(2026, 12, 31, 12, 0, 0, \core_date::get_server_timezone());
+        $this->assertSame(shuffles::day_seed(5, $noon), shuffles::day_seed(5, $noon + 3600));
+        $this->assertNotSame(shuffles::day_seed(5, $noon), shuffles::day_seed(5, $noon + DAYSECS));
+        $this->assertNotSame(shuffles::day_seed(5, $noon), shuffles::day_seed(6, $noon));
     }
 
     /**

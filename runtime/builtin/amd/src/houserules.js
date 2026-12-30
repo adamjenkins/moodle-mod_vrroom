@@ -136,7 +136,7 @@ export const rulesOf = (doc) => (doc && Array.isArray(doc.houserules) ? doc.hous
  * @param {Set<number>|null} activities The course activities (course module ids) the student had completed when the room
  *     loaded (the server's activity_gates, this course and this student only); a reset does not undo them.
  * @param {Object|null} clock Optional {times, now} of the room clock, for an until that asks for a time (conditions.js),
- *     and items (the ids held now, for an until that asks for one: {"has": id}, DESIGN-carry-and-show).
+ *     items (the ids held now, for an until that asks for one: {"has": id}, DESIGN-carry-and-show) and shuffles.
  * @returns {{strikes: number, cleared: boolean, resets: number}}
  */
 export const ruleStatus = (rule, events, completed, activities = null, clock = null) => {
@@ -168,7 +168,7 @@ export const ruleStatus = (rule, events, completed, activities = null, clock = n
     // The until conditions (conditions.js; a {cleared} one is met by the rule's own interacted event above).
     const facts = {used: used, objectives: done, activities: finished,
         times: clock && clock.times ? clock.times : {}, now: clock ? clock.now : 0,
-        items: clock && clock.items ? clock.items : []};
+        items: clock && clock.items ? clock.items : [], shuffles: clock && clock.shuffles ? clock.shuffles : {}};
     const met = rule.until.some((c) => holds(c, facts));
     return {strikes: strikes, cleared: cleared || met, resets: resets};
 };
@@ -331,13 +331,13 @@ export const createHouseRules = (env) => {
     const near = (a, b) => Math.hypot(Number(a[0]) - Number(b[0]), Number(a[2]) - Number(b[2])) <= PLACED_RADIUS;
     const factsNow = () => (typeof env.facts === 'function' ? env.facts() || {} : {});
     const statusOf = (rule) => {
-        // The clock (and the items held) are read only for an until that asks for a time or an item (a rule as before
+        // The clock, the items held and the random orders are read only for an until that asks for one (a rule as before
         // reads nothing more).
         const until = JSON.stringify(rule.until);
-        const facts = until.indexOf('"time"') >= 0 || until.indexOf('"has"') >= 0 ? factsNow() : {};
+        const facts = ['"time"', '"has"', '"shuffle"'].some((word) => until.indexOf(word) >= 0) ? factsNow() : {};
         return ruleStatus(rule, env.events(), env.completed(),
             typeof env.activities === 'function' ? env.activities() : null,
-            {times: facts.times, now: facts.now, items: facts.items});
+            {times: facts.times, now: facts.now, items: facts.items, shuffles: facts.shuffles});
     };
     // Whether a rule is in force now; the facts (and the other rules' clearances) are read only for a rule with from.
     const forceOf = (rule) => {

@@ -18,6 +18,7 @@ namespace mod_vrroom\backup;
 
 use backup;
 use backup_controller;
+use mod_vrroom\local\attempt\attempt_manager;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\launch\config_builder;
 use mod_vrroom\local\scene\environment_registry;
@@ -819,6 +820,30 @@ final class backup_restore_test extends \advanced_testcase {
         [$new] = $this->get_restored($newcourseid);
         $this->assertEquals(1, $new->livemode);
         $this->assertEquals(3, $new->liverooms);
+    }
+
+    /**
+     * A restored attempt keeps the random orders it was drawn: its seeds, and the cards of the graph with ids and numbers of
+     * the right kind.
+     */
+    public function test_backup_restore_random_order(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $vrroom, $cm, , , $attempt] = $this->create_setup();
+        $graph = instance_manager::get_graph((int)$vrroom->id);
+        $graph['shuffles'] = [['id' => 'race', 'cards' => array_map(fn(array $task): array => ['id' => 'c-' . $task['id'],
+            'task' => $task['id'], 'things' => ['wait' => 2], 'words' => ['clue' => 'This way.']], $graph['objectives'])]];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $vrroom->id,
+            'version' => $vrroom->graphversion]);
+        $DB->update_record('vrroom_attempts', (object)['id' => $attempt->id, 'seed' => 4711, 'dayseed' => 2147483647]);
+        $orders = attempt_manager::evaluate(attempt_manager::get_attempt((int)$attempt->id))->shuffles;
+
+        [$new] = $this->get_restored($this->backup_and_restore($course, $cm, true));
+        $row = $DB->get_record('vrroom_attempts', ['vrroomid' => $new->id], '*', MUST_EXIST);
+        $this->assertEquals([4711, 2147483647], [$row->seed, $row->dayseed]);
+        $this->assertSame($graph['shuffles'], instance_manager::get_graph((int)$new->id)['shuffles']);
+        $this->assertSame($orders, attempt_manager::evaluate($row)->shuffles);
     }
 
     /**

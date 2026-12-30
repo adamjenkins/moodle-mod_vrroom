@@ -25,23 +25,26 @@ namespace mod_vrroom\local\editor;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class path_words {
-    /** @var array<string, string> The lists of a task or a rule => the lang string that numbers an entry. */
-    private const LISTS = ['actions' => 'logicactionno', 'hints' => 'logichint'];
+    /** @var array<string, string> The lists of a task, a rule or a random order => the lang string that numbers an entry. */
+    private const LISTS = ['actions' => 'logicactionno', 'hints' => 'logichint', 'cards' => 'shufflecard'];
 
     /** @var array<string, string> A field => the lang string that labels it in the page. */
     public const FIELDS = [
         'after' => 'logicafter',
         'amount' => 'logicamount',
         'axis' => 'logicturnaxis',
+        'card' => 'shufflewhich',
         'character' => 'logicperson',
         'clip' => 'logicturnclip',
         'color' => 'logiccolor',
         'delay' => 'logicdelay',
         'fade' => 'logicfade',
+        'first' => 'shufflefirst',
         'from' => 'logicfrom',
         'into' => 'logicinto',
         'item' => 'logicitem',
         'label' => 'logicbuttonlabel',
+        'last' => 'shufflelast',
         'media' => 'logicmedia',
         'meter' => 'logicmeter',
         'min_interval' => 'logicmininterval',
@@ -52,12 +55,18 @@ class path_words {
         'pass_fraction' => 'logicpassfraction',
         'penalty' => 'logichintpenalty',
         'people' => 'logicpeople',
+        'place' => 'shuffleplace',
         'points' => 'logicpoints',
         'rate' => 'logicrate',
         'reason' => 'logicreason',
+        'reveal' => 'shufflereveal',
         'score_at_least' => 'logicscoreatleast',
+        'shows' => 'shuffleshows',
+        'shuffle' => 'shuffleorder',
+        'take' => 'shuffletake',
         'target' => 'logictarget',
         'targets' => 'logictargets',
+        'task' => 'shuffletask',
         'text' => 'logictext',
         'threshold' => 'logicthreshold',
         'time' => 'logictime',

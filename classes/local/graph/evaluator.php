@@ -402,6 +402,15 @@ final class evaluator {
     /** @var array Run state: objective position => the most it earned in a round that start_again ended; done in one. */
     private array $banked = [];
 
+    /** @var bool[] Run state: positions of the tasks whose place in an order earned what is banked, not they themselves. */
+    private array $placed = [];
+
+    /** @var shuffles What comes in a random order. */
+    private readonly shuffles $cards;
+
+    /** @var bool Whether the graph has shuffles. */
+    private readonly bool $hasshuffles;
+
     /** @var array|null Run state: the start_again asked for in this moment (rule, target, keep), until the moment is over. */
     private ?array $again = null;
 
@@ -437,10 +446,14 @@ final class evaluator {
      *     completed): the room clock for time_reached and time conditions, dialogue starts by condition (an ending
      *     no start that held could reach is refused) and house rules' from; none (or []) = none of them. And 'shared'
      *     (room_timeline::shared_option(): room meters in a live room, DESIGN-shared-state §5); none (or [], or one
-     *     naming no meter of the graph) = every meter is the student's own, as before.
+     *     naming no meter of the graph) = every meter is the student's own, as before. And 'seeds' (['own', 'shared'],
+     *     attempt_manager::seeds_option()): what the orders of the graph's shuffles are worked out from.
      */
     public function __construct(array $graph, array $options = []) {
         $this->groupalone = !empty($options['groupalone']);
+        $shuffles = shuffles::of($graph);
+        $this->hasshuffles = $shuffles !== [];
+        $this->cards = new shuffles($shuffles, is_array($options['seeds'] ?? null) ? $options['seeds'] : []);
         $pressure = $options['timepressure'] ?? 1;
         $this->timepressure = is_numeric($pressure) ? max(0.0, min(1.0, (float)$pressure)) : 1.0;
         $now = $options['now'] ?? null;
@@ -519,7 +532,10 @@ final class evaluator {
                 'id' => self::str($raw['id'] ?? ''),
                 'on' => $on,
                 'when' => $when,
-                'once' => !array_key_exists('once', $raw) || $raw['once'] !== false,
+                // A rule on every card reached runs at each of them, unless it says once.
+                'once' => ($on['on'] ?? null) === 'card_done' && !array_key_exists('once', $raw)
+                    ? isset($on['card']) || isset($on['place'])
+                    : !array_key_exists('once', $raw) || $raw['once'] !== false,
                 'actions' => array_values(array_filter(self::as_list($raw['actions'] ?? []), 'is_array')),
             ];
         }
@@ -530,7 +546,11 @@ final class evaluator {
                 }
             }
         }
-        foreach (array_merge(...array_column($this->rules, 'actions')) as $action) {
+        $actions = array_merge(...array_column($this->rules, 'actions'));
+        if ($this->hasshuffles) {
+            $actions = array_merge([], ...array_map(fn(array $action): array => shuffles::variants($action, $shuffles), $actions));
+        }
+        foreach ($actions as $action) {
             $waits = self::num($action['delay'] ?? 0, 0.0) > 0 || self::str($action['after'] ?? '') !== '';
             if ($waits && self::changed_by($action) !== '') {
                 $this->delayed[self::changed_by($action)] = true;
@@ -1094,6 +1114,8 @@ final class evaluator {
         $this->rolecontributed = false;
         $this->round = 1;
         $this->banked = [];
+        $this->placed = [];
+        $this->cards->reset();
         $this->again = null;
         $this->startedagain = null;
         $this->nextown = 0;
@@ -1105,6 +1127,7 @@ final class evaluator {
             $this->reset_shared();
         }
 
+        $this->draw_cards();
         $this->unlock_pass(false);
         $this->queue[] = ['on' => 'start'];
         $this->process_queue(-1);
@@ -1506,6 +1529,7 @@ final class evaluator {
             'shown' => array_map('strval', array_keys($this->shown)),
             'answered' => array_map('strval', array_keys($this->answered)),
             'round' => $this->round,
+            'shuffles' => $this->hasshuffles ? $this->cards->states() : [],
         ];
         foreach ($this->roomrules as $id => $rule) {
             $id = (string)$id;
@@ -1520,9 +1544,10 @@ final class evaluator {
      * The facts a rule's when is held against at a trigger: those of the browser's evaluator too, so that both run the
      * same rules. House rules and what only the server knows (shown, answered) are no part of them.
      *
+     * @param array $trigger the trigger
      * @return array
      */
-    private function rule_facts(): array {
+    private function rule_facts(array $trigger): array {
         $completed = [];
         foreach ($this->objectives as $pos => $objective) {
             if ($this->status[$pos] === self::OBJECTIVE_COMPLETED) {
@@ -1537,6 +1562,7 @@ final class evaluator {
             'times' => $this->times,
             'now' => $this->clock,
             'round' => $this->round,
+            'shuffles' => $trigger['states'] ?? ($this->hasshuffles ? $this->cards->states() : []),
         ];
     }
 
@@ -1660,6 +1686,10 @@ final class evaluator {
     private function restart(?array $keep = null): void {
         foreach ($this->objectives as $pos => $objective) {
             $done = $this->status[$pos] === self::OBJECTIVE_COMPLETED;
+            $pooled = $this->cards->is_pooled($objective['id']);
+            if ($pooled && $done && ($keep !== null || $objective['type'] === 'answer_question')) {
+                $this->cards->bank($objective['id'], (float)$this->earned[$pos]);
+            }
             if ($objective['type'] === 'answer_question' && $done) {
                 continue;
             }
@@ -1667,7 +1697,7 @@ final class evaluator {
                 if (($done && self::keeps($keep['tasks'] ?? null, $objective['id'])) || $this->is_rooms_task($pos)) {
                     continue;
                 }
-                if ($done) {
+                if ($done && !$pooled) {
                     $this->banked[$pos] = max($this->banked[$pos] ?? 0.0, $this->earned[$pos]);
                 }
             }
@@ -1715,8 +1745,31 @@ final class evaluator {
         $this->weather = null;
         $this->reset_meters();
         $this->queue = [];
+        $this->draw_cards();
         $this->unlock_pass(false);
         $this->queue[] = ['on' => 'start'];
+    }
+
+    /**
+     * Draw the round's orders. Where not every card is drawn, the places keep the marks of the rounds before: what the third
+     * checkpoint earned stays, though another one is the third now.
+     */
+    private function draw_cards(): void {
+        if (!$this->hasshuffles) {
+            return;
+        }
+        $this->cards->draw($this->round, fn(string $id): bool => isset($this->index[$id])
+            && $this->status[$this->index[$id]] === self::OBJECTIVE_COMPLETED);
+        foreach ($this->objectives as $pos => $objective) {
+            if ($this->cards->is_pooled($objective['id'])) {
+                $earned = $this->cards->banked_at($objective['id']);
+                unset($this->banked[$pos], $this->placed[$pos]);
+                if ($earned !== null) {
+                    $this->banked[$pos] = $earned;
+                    $this->placed[$pos] = true;
+                }
+            }
+        }
     }
 
     /**
@@ -1967,6 +2020,9 @@ final class evaluator {
      * @return bool
      */
     private function mine(int $pos): bool {
+        if ($this->hasshuffles && !$this->cards->is_drawn($this->objectives[$pos]['id'])) {
+            return false;
+        }
         if ($this->roles === null || !$this->objectives[$pos]['roles']) {
             return true;
         }
@@ -2147,6 +2203,10 @@ final class evaluator {
         $this->earned[$pos] = max(0.0, self::round7($base - $this->penalty[$pos]));
         $id = $this->objectives[$pos]['id'];
         $this->queue[] = ['on' => 'objective_completed', 'objective' => $id];
+        $reached = $this->cards->reach($id);
+        if ($reached !== null) {
+            $this->queue[] = $reached;
+        }
         foreach ($this->objectives as $spos => $sequence) {
             if ($sequence['type'] !== 'sequence' || $this->status[$spos] !== self::OBJECTIVE_AVAILABLE) {
                 continue;
@@ -2196,7 +2256,14 @@ final class evaluator {
      * @return bool
      */
     private function conditions_met(array $objective, float $earnedpoints): bool {
+        if (!$this->cards->is_open($objective['id'])) {
+            return false;
+        }
         foreach ($objective['after'] as $id) {
+            if (!$this->cards->is_drawn($id)) {
+                // Not in the game this round: nothing to wait for.
+                continue;
+            }
             if (!array_key_exists($id, $this->index) || $this->status[$this->index[$id]] !== self::OBJECTIVE_COMPLETED) {
                 return false;
             }
@@ -2282,7 +2349,7 @@ final class evaluator {
             $trigger = array_shift($this->queue);
             $processed++;
             // Every rule of one trigger sees the moment it came, not what a rule before it has done since.
-            $facts = $this->haswhen ? $this->rule_facts() : [];
+            $facts = $this->haswhen ? $this->rule_facts($trigger) : [];
             foreach ($this->rules as $rpos => $rule) {
                 if (!$this->trigger_matches($trigger, $rule['on'])) {
                     continue;
@@ -2307,7 +2374,8 @@ final class evaluator {
                 $this->fired[$rpos] = true;
                 $this->carriedpiece = in_array($trigger['on'], ['carried_into', 'laid_wrong'], true) ? $trigger['piece'] : null;
                 foreach ($rule['actions'] as $action) {
-                    if (!$this->stopped()) {
+                    $action = $this->stopped() ? null : $this->cards->fill($action, $trigger['states'] ?? null);
+                    if ($action !== null) {
                         $this->run_timed($i, $rule['id'], $action);
                         $ran++;
                     }
@@ -2366,6 +2434,11 @@ final class evaluator {
                 return self::str($on['time'] ?? '') === $trigger['time'];
             case 'together':
                 return ($on['_key'] ?? '') === $trigger['key'];
+            case 'card_done':
+                $place = $on['place'] ?? null;
+                return self::str($on['shuffle'] ?? '') === $trigger['shuffle']
+                    && (!isset($on['card']) || self::str($on['card']) === $trigger['card'])
+                    && ($place === null || ($place === 'last' ? $trigger['last'] : shuffles::whole($place) === $trigger['place']));
             case 'start':
             case 'all_required_completed':
                 return true;
@@ -2382,6 +2455,7 @@ final class evaluator {
      */
     private function all_done(string $id, array $on): bool {
         $tasks = array_map(fn($task): string => self::str($task), array_merge([$on['objective'] ?? ''], array_values($on['and'])));
+        $tasks = array_filter($tasks, fn(string $task): bool => $this->cards->is_drawn($task));
         if (!in_array($id, $tasks, true)) {
             return false;
         }
@@ -2494,7 +2568,7 @@ final class evaluator {
                 $id = self::str($action['objective'] ?? '');
                 if (
                     array_key_exists($id, $this->index) && $this->status[$this->index[$id]] === self::OBJECTIVE_LOCKED
-                        && $this->mine($this->index[$id])
+                        && $this->mine($this->index[$id]) && $this->cards->is_open($id)
                 ) {
                     $this->status[$this->index[$id]] = self::OBJECTIVE_AVAILABLE;
                     $this->queue[] = ['on' => 'objective_unlocked', 'objective' => $id];
@@ -2966,7 +3040,8 @@ final class evaluator {
         unset($set);
         return serialize([$sets, $this->status, $this->pointer, $this->fired, $this->finished, $this->allreqfired,
             $this->weather, $this->session, $this->active, array_column($this->meterstate, 'rate'),
-            array_column($this->roomstate, 'rate'), min($this->round, $this->roundcap)]);
+            array_column($this->roomstate, 'rate'), min($this->round, $this->roundcap),
+            $this->hasshuffles ? $this->cards->states() : []]);
     }
 
     /**
@@ -3916,11 +3991,16 @@ final class evaluator {
         $objectives = [];
         $maxpoints = 0.0;
         $notyours = [];
+        $notdrawn = [];
         $withdrawn = [];
         foreach ($this->objectives as $pos => $objective) {
             if (!$this->mine($pos)) {
-                // Another role's task: reported locked, out of the points and the required counts (stage 3).
-                $notyours[] = (string)$objective['id'];
+                // Another role's task, or on a card not drawn: reported locked, out of the points and the required counts.
+                if ($this->cards->is_drawn($objective['id'])) {
+                    $notyours[] = (string)$objective['id'];
+                } else {
+                    $notdrawn[] = (string)$objective['id'];
+                }
                 $objectives[$objective['id']] = [
                     'status' => self::OBJECTIVE_LOCKED,
                     'earned' => 0.0,
@@ -3941,9 +4021,10 @@ final class evaluator {
                 'points' => $objective['points'],
                 'required' => $objective['required'],
                 'hintsused' => count($this->hintsused[$pos]),
-            ] + (isset($this->banked[$pos]) ? ['before' => true] : []);
+            ] + (isset($this->banked[$pos]) ? ['before' => true] : []) + (isset($this->placed[$pos]) ? ['placed' => true] : []);
         }
         sort($withdrawn, SORT_STRING);
+        sort($notdrawn, SORT_STRING);
         $maxpoints = self::round7($maxpoints);
         $earnedpoints = $this->earned_points();
         [$done, $total] = $this->required_counts(true);
@@ -3954,7 +4035,7 @@ final class evaluator {
         } else {
             $score = 0.0;
         }
-        $hidden = array_map('strval', array_keys($this->hidden));
+        $hidden = array_map('strval', array_keys($this->hidden + array_fill_keys($this->cards->held_back(), true)));
         sort($hidden, SORT_STRING);
         $items = array_map('strval', array_keys($this->items));
         sort($items, SORT_STRING);
@@ -4026,6 +4107,8 @@ final class evaluator {
             claims: $this->claims,
             again: $this->startedagain === null ? null : ['round' => $this->round] + $this->startedagain,
             withdrawn: $withdrawn,
+            shuffles: $this->hasshuffles ? $this->cards->states() : null,
+            notdrawn: $notdrawn,
         );
     }
 

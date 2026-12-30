@@ -22,6 +22,7 @@ use mod_vrroom\local\attempt\hint_manager;
 use mod_vrroom\local\grading\grader;
 use mod_vrroom\local\graph\evaluator;
 use mod_vrroom\local\graph\graph_validator;
+use mod_vrroom\local\graph\shuffles;
 use mod_vrroom\local\instance_manager;
 use mod_vrroom\local\questions\mode;
 use mod_vrroom\local\scene\activity_gates;
@@ -87,6 +88,9 @@ final class config_builder {
         $draft = $preview ? $draft : null;
         $graph = $draft !== null ? $draft[1] : instance_manager::get_graph((int)$vrroom->id, $graphversion);
         $evaluatoroptions = mode::evaluator_options($vrroom);
+        // A preview has an order of its own each time it is opened.
+        $seeds = $preview ? ['own' => shuffles::new_seed(), 'shared' => shuffles::new_seed()]
+            : attempt_manager::seeds_option($attempt, $graph)['seeds'] ?? [];
 
         $scenes = [];
         $documents = $draft !== null ? $draft[0] : instance_manager::get_scenes((int)$vrroom->id);
@@ -110,7 +114,7 @@ final class config_builder {
         if ($preview) {
             $events = [];
             $hintoptions = [];
-            $result = (new evaluator($graph, $evaluatoroptions))->evaluate([]);
+            $result = (new evaluator($graph, $evaluatoroptions + ['seeds' => $seeds]))->evaluate([]);
             $state = attempt_manager::build_state(0, 'preview', $graphversion, $result, 0, 0);
             $slotmap = [];
         } else {
@@ -118,7 +122,8 @@ final class config_builder {
             // Meters run down until now (time pressure applied), as the attempt's evaluation does.
             // A rule's condition may hang on the room clock or an activity: the hints are counted as the attempt is.
             $attemptoptions = attempt_manager::evaluator_options($attempt, $graph);
-            $hintoptions = graph_validator::rule_conditions($graph) || graph_validator::starts_again($graph) ? $attemptoptions : [];
+            $hintoptions = graph_validator::rule_conditions($graph) || graph_validator::starts_again($graph) || $seeds
+                ? $attemptoptions : [];
             $result = (new evaluator($graph, $attemptoptions))->evaluate($events);
             $state = attempt_manager::build_state(
                 (int)$attempt->id,
@@ -183,6 +188,8 @@ final class config_builder {
             // How fast the room's meters run down for this user (0..1): their override, else the activity's, as the
             // server's evaluation of the attempt applies it.
             'timepressure' => \mod_vrroom\local\attempt\overrides::effective_timepressure($vrroom, (int)$user->id) / 100.0,
+            // What the orders of the graph's shuffles are worked out from (only in a graph with some).
+            ...(empty($graph['shuffles']) ? [] : ['seeds' => $seeds]),
             // Whether this user can do group tasks (together) alone: their override, as the server's evaluation applies it.
             'groupalone' => \mod_vrroom\local\attempt\overrides::effective_groupalone($vrroom, (int)$user->id),
             // The time of day in rooms that have times of day (daylight): the start, the minutes of a day (0: still)

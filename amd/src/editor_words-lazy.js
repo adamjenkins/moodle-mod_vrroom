@@ -25,22 +25,26 @@
 import {text} from 'vrroomruntime_builtin/problems';
 
 /** @var {Object<string, string>} The lists of a graph: the lang string that numbers an entry. */
-const LISTS = {objectives: 'logicobjective', rules: 'logicrule', actions: 'logicactionno', hints: 'logichint'};
+const LISTS = {objectives: 'logicobjective', rules: 'logicrule', actions: 'logicactionno', hints: 'logichint',
+    shuffles: 'shufflen', cards: 'shufflecard'};
 
 /** @var {Object<string, string>} A field: the lang string that labels it in the page. */
 export const FIELDS = {
     after: 'logicafter',
     amount: 'logicamount',
     axis: 'logicturnaxis',
+    card: 'shufflewhich',
     character: 'logicperson',
     clip: 'logicturnclip',
     color: 'logiccolor',
     delay: 'logicdelay',
     fade: 'logicfade',
+    first: 'shufflefirst',
     from: 'logicfrom',
     into: 'logicinto',
     item: 'logicitem',
     label: 'logicbuttonlabel',
+    last: 'shufflelast',
     media: 'logicmedia',
     meter: 'logicmeter',
     'min_interval': 'logicmininterval',
@@ -51,12 +55,18 @@ export const FIELDS = {
     'pass_fraction': 'logicpassfraction',
     penalty: 'logichintpenalty',
     people: 'logicpeople',
+    place: 'shuffleplace',
     points: 'logicpoints',
     rate: 'logicrate',
     reason: 'logicreason',
+    reveal: 'shufflereveal',
     'score_at_least': 'logicscoreatleast',
+    shows: 'shuffleshows',
+    shuffle: 'shuffleorder',
+    take: 'shuffletake',
     target: 'logictarget',
     targets: 'logictargets',
+    task: 'shuffletask',
     text: 'logictext',
     threshold: 'logicthreshold',
     time: 'logictime',
@@ -90,7 +100,7 @@ export const WORD_KEYS = [...new Set([LISTS, FIELDS, SAID].flatMap(Object.values
  * @returns {string} the path itself where it is none of the graph's
  */
 export const pathInWords = (path, graph, strings) => {
-    if (!/^(objectives|rules|meters|roles)\[\d+\]/.test(String(path))) {
+    if (!/^(objectives|rules|meters|roles|shuffles)\[\d+\]/.test(String(path))) {
         return String(path);
     }
     const words = [];
@@ -144,7 +154,8 @@ export const placeOf = ({a}, graph, strings) => {
 };
 
 /** @var {Object<string, string>} Cards of the page by the list of the graph they show. */
-const CARDS = {objectives: 'objective', rules: 'rule', meters: 'meter', roles: 'role', actions: 'action', hints: 'hint'};
+const CARDS = {objectives: 'objective', rules: 'rule', meters: 'meter', roles: 'role', actions: 'action', hints: 'hint',
+    shuffles: 'shuffle', cards: 'card'};
 
 /** @var {Object<string, string>} Fields that the page (data-field) calls otherwise than the graph. */
 export const PAGE_FIELDS = {
@@ -167,7 +178,7 @@ export const PAGE_FIELDS = {
  * @returns {?{cards: string[], fields: string[]}} the cards, outer first, and the field's selectors; null for no card's place
  */
 export const selectorsOf = (path) => {
-    if (!/^(objectives|rules|meters|roles)\[\d+\]/.test(path)) {
+    if (!/^(objectives|rules|meters|roles|shuffles)\[\d+\]/.test(path)) {
         return null;
     }
     const cards = [];

@@ -27,6 +27,7 @@
  */
 
 import {GUIDE_KEYS} from 'vrroomruntime_builtin/guide';
+import {spelledOut} from 'vrroomruntime_builtin/shuffles';
 
 /** @var {Object} The most places: in the list, offered in a scripted conversation; the longest name and words (characters). */
 export const LIMITS = Object.freeze({places: 40, offered: 6, name: 60, words: 120});
@@ -87,7 +88,7 @@ export const doorsOf = (graph, scenes) => {
     const rooms = new Map();
     listOf(scenes).forEach((scene) => listOf(scene.spawn).forEach((s) => rooms.set(String(s.id), scene)));
     const doors = new Map();
-    listOf(graph && graph.rules).forEach((rule) => {
+    listOf(graph && spelledOut(graph).rules).forEach((rule) => {
         const on = rule.on || {};
         const go = listOf(rule.actions).find((a) => a.do === 'teleport' && !a.character && rooms.has(String(a.target)));
         if (on.on === 'event' && on.verb === 'entered' && on.type === 'zone' && go) {

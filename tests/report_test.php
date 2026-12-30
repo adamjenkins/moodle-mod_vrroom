@@ -389,6 +389,29 @@ final class report_test extends \advanced_testcase {
     }
 
     /**
+     * A task on a card that did not come in this student's order is no row of their report.
+     */
+    public function test_attempt_report_leaves_out_cards_not_drawn(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$vrroom, $cm, $context, , $attempt] = $this->create_setup();
+        $graph = instance_manager::get_graph((int)$vrroom->id);
+        $ids = array_column($graph['objectives'], 'id');
+        $graph['shuffles'] = [['id' => 'race', 'take' => 1,
+            'cards' => array_map(fn(string $id): array => ['id' => $id, 'task' => $id], $ids)]];
+        $DB->set_field('vrroom_graphs', 'graphjson', json_encode($graph), ['vrroomid' => $vrroom->id,
+            'version' => $vrroom->graphversion]);
+        $DB->set_field('vrroom_attempts', 'seed', 5, ['id' => $attempt->id]);
+        $attempt = $DB->get_record('vrroom_attempts', ['id' => $attempt->id]);
+        $drawn = \mod_vrroom\local\attempt\attempt_manager::evaluate($attempt)->shuffles['race']['order'];
+        $this->assertCount(1, $drawn);
+        $data = (new report_attempt($vrroom, $cm, $context, $attempt))->export_for_template($PAGE->get_renderer('core'));
+        $this->assertSame($drawn, array_column($data['objectives'], 'id'));
+        $this->assertCount(2, $ids);
+    }
+
+    /**
      * Scores and grades are formatted, and an attempt without score shows a dash.
      */
     public function test_format_score(): void {

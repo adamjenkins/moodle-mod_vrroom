@@ -33,6 +33,7 @@
 import ModalEvents from 'core/modal_events';
 import ModalSaveCancel from 'core/modal_save_cancel';
 import {gesturePlace, thingOf} from 'vrroomruntime_builtin/guide';
+import {spelledOut} from 'vrroomruntime_builtin/shuffles';
 import {isDecal} from 'vrroomruntime_builtin/util';
 
 /** Width of a portal with none of its own, and its height (m), as scenebuilder.js draws it. */
@@ -170,11 +171,12 @@ const canOpen = (graph, id) => {
  * The rooms one can go to from each room, by its portals and by the rules that move the visitor.
  *
  * @param {Object[]} scenes The activity's rooms.
- * @param {Object} graph Its graph.
+ * @param {Object} plan Its graph.
  * @param {Set} [used] The rules that have moved the visitor already in this attempt: once only, unless they say otherwise.
  * @returns {Map} room id → Set of room ids
  */
-export const waysBetween = (scenes, graph, used = new Set()) => {
+export const waysBetween = (scenes, plan, used = new Set()) => {
+    const graph = spelledOut(plan);
     const ways = new Map(listOf(scenes).map((scene) => [String(scene.id), new Set()]));
     listOf(scenes).forEach((scene) => listOf(scene.interactables).forEach((item) => {
         if (item && item.kind === 'portal' && item.target && item.target.scene && canOpen(graph, item.id)) {

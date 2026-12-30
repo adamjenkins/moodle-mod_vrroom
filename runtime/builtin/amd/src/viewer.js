@@ -137,6 +137,7 @@ import {AGAIN, ENOUGH, askFinished, certainEnd, createCalm, createDoors, createN
     from 'vrroomruntime_builtin/nextroom';
 import {createNotices, readingMs} from 'vrroomruntime_builtin/notices';
 import {createMeterHud, createMeterLooks, meterBar, shownMeters} from 'vrroomruntime_builtin/meterview';
+import {spelledOut} from 'vrroomruntime_builtin/shuffles';
 import {createDaylight, weatherOf} from 'vrroomruntime_builtin/daylight';
 import {createWeather} from 'vrroomruntime_builtin/weather';
 import {createStorm, createThunder} from 'vrroomruntime_builtin/storm';
@@ -941,7 +942,8 @@ const run = (p) => { // eslint-disable-line complexity
         return config.weather || '';
     };
     // The weathers the rules may turn to: their looks are made ready with the room (none: the room as today).
-    const ruleWeathers = Array.from(new Set(((config.graph && Array.isArray(config.graph.rules)) ? config.graph.rules : [])
+    const ruleWeathers = Array.from(new Set(((config.graph && Array.isArray(config.graph.rules))
+        ? spelledOut(config.graph).rules : [])
         .flatMap((rule) => (rule && Array.isArray(rule.actions) ? rule.actions : []))
         .filter((action) => action && action.do === 'weather' && typeof action.to === 'string' && action.to !== 'clear')
         .map((action) => action.to)));
@@ -4030,7 +4032,7 @@ const run = (p) => { // eslint-disable-line complexity
         people: () => [visitorPosition()].concat(avatars
             ? avatars.getPeerPositions3D().map((pos) => [pos[0], pos[1] - EYE, pos[2]]) : []),
         // Somebody a rule lets come or go slowly: what that is drawn with is made ready as the room loads.
-        fades: (id) => ((session.graph || {}).rules || []).some((rule) => (rule.actions || [])
+        fades: (id) => ((spelledOut(session.graph) || {}).rules || []).some((rule) => (rule.actions || [])
             .some((action) => (action.do === 'show' || action.do === 'hide') && action.target === id && action.over > 0)),
         compile: (group) => {
             try {

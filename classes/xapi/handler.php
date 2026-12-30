@@ -82,6 +82,9 @@ class handler extends \core_xapi\handler {
     /** @var array Per-batch cache: attempt id => the evaluator's shared option (attempt_manager::shared_option()). */
     private array $shared = [];
 
+    /** @var array Per-batch cache: attempt id => the evaluator's seeds option (attempt_manager::seeds_option()). */
+    private array $seeds = [];
+
     /** @var array Per-batch cache: attempt id => §4.4.1 events so far. */
     private array $events = [];
 
@@ -705,11 +708,17 @@ class handler extends \core_xapi\handler {
             $this->shared[(int)$attempt->id] = attempt_manager::shared_option($attempt, $graph);
         }
         $shared = $this->shared[(int)$attempt->id];
-        $key = $vrroomid . ':' . $version . ':' . $pressure . ($room || $shared ? ':' . (int)$attempt->id : '');
+        // A room with something in a random order: the orders are the attempt's own.
+        if (!isset($this->seeds[(int)$attempt->id])) {
+            $graph ??= instance_manager::get_graph($vrroomid, $version);
+            $this->seeds[(int)$attempt->id] = attempt_manager::seeds_option($attempt, $graph);
+        }
+        $seeds = $this->seeds[(int)$attempt->id];
+        $key = $vrroomid . ':' . $version . ':' . $pressure . ($room || $shared || $seeds ? ':' . (int)$attempt->id : '');
         if (!isset($this->evaluators[$key])) {
             $this->evaluators[$key] = new evaluator(
                 $graph ?? instance_manager::get_graph($vrroomid, $version),
-                mode::evaluator_options_for($vrroomid) + ['timepressure' => $pressure / 100.0] + $room + $shared
+                mode::evaluator_options_for($vrroomid) + ['timepressure' => $pressure / 100.0] + $room + $shared + $seeds
             );
         }
         return $this->evaluators[$key];

@@ -1,0 +1,251 @@
+{
+  "name": "shuffle_all_at_once",
+  "intent": "All cards open: any order will do, the order drawn is that of the day, and a line about the card just done is not said before there is one.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "visit-market",
+        "type": "visit_zone",
+        "title": "Go to market",
+        "zone": "market",
+        "points": 1,
+        "required": true
+      },
+      {
+        "id": "visit-bridge",
+        "type": "visit_zone",
+        "title": "Go to bridge",
+        "zone": "bridge",
+        "points": 1,
+        "required": true
+      },
+      {
+        "id": "visit-mill",
+        "type": "visit_zone",
+        "title": "Go to mill",
+        "zone": "mill",
+        "points": 1,
+        "required": true
+      }
+    ],
+    "shuffles": [
+      {
+        "id": "race",
+        "reveal": "all",
+        "same": true,
+        "first": "mill",
+        "cards": [
+          {
+            "id": "market",
+            "task": "visit-market",
+            "shows": [
+              "sign-market"
+            ],
+            "things": {
+              "goes": "spot-market",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the market."
+            }
+          },
+          {
+            "id": "bridge",
+            "task": "visit-bridge",
+            "shows": [
+              "sign-bridge"
+            ],
+            "things": {
+              "goes": "spot-bridge",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the bridge."
+            }
+          },
+          {
+            "id": "mill",
+            "task": "visit-mill",
+            "shows": [
+              "sign-mill"
+            ],
+            "things": {
+              "goes": "spot-mill",
+              "wait": 2
+            },
+            "words": {
+              "clue": "She ran to the mill."
+            }
+          }
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-look",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "map"
+        },
+        "once": false,
+        "when": {
+          "shuffle": "race",
+          "card": "mill",
+          "place": 1
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "{card:race.3.clue}"
+          },
+          {
+            "do": "say",
+            "text": "{card:race.here.clue}"
+          }
+        ]
+      },
+      {
+        "id": "r-not",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "map"
+        },
+        "once": false,
+        "when": {
+          "shuffle": "race",
+          "card": "mill",
+          "is": "done"
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "Not the mill again."
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "map",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "market",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "map",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "mill",
+      "scene": null,
+      "fraction": null
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "map",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "options": {
+    "seeds": {
+      "own": 5,
+      "shared": 11
+    }
+  },
+  "expect": {
+    "eventstatus": [
+      "ignored",
+      "applied",
+      "ignored",
+      "applied",
+      "ignored"
+    ],
+    "hidden": [],
+    "effects": [
+      {
+        "event": 0,
+        "rule": "r-look",
+        "do": "say",
+        "target": "",
+        "text": "She ran to the market.",
+        "from": ""
+      },
+      {
+        "event": 2,
+        "rule": "r-look",
+        "do": "say",
+        "target": "",
+        "text": "She ran to the market.",
+        "from": ""
+      },
+      {
+        "event": 2,
+        "rule": "r-look",
+        "do": "say",
+        "target": "",
+        "text": "She ran to the market.",
+        "from": ""
+      },
+      {
+        "event": 4,
+        "rule": "r-look",
+        "do": "say",
+        "target": "",
+        "text": "She ran to the market.",
+        "from": ""
+      },
+      {
+        "event": 4,
+        "rule": "r-look",
+        "do": "say",
+        "target": "",
+        "text": "She ran to the mill.",
+        "from": ""
+      },
+      {
+        "event": 4,
+        "rule": "r-not",
+        "do": "say",
+        "target": "",
+        "text": "Not the mill again.",
+        "from": ""
+      }
+    ],
+    "shuffles": {
+      "race": {
+        "order": [
+          "mill",
+          "bridge",
+          "market"
+        ],
+        "done": [
+          "market",
+          "mill"
+        ],
+        "next": "bridge",
+        "over": false
+      }
+    }
+  }
+}
