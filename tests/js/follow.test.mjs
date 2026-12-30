@@ -51,3 +51,36 @@ test('close behind and the leader still: face them once; far away: arrive beside
     assert.deepEqual(f.step([40, 0, 0], [0, 0, 2], 3100, false), {'do': 'jump', near: [40, 0, 0]});
     assert.equal(f.step(null, [0, 0, 0], 3200, false), null);
 });
+
+test('following into another room: only where one could go oneself; a teacher takes one along through any door', async() => {
+    const door = (id, to) => ({id: id, kind: 'portal', target: {scene: to}});
+    const scenes = [{id: 'hall', interactables: [door('blue', 'lab'), door('red', 'vault'), door('side', 'vault')]},
+        {id: 'lab', interactables: [door('back', 'hall')]}, {id: 'vault'}, {id: 'attic'}];
+    // Loaded here, so that the other tests run without it.
+    const {mayFollowTo} = await import('../../runtime/builtin/amd/src/follow.js');
+    const facts = (locked, visited = ['hall'], teacher = false) => ({scenes: scenes, teacher: teacher,
+        visited: (id) => visited.includes(id), locked: (id) => locked.includes(id)});
+    assert.equal(mayFollowTo('lab', facts([])), true);
+    assert.equal(mayFollowTo('lab', facts(['blue'])), false, 'its only door is locked');
+    assert.equal(mayFollowTo('vault', facts(['red'])), true, 'another door is open');
+    assert.equal(mayFollowTo('vault', facts(['red', 'side'])), false);
+    assert.equal(mayFollowTo('lab', facts(['blue'], ['hall', 'lab'])), true, 'they were there before');
+    assert.equal(mayFollowTo('lab', facts(['blue'], ['hall'], true)), true, 'a teacher leads');
+    assert.equal(mayFollowTo('attic', facts(['blue'])), true, 'no door leads there: a rule does');
+    assert.equal(mayFollowTo('nowhere', facts([])), true, 'the way out of the room itself says that there is none');
+});
+
+test('following somebody who is two rooms on: an open door behind a locked one is no way in', async() => {
+    const {mayFollowTo} = await import('../../runtime/builtin/amd/src/follow.js');
+    const door = (id, to) => ({id: id, kind: 'portal', target: {scene: to}});
+    const scenes = [{id: 'hall', interactables: [door('red', 'vault')]},
+        {id: 'vault', interactables: [door('inner', 'treasure'), door('out', 'hall')]},
+        {id: 'treasure', interactables: [door('in', 'vault')]}];
+    const to = (scene, locked, visited = ['hall']) => mayFollowTo(scene, {scenes: scenes, teacher: false,
+        visited: (id) => visited.includes(id), locked: (id) => locked.includes(id)});
+    assert.equal(to('treasure', ['red']), false);
+    assert.equal(to('vault', ['red']), false, 'nor by the way back out of the treasure room');
+    assert.equal(to('treasure', []), true, 'every door on the way is open: they are only quicker');
+    assert.equal(to('treasure', ['inner']), false);
+    assert.equal(to('treasure', ['red'], ['hall', 'vault']), true, 'past the red door already');
+});

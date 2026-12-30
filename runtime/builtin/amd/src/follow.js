@@ -61,6 +61,36 @@ const REPLAN_MS = 500;
 const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 
 /**
+ * Whether somebody may follow into another room: one they could go to themselves. They were there before, or open doors lead
+ * there from a room they were in, one after the other. A room no door leads to is one a rule takes people to, and a teacher
+ * takes them along through any door.
+ *
+ * @param {string} scene The room.
+ * @param {Object} facts What is known.
+ * @param {Object[]} facts.scenes The activity's rooms.
+ * @param {boolean} facts.teacher Whether the one they follow is a teacher, by the server's list.
+ * @param {Function} facts.visited visited(scene id) → whether they were there.
+ * @param {Function} facts.locked locked(portal id) → whether the door is closed to them.
+ * @returns {boolean}
+ */
+export const mayFollowTo = (scene, {scenes, teacher, visited, locked}) => {
+    if (teacher || visited(scene)) {
+        return true;
+    }
+    const doors = scenes.flatMap((room) => (Array.isArray(room.interactables) ? room.interactables : [])
+        .filter((item) => item && item.kind === 'portal' && item.target && item.target.scene)
+        .map((item) => ({id: item.id, from: room.id, to: item.target.scene})));
+    if (!doors.some((door) => door.to === scene)) {
+        return true;
+    }
+    const reached = new Set(scenes.map((room) => room.id).filter(visited));
+    // Rooms join the set while it is gone through, until no open door leads to a new one.
+    reached.forEach((from) => doors.filter((door) => door.from === from && !reached.has(door.to) && !locked(door.id))
+        .forEach((door) => reached.add(door.to)));
+    return reached.has(scene);
+};
+
+/**
  * A follower of one person.
  *
  * @returns {Object} {reset(), step(leader, self, now, walking) => action|null, trail()}

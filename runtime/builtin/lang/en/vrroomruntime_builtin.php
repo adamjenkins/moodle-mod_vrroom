@@ -567,6 +567,7 @@ $string['personend'] = 'End';
 $string['personendtalk'] = 'End the one-to-one talk with {$a}';
 $string['personfollow'] = 'Follow {$a}';
 $string['personfollowing'] = 'You are following {$a}. Move to stop.';
+$string['personfollowlocked'] = '{$a} went through a door that is still locked for you, so you stopped following them.';
 $string['personfollowsyou'] = '{$a} is following you.';
 $string['persongather'] = '{$a} asked everyone to follow them. You are following.';
 $string['persongone'] = '{$a} has gone.';

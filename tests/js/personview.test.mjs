@@ -422,3 +422,21 @@ test('a second invitation from the same person is the same notice', () => {
     emit('persontalk', {what: 'invited', from: 'p2'});
     assert.equal(stage.querySelectorAll('.vrroom-person-toast').length, 2);
 });
+
+test('following somebody: at a door still locked for me I stop and am told; the follower goes in once it is open', () => {
+    const went = [];
+    let open = false;
+    const {stage, controller, view} = room({goTo: (scene) => went.push(scene), mayFollowTo: () => open});
+    const {people} = controller.persons;
+    people.setRoster([{peerid: 'aiko', name: 'Aiko'}]);
+    controller.getPeerState = () => ({sc: 's2'});
+    people.setFollowing('aiko');
+    view.tick(1000);
+    assert.deepEqual(went, []);
+    assert.equal(people.getFollowing(), null);
+    assert.deepEqual(stage.querySelectorAll('.vrroom-person-toast').map((el) => el.textContent), ['personfollowlocked']);
+    open = true;
+    people.setFollowing('aiko');
+    view.tick(2000);
+    assert.deepEqual(went, ['s2']);
+});

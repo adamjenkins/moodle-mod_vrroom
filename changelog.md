@@ -65,6 +65,8 @@ and `shell` of the runtime.
 - B or Y says in the headset how one moves now.
 - The room editor: the place named in a refused save is a link to its field (`placeOf()` and `fieldAt()` in `editor_words-lazy.js`), and
   the thresholds of a meter are said in words, "rises to 75" (`thresholdInWords()`).
+- Following somebody into another room of a live room goes only where one could go oneself: a room one was in before, or one that open doors
+  lead to (`mayFollowTo()` in `follow.js`). A teacher takes followers through any door, and a room that no door leads to can be followed into.
 
 ### Fixed
 

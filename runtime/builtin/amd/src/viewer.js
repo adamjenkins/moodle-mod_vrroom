@@ -129,6 +129,7 @@ import {guidanceOf} from 'vrroomruntime_builtin/places';
 import {askToLeave, createOpenBetween, createPortalWalk, isOneWay, tasksLeftIn} from 'vrroomruntime_builtin/portals';
 import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createMoving} from 'vrroomruntime_builtin/moving';
+import {mayFollowTo} from 'vrroomruntime_builtin/follow';
 import {createTurning} from 'vrroomruntime_builtin/turning';
 import {createApproach} from 'vrroomruntime_builtin/approach';
 import {createUnseen} from 'vrroomruntime_builtin/unseen';
@@ -4671,6 +4672,12 @@ const run = (p) => { // eslint-disable-line complexity
         sceneid: () => sceneid(),
         peerFeet: (peerid) => (peerfeet.has(peerid) ? peerfeet.get(peerid).feet : null),
         goTo: (scene, spawn, after) => goTo(scene, spawn, after),
+        // Whether this visitor may follow somebody into another room (follow.js): not past a door closed to them.
+        mayFollowTo: (scene, leader) => mayFollowTo(scene, {scenes: scenes,
+            teacher: !!(p.live.persons.people.peer(leader) || {}).moderate,
+            visited: (id) => id === sceneid()
+                || session.allEvents().some((e) => e.verb === 'entered' && e.type === 'scene' && e.id === id),
+            locked: (id) => session.isObjectLocked(id) || session.getState().hidden.has(id)}),
         travel: (fn) => director.travel(fn, travelOptions),
         ownMoved: () => ownMoved(),
         // The group talk orbs of the room I am in, and an orb's colour (its members' ring).

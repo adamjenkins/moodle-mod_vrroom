@@ -47,6 +47,8 @@ Needs Moodle 5.3 (5.3.0 or later). Things that hands work, gestures, and menus a
 - The headset says how you move now when you press B or Y.
 - **When the room editor cannot save,** the place it names is a link to the field that needs a change. What a meter waits for is said in
   words ("falls to 20") in place of an arrow.
+- **Following somebody in a live room ends at a door that is still locked for you,** and you are told. A teacher takes people along through
+  any door.
 
 ### Fixed
 

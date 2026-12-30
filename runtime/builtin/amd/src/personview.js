@@ -50,7 +50,7 @@ const KEYS = [
     'groupteacher', 'groupspeaking', 'groupjoined', 'groupleft', 'groupnameteacher', 'personxrmessage', 'personxrmessageto',
     'personxrcancel', 'personquickcomehere', 'personquickhelp',
     'personquickthanks', 'personquickfollowme', 'personquickmoment', 'personletthrough', 'personxrletthrough',
-    'personletthroughdone', 'personletyouthrough',
+    'personletthroughdone', 'personletyouthrough', 'personfollowlocked',
 ];
 
 /** Hovering this long over a person shows their menu (ms). */
@@ -844,8 +844,13 @@ export const createPersonView = (THREE, options) => {
             }
             const state = live.getPeerState(leader) || {};
             if (state.sc && state.sc !== options.sceneid()) {
-                // They went to another room: follow them there.
+                // They went to another room: follow them there, where one may go.
                 follower.reset();
+                if (options.mayFollowTo && !options.mayFollowTo(state.sc, leader)) {
+                    persons.follow(null);
+                    menu.toast(str('personfollowlocked', name(leader)));
+                    return;
+                }
                 options.goTo(state.sc, null, () => undefined);
                 return;
             }
