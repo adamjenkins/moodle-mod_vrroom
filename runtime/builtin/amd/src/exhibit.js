@@ -103,8 +103,8 @@ const FACED = 6;
 /** @var {number} How far beside a grip (CSS px) a finger may come down and still take it. */
 const FINGER = 22;
 
-/** @var {number[]} How near one stands to an exhibit for its board on the hand in a headset: beside it, over or under it (m). */
-const AT_HAND = [3, 4];
+/** @var {number[]} How near an exhibit has its board on the hand in a headset: beside it, over or under it (m). */
+const AT_HAND = [8, 4];
 
 /** @var {number} Milliseconds of a follow view's glide to its place on a screen. */
 const GLIDE_MS = 1500;
