@@ -35,7 +35,7 @@ export const BOARDWORDS = ['exhibitletgo', 'exhibitviewagain', 'exhibitplay', 'e
     'exhibitxrapartmore', 'exhibitgoinside', 'exhibitparts', 'exhibitreadouts', 'exhibitabout', 'exhibitfollow'];
 
 /** The card with all of it, as the other hand's menu (xrmenu.js), and the small one that opens it. */
-const HAND = {metres: 0.26, width: 640, density: 2, bodylines: 14, choicelines: 2};
+const HAND = {metres: 0.26, width: 640, density: 2, bodylines: 14, choicelines: 3};
 const SMALL = {metres: 0.17, width: 420, density: 2, choicelines: 3};
 
 /** Where their foot is on the wrist (m). */
@@ -96,7 +96,7 @@ export const boardOf = (x, act, words) => {
 
     if (x.time && x.tools('time')) {
         const playing = record.rate !== 0;
-        list.push({id: 'play', label: playing ? words.exhibitpause : words.exhibitplay, on: playing,
+        list.push({id: 'play', label: playing ? words.exhibitpause : words.exhibitplay,
             run: () => act.strip('play')});
         const steps = speedSteps(x.time.speeds);
         const both = x.time.speeds.some((v) => v < 0);
