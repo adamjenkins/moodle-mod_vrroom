@@ -95,12 +95,16 @@ final class talk_question_test extends \advanced_testcase {
         $ways = self::asking()['replies'];
         $quiet = ['on' => 'right', 'text' => '', 'end' => 'goal'];
         $this->assertSame([], self::said(self::asking(['replies' => [$quiet, $ways[1]]])));
+        // An ending may have a title for the student; a way that goes on has none.
+        $this->assertSame([], self::said(self::asking(['replies' => [$quiet + ['title' => 'You knew it'], $ways[1]]])));
         $bad = [
             'no slot' => ['asks' => 0], 'a slot in words' => ['asks' => '3'], 'one way' => ['replies' => [$ways[0]]],
             'the ways turned round' => ['replies' => [$ways[1], $ways[0]]], 'ordinary replies' => ['replies' => [
                 ['text' => 'Four', 'next' => 'praise'], ['text' => 'Five', 'next' => 'hint']]],
             'a third' => ['replies' => [...$ways, ['text' => 'Bye', 'end' => 'Bye']]],
             'a way with a condition' => ['replies' => [$ways[0] + ['when' => ['objective' => 'q']], $ways[1]]],
+            'a title that is no text' => ['replies' => [$quiet + ['title' => 7], $ways[1]]],
+            'a title on a way that goes on' => ['replies' => [$ways[0] + ['title' => 'You knew it'], $ways[1]]],
             'a glitch' => ['glitch' => ['kind' => 'static', 'text' => 'H...']],
             'a way to nowhere' => ['replies' => [['on' => 'right', 'text' => '', 'next' => ''], $ways[1]]],
         ];

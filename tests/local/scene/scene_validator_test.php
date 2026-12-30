@@ -1033,6 +1033,7 @@ JSON
             'respawn every an hour and a second' => [['carry' => true, 'respawn' => ['every' => 3601]],
                 'from 1 to 3600'],
             'respawn as a number' => [['carry' => true, 'respawn' => 5], 'respawn.every must be'],
+            'every_grip not true or false' => [['every_grip' => 'yes'], 'physics.every_grip must be true or false'],
             'snap not true or false' => [['calm' => true, 'snap' => 'yes'], 'physics.snap must be true or false'],
         ];
     }

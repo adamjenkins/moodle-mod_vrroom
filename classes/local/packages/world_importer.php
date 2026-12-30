@@ -1231,9 +1231,9 @@ final class world_importer {
                 $world['meters'][$k]['id'] = $this->meterids[(string)$meter['id']] ?? $meter['id'];
             }
         }
-        // A task hidden at the start, shown or hidden by a rule is named by its own id, not by a thing's.
+        // A task or a meter hidden at the start, shown or hidden by a rule is named by its own id, not by a thing's.
         $task = fn($id) => is_string($id) && !isset($this->global[$id]) && !isset($this->keptworld[$id])
-            ? ($this->objectiveids[$id] ?? null) : null;
+            ? ($this->objectiveids[$id] ?? $this->meterids[$id] ?? null) : null;
         $hiddentasks = array_filter(array_map($task, is_array($world['hidden'] ?? null) ? $world['hidden'] : []));
         $shownrules = [];
         foreach (is_array($world['rules'] ?? null) ? $world['rules'] : [] as $k => $rule) {
@@ -1273,8 +1273,9 @@ final class world_importer {
 
     /**
      * The activity's tasks with the world's after them (replace mode: the activity's graph is empty), its meters and
-     * roles with the world's after them, and the world's timelimit, roles_alone, movement and hide_locked where the activity has
-     * none. Every top-level key graph_validator and the runtime read is carried; one left out here is lost on import.
+     * roles with the world's after them, and the world's timelimit, roles_alone, movement, hide_locked, rules_while_locked and
+     * quiet_take where the activity has none. Every top-level key graph_validator and the runtime read is carried; one left
+     * out here is lost on import.
      *
      * @param array $graph The activity's graph.
      * @param array $world The world's graph, in the activity's ids.
@@ -1320,7 +1321,7 @@ final class world_importer {
             $merged['roles'] = $roles;
         }
         // One value each: the activity's when it has one, else the world's.
-        foreach (['timelimit', 'roles_alone', 'movement', 'hide_locked'] as $key) {
+        foreach (['timelimit', 'roles_alone', 'movement', 'hide_locked', 'rules_while_locked', 'quiet_take'] as $key) {
             if (!array_key_exists($key, $graph) && array_key_exists($key, $world)) {
                 $merged[$key] = $world[$key];
             }

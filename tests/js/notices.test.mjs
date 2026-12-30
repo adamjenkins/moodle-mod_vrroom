@@ -91,6 +91,22 @@ test('a third waits until one of the two has been read', () => {
     assert.ok(s.shown().includes('And the third.') && s.shown().length <= 2, s.shown().join(' | '));
 });
 
+test('bug: in the list view nothing queues: with room for more, a third line stands at once', () => {
+    const s = stage({stays: true, most: 6});
+    ['One two three.', 'Four five six.', 'Seven eight nine.'].forEach((text) => s.say(text, {story: true}));
+    assert.deepEqual(s.shown(), ['One two three.', 'Four five six.', 'Seven eight nine.']);
+});
+
+test('bug: what others said to each other long ago does not come late, after a talk', () => {
+    const s = stage();
+    s.notices.hold(true);
+    s.say('Kai: Nice weather.', {story: true, minor: true});
+    s.say('The bell rings.', {story: true});
+    s.run(20000);
+    s.notices.hold(false);
+    assert.deepEqual(s.shown(), ['The bell rings.']);
+});
+
 test('one that was read makes room at once for the next, though it might stand a little longer', () => {
     const s = stage({least: 4000});
     s.say('Kuba leaves.', {story: true});

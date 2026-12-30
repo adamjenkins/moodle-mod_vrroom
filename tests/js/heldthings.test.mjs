@@ -236,3 +236,10 @@ test('A crab lies on its tray, however that is held and however small the room i
     assert.deepEqual(lying.hides(new Set(['tray'])), ['crab']);
     assert.deepEqual([...hiddenWith([doc], new Set(['tray', 'zone']))], ['tray', 'zone', 'crab']);
 });
+
+test('the stations of a hidden zone are hidden with it, and what lies on them', () => {
+    const doc = {zones: [{id: 'cellar'}], interactables: [{id: 'chest', kind: 'model', zone: 'cellar'},
+        {id: 'coin', kind: 'model', with: 'chest'}, {id: 'lamp', kind: 'model'}]};
+    assert.deepEqual([...hiddenWith([doc], new Set(['cellar']))].sort(), ['cellar', 'chest', 'coin']);
+    assert.deepEqual([...hiddenWith([doc], new Set())], []);
+});

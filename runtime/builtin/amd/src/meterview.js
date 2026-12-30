@@ -105,12 +105,12 @@ export const meterBar = (meter) => {
 };
 
 /**
- * The meters a page shows (shown is not none).
+ * The meters a page shows now (shown is not none, and no rule hides it).
  *
  * @param {Object[]} meters session getMeters()
  * @returns {Object[]}
  */
-export const shownMeters = (meters) => meters.filter((m) => m.shown !== 'none');
+export const shownMeters = (meters) => meters.filter((m) => m.shown !== 'none' && !m.hidden);
 
 /**
  * The bars in the room's corner, and a polite live region for the thresholds.
@@ -174,6 +174,9 @@ export const createMeterHud = (container, said, labels = {waiting: '…'}) => {
                 return;
             }
             const shown = shownMeters(meters);
+            bars.forEach((bar, id) => {
+                bar.pill.hidden = !shown.some((meter) => meter.id === id);
+            });
             shown.forEach((meter) => {
                 const bar = barOf(meter);
                 bar.pill.classList.toggle('vrroom-meter-waiting', !!meter.waiting);

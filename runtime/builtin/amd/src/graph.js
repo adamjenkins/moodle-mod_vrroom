@@ -118,6 +118,8 @@ const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
     'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take',
     'weather', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw', 'start_again'];
+/** What the rules hear while its task is still locked, with rules_while_locked (evaluator HEARD_LOCKED). */
+const HEARD_LOCKED = ['interacted', 'entered', 'took', 'carried'];
 /** What a start_again may keep: each 'all' or a list of ids (graph_validator KEEPS). */
 const KEEPS = ['items', 'tasks'];
 /** @var {RegExp} An item's id (conditions.php ITEM_PATTERN): a scene's items, give, take and the has condition. */
@@ -656,7 +658,8 @@ const compile = (graph) => {
     rules.filter((rule) => rule.on.on === 'carried_into').forEach((rule) => belongs(str(rule.on.zone), str(rule.on.object)));
     objectives.filter((o) => o.type === 'collect' && o.into !== '')
         .forEach((o) => Array.from(o.targets).forEach((target) => belongs(o.into, target)));
-    return {objectives, index, rules, hidden, meters, goals, roles, rolesAlone: g.roles_alone === 'one' ? 'one' : 'all', together};
+    return {objectives, index, rules, hidden, meters, goals, roles, rolesAlone: g.roles_alone === 'one' ? 'one' : 'all', together,
+        rulesWhileLocked: g.rules_while_locked === true};
 };
 
 /**
@@ -812,6 +815,12 @@ class Run {
         this.hintsUsed = this.objectives.map(() => new Set());
         this.penalty = this.objectives.map(() => 0);
         this.initialHidden = compiled.hidden;
+        this.rulesWhileLocked = compiled.rulesWhileLocked;
+        // Whether the last event found its task locked (weigh()), and how many actions it made the rules run.
+        this.atLocked = false;
+        this.lastRan = 0;
+        // Optional tasks a rule has withdrawn (hide with withdraw): out of the points while they are open.
+        this.withdrawn = new Set();
         this.hidden = new Set(compiled.hidden);
         this.finished = false;
         this.ended = false;
@@ -879,7 +888,7 @@ class Run {
             this.used.add(event.id);
         }
         const matches = this.matching(event);
-        const status = this.classifyMatches(matches);
+        const status = this.heard(event, this.classifyMatches(matches));
         this.eventStatus.push(status);
         if (status === STATUS.LOCKED) {
             return;
@@ -956,7 +965,7 @@ class Run {
         }
 
         this.causeEvent = true;
-        this.processQueue(i);
+        this.lastRan = this.processQueue(i);
         this.causeEvent = false;
         if (delivery && this.deliveryRefused && !this.deliveryCounted) {
             this.eventStatus[this.eventStatus.length - 1] = STATUS.REFUSED;
@@ -1244,6 +1253,7 @@ class Run {
         }
         this.round++;
         this.hidden = new Set(this.initialHidden);
+        this.withdrawn = new Set();
         this.countedOn = new Set();
         // The room starts again as just entered: no items but those kept, and a start rule gives its items again.
         this.items = new Set(keep ? Array.from(this.items).filter((id) => keeps(keep.items, id)) : []);
@@ -1323,6 +1333,20 @@ class Run {
             }
         }
         return STATUS.LOCKED;
+    }
+
+    /**
+     * With rules_while_locked the rules hear a touch, a visit or a delivery whose task is still locked: it is ignored
+     * as far as the tasks go, not refused.
+     *
+     * @param {Object} event normalised event
+     * @param {string} status what the tasks make of it
+     * @returns {string} a STATUS value
+     */
+    heard(event, status) {
+        const heard = status === STATUS.LOCKED && this.rulesWhileLocked && HEARD_LOCKED.includes(event.verb);
+        this.atLocked = status === STATUS.LOCKED && !(heard && ['took', 'carried'].includes(event.verb));
+        return heard ? STATUS.IGNORED : status;
     }
 
     /**
@@ -1551,12 +1575,28 @@ class Run {
      *
      * @param {string} id
      * @param {boolean} keepdone Whether a task that is completed stays in the student's list.
+     * @param {boolean} [withdraw] Whether an optional task still open leaves the points, too.
      */
-    hide(id, keepdone) {
+    hide(id, keepdone, withdraw = false) {
         const done = this.index.has(id) && this.status[this.index.get(id)] === OBJECTIVE.COMPLETED;
         if (!done || !keepdone) {
             this.hidden.add(id);
         }
+        if (withdraw && this.index.has(id)) {
+            this.withdrawn.add(id);
+        }
+    }
+
+    /**
+     * Whether a task is withdrawn now: a required one never is, nor one that has earned its points.
+     *
+     * @param {number} pos objective position
+     * @returns {boolean}
+     */
+    isWithdrawn(pos) {
+        const objective = this.objectives[pos];
+        return this.withdrawn.has(objective.id) && !objective.required && this.status[pos] !== OBJECTIVE.COMPLETED
+            && !this.banked.has(pos);
     }
 
     /**
@@ -1601,9 +1641,10 @@ class Run {
         switch (what) {
             case 'show':
                 this.hidden.delete(str(action.target));
+                this.withdrawn.delete(str(action.target));
                 break;
             case 'hide':
-                this.hide(str(action.target), action.keepdone === true);
+                this.hide(str(action.target), action.keepdone === true, action.withdraw === true);
                 break;
             case 'unlock':
                 this.unlockObjective(str(action.objective));
@@ -2586,10 +2627,13 @@ class Run {
         const objectives = {};
         let maxPoints = 0;
         const notyours = [];
+        const withdrawn = [];
         this.objectives.forEach((objective, pos) => {
             const yours = this.mine(pos);
             if (!yours) {
                 notyours.push(objective.id);
+            } else if (this.isWithdrawn(pos)) {
+                withdrawn.push(objective.id);
             } else {
                 maxPoints += objective.points;
             }
@@ -2642,6 +2686,7 @@ class Run {
             ...(this.weather === null ? {} : {weather: this.weather}),
             ...(this.people.size ? {people: Object.fromEntries(this.people)} : {}),
             ...(this.startedAgain ? {again: {round: this.round, ...this.startedAgain}} : {}),
+            ...(withdrawn.length ? {withdrawn: withdrawn.sort()} : {}),
         };
     }
 
@@ -2749,6 +2794,25 @@ export const evaluate = (graph, events, options = {}) => {
 };
 
 /**
+ * What a candidate event would do after the given events: its status, whether its task is still locked (with
+ * rules_while_locked it is not refused then), and how many actions it makes the rules run.
+ *
+ * @param {Object} graph decoded, validated vrroom-graph/1
+ * @param {Object[]} events events already accepted, in order
+ * @param {Object} event the candidate event
+ * @param {Object} options as classify()
+ * @returns {Object} {status, locked, ran}
+ */
+export const weigh = (graph, events, event, options = {}) => {
+    // Processed exactly as evaluate() would process it: a delivery's refusal depends on the run, not only on matches.
+    const run = runEvents(graph, events, options);
+    run.atLocked = false;
+    run.lastRan = 0;
+    run.process(asList(events).length, normaliseEvent(event));
+    return {status: run.eventStatus[run.eventStatus.length - 1], locked: run.atLocked, ran: run.lastRan};
+};
+
+/**
  * Status a candidate event would get after the given events (§4.4.1 Classify): the status evaluate() records for it.
  *
  * @param {Object} graph decoded, validated vrroom-graph/1
@@ -2757,12 +2821,7 @@ export const evaluate = (graph, events, options = {}) => {
  * @param {Object} options {retry, retrypenalty}: the activity's question mode (none = one try per question)
  * @returns {string} a STATUS value
  */
-export const classify = (graph, events, event, options = {}) => {
-    // Processed exactly as evaluate() would process it: a delivery's refusal depends on the run, not only on matches.
-    const run = runEvents(graph, events, options);
-    run.process(asList(events).length, normaliseEvent(event));
-    return run.eventStatus[run.eventStatus.length - 1];
-};
+export const classify = (graph, events, event, options = {}) => weigh(graph, events, event, options).status;
 
 /**
  * Whether a value is a valid id string.
@@ -3292,7 +3351,7 @@ const validateSeconds = (action, key, where, max, errors) => {
 };
 
 /**
- * Validate a hide's keepdone: true or false.
+ * Validate a hide's keepdone and withdraw: true or false.
  *
  * @param {Object} action the action
  * @param {string} where path for messages
@@ -3301,6 +3360,9 @@ const validateSeconds = (action, key, where, max, errors) => {
 const validateKeepdone = (action, where, errors) => {
     if (Object.hasOwn(action, 'keepdone') && typeof action.keepdone !== 'boolean') {
         errors.push({key: 'graphcheck_notbool', a: `${where}.keepdone`});
+    }
+    if (Object.hasOwn(action, 'withdraw') && typeof action.withdraw !== 'boolean') {
+        errors.push({key: 'graphcheck_notbool', a: `${where}.withdraw`});
     }
 };
 
@@ -3955,9 +4017,8 @@ export const validate = (graph) => {
         }
     }
 
-    if (has(graph, 'hide_locked') && typeof graph.hide_locked !== 'boolean') {
-        errors.push({key: 'graphcheck_notbool', a: 'hide_locked'});
-    }
+    ['hide_locked', 'rules_while_locked', 'quiet_take'].filter((key) => has(graph, key) && typeof graph[key] !== 'boolean')
+        .forEach((key) => errors.push({key: 'graphcheck_notbool', a: key}));
 
     let objectives = [];
     if (!Array.isArray(graph.objectives)) {

@@ -362,6 +362,9 @@ final class scene_formatter {
                     foreach ($line['replies'] ?? [] as $r => $reply) {
                         if (is_array($reply)) {
                             $line['replies'][$r]['text'] = self::plain((string)($reply['text'] ?? ''), $context);
+                            if (is_string($reply['title'] ?? null)) {
+                                $line['replies'][$r]['title'] = self::plain($reply['title'], $context);
+                            }
                         }
                     }
                     $character['dialogue']['lines'][$id] = $line;

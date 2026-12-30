@@ -56,15 +56,20 @@ import {goalsAt, heldBy} from 'vrroomruntime_builtin/exhibitgoals';
 import {simModule} from 'vrroomruntime_builtin/modulenames';
 import {settled, slid} from 'vrroomruntime_builtin/handles';
 import {eventId} from 'vrroomruntime_builtin/exhibit';
+import {createDrawers} from 'vrroomruntime_builtin/listdrawer';
+import {placeAt} from 'vrroomruntime_builtin/listmoved';
 import {createNotices} from 'vrroomruntime_builtin/notices';
 import {BADGES, region, plainText, announce, showMessage, clearMessage, startScene} from 'vrroomruntime_builtin/util';
-import {createMeterHud, shownMeters} from 'vrroomruntime_builtin/meterview';
+import {createMeterHud} from 'vrroomruntime_builtin/meterview';
 import {createRoleChoice} from 'vrroomruntime_builtin/rolechoice';
 import {askedBy} from 'vrroomruntime_builtin/handlesteps';
 import {hiddenWith} from 'vrroomruntime_builtin/lieswith';
-import {carryable, carryActions, carryOnce} from 'vrroomruntime_builtin/listcarry';
+import {carryable, carryActions, carryOnce, carryShown} from 'vrroomruntime_builtin/listcarry';
 import {createListHeld, heldChoices, moveChoices, shadowChoices} from 'vrroomruntime_builtin/listheld';
 import {choicesOf, createListWorked} from 'vrroomruntime_builtin/listworked';
+
+/** @var {number} So many lines the rules say stand over the list at a time: there is room, and nothing comes late. */
+const LINES_MOST = 6;
 
 /** @var {number} Up to so many choices are named one by one, more as from the first to the last. */
 const NAMED_MOST = 6;
@@ -728,34 +733,57 @@ const buildWeather = (root, listview, scenes, own, session) => {
 };
 
 /**
- * The things a rule has moved, in words: a line for each at the top, said to screen readers as it happens.
+ * What the list says when a talk has ended: with the title its maker gave the ending. An ending's id is nothing to a student.
+ *
+ * @param {Object} turn The talk's last turn (characters.js scriptedSource()).
+ * @param {string} over That it has ended.
+ * @param {string} ended The same, with the ending's title in place of {$a}.
+ * @returns {string}
+ */
+export const endedText = (turn, over, ended) => (turn.title ? ended.replace('{$a}', () => plainText(turn.title)) : over);
+
+/**
+ * The things a rule has moved, in words: a line for each at the top, which says where it is now when that place has a name
+ * (listmoved.js), said to screen readers as it happens.
  *
  * @param {HTMLElement} root The runtime root (its live region).
  * @param {HTMLElement} listview The list view.
  * @param {Object[]} scenes The activity's scenes.
  * @param {Object} session The session.
+ * @param {Function} [words] fn(key, a) → the promise of a string of this runtime.
  * @returns {Function} fn(effects): what the rules have just done.
  */
-const buildMoved = (root, listview, scenes, session) => {
-    const names = new Map(scenes.flatMap((scene) => [scene.interactables, scene.props]).flat()
-        .filter((thing) => thing && (thing.title || thing.name)).map((thing) => [String(thing.id), thing.title || thing.name]));
+export const buildMoved = (root, listview, scenes, session, words = (key, a) => getString(key, 'vrroomruntime_builtin', a)) => {
+    const things = new Map(scenes.flatMap((scene) => [scene.interactables, scene.props].flat()
+        .filter((thing) => thing && (thing.title || thing.name))
+        .map((thing) => [String(thing.id), {name: thing.title || thing.name, scene: scene}])));
     const lines = new Map();
-    const tell = (effects, aloud) => movedThings(effects).filter((id) => names.has(id)).forEach((id) =>
-        getString('thingmoved', 'vrroomruntime_builtin', names.get(id)).then((text) => {
-            if (!lines.has(id)) {
-                const line = document.createElement('p');
-                line.className = 'vrroom-list-moved text-muted';
-                line.dataset.interactable = id;
-                line.hidden = session.getState().hidden.has(id);
-                line.textContent = text;
-                lines.set(id, line);
-                listview.prepend(line);
+    const tell = (effects, aloud) => movedThings(effects).filter((id) => things.has(id)).forEach((id) => {
+        const {name, scene} = things.get(id);
+        const last = effects.filter((effect) => effect.do === 'move' && String(effect.target) === id && effect.position).pop();
+        const at = placeAt(scene, last ? last.position : null, session, scenes);
+        if (!lines.has(id)) {
+            const line = document.createElement('p');
+            line.className = 'vrroom-list-moved text-muted';
+            line.dataset.interactable = id;
+            line.hidden = session.getState().hidden.has(id);
+            lines.set(id, {line: line, said: 0});
+            listview.prepend(line);
+        }
+        const entry = lines.get(id);
+        const mine = ++entry.said;
+        words(at ? at.key : 'thingmoved', at ? {thing: name, place: at.place} : name).then((text) => {
+            if (mine !== entry.said) {
+                // Moved again meanwhile.
+                return undefined;
             }
-            if (aloud && !lines.get(id).hidden) {
+            entry.line.textContent = text;
+            if (aloud && !entry.line.hidden) {
                 announce(root, text);
             }
             return undefined;
-        }).catch((e) => Log.debug(e)));
+        }).catch((e) => Log.debug(e));
+    });
     tell(session.standing(), false);
     return (effects) => tell(effects, true);
 };
@@ -956,11 +984,12 @@ const buildHolds = (root, listview, live, scenes) => {
  * @param {HTMLElement} listview The list view.
  * @param {Object} session The session.
  * @param {Object[]} scenes The rooms.
+ * @returns {Function} Call on each change: the buttons of what is in play now are there.
  */
-const buildCarry = (root, listview, session, scenes) => {
+export const buildCarry = (root, listview, session, scenes) => {
     const actions = carryActions(session.graph, scenes);
     if (!actions.length) {
-        return;
+        return () => undefined;
     }
     const box = document.createElement('section');
     box.className = 'vrroom-list-carry mb-3';
@@ -1003,6 +1032,24 @@ const buildCarry = (root, listview, session, scenes) => {
         row.append(button);
         return button;
     });
+    const refresh = () => {
+        const gone = hiddenWith(scenes, session.getState().hidden);
+        const focused = buttons.indexOf(document.activeElement);
+        buttons.forEach((button, i) => {
+            button.hidden = !carryShown(session, actions[i], gone);
+        });
+        const left = buttons.filter((button) => !button.hidden);
+        box.hidden = !left.length;
+        if (focused >= 0 && buttons[focused].hidden) {
+            // The button just pressed is gone: the keyboard goes on from the next one, or from the list's heading.
+            const title = listview.querySelector('h2');
+            const next = buttons.slice(focused).find((button) => !button.hidden) || left[left.length - 1] || title;
+            if (next) {
+                next.focus();
+            }
+        }
+    };
+    refresh();
     const requests = [{key: 'listcarryheading', component: 'vrroomruntime_builtin'}].concat(actions.map((action) => (
         {key: 'listcarrylabel', component: 'vrroomruntime_builtin', param: {thing: action.thingname, zone: action.zonename}})));
     getStrings(requests).then(([title, ...labels]) => {
@@ -1012,6 +1059,7 @@ const buildCarry = (root, listview, session, scenes) => {
         });
         return undefined;
     }).catch(() => undefined);
+    return refresh;
 };
 
 /**
@@ -1080,7 +1128,7 @@ export const buildItems = (root, listview, session) => {
             return;
         }
         waiting++;
-        itemChangeTexts(before, now, session.getItemDefs()).catch(() => []).then((texts) => {
+        itemChangeTexts(before, now, session.getItemDefs(), session.isTakeQuiet()).catch(() => []).then((texts) => {
             waiting--;
             if (texts.length) {
                 showMessage(root, texts.join(' '), 'info');
@@ -1322,6 +1370,8 @@ export const start = (root, session, config) => {
     let unbindsound = () => null;
     let story = null;
     let forgetstory = () => null;
+    // Of each line said lately, whether it is still to be read.
+    let unreadlines = [];
     // The lines of the script read aloud, where a character brain can.
     const voices = createVoices(config.reader, {load: loadBrain, rules: (config.graph && config.graph.rules) || [],
         cmid: Number(config.cmid) || 0, attemptid: Number(config.attemptid) || 0,
@@ -1537,6 +1587,10 @@ export const start = (root, session, config) => {
 
             let lockedsaid = '';
             const showLocked = (station, id, text = '') => {
+                const type = scenes.some((one) => (one.zones || []).some((zone) => zone.id === id)) ? 'zone' : 'object';
+                if (session.lockedAnswered('interacted', type, id, session.sceneid)) {
+                    return;
+                }
                 lockedsaid = text || session.lockedText({id: id}) || stationlocked;
                 const note = station ? station.querySelector('[data-region="vrroom-station-locked"]') : null;
                 if (note) {
@@ -1802,9 +1856,7 @@ export const start = (root, session, config) => {
                     if (isGone(id)) {
                         return;
                     }
-                    // "goal" and "effort" are the story's own words, nothing to a student.
-                    said.textContent = ['goal', 'effort'].includes(turn.ending) ? talkover
-                        : talkended.replace('{$a}', turn.ending.replace(/_/g, ' '));
+                    said.textContent = endedText(turn, talkover, talkended);
                 } else if (turn.glitch) {
                     // It comes through wrong: one button asks for the line itself.
                     speakLine(id, turn.glitch.text, turn.glitch.kind);
@@ -1847,7 +1899,8 @@ export const start = (root, session, config) => {
             const sayLine = (effect) => {
                 const line = session.saidBy(effect.target, session.fill(String(effect.text)));
                 announce(root, line);
-                story.say(line, {story: true, holds: voices.call(effect, 0)});
+                const unread = story.say(line, {story: true, holds: voices.call(effect, 0)});
+                unreadlines = unreadlines.filter((one) => one()).concat(unread);
             };
             // Each simulation exhibit's settings and readouts (wireSim()), read only while the list view runs.
             const simtimers = [];
@@ -1875,57 +1928,8 @@ export const start = (root, session, config) => {
                     });
                 });
             };
-            const openStation = (button, quiet) => {
-                const station = button.closest('[data-region="vrroom-station"]');
-                const zoneid = button.dataset.zone;
-                const sceneid = station.dataset.scene;
-                const body = station.querySelector('[data-region="vrroom-station-body"]');
-                if (button.getAttribute('aria-expanded') === 'true') {
-                    if (!quiet) {
-                        body.hidden = true;
-                        button.setAttribute('aria-expanded', 'false');
-                    }
-                    return;
-                }
-                if (session.isZoneLocked(zoneid)) {
-                    showLocked(station, zoneid);
-                    return;
-                }
-                station.querySelector('[data-region="vrroom-station-locked"]').hidden = true;
-                // Expand first: recording may run graph effects that look at the expanded state.
-                body.hidden = false;
-                button.setAttribute('aria-expanded', 'true');
-                session.setScene(sceneid);
-                session.record('interacted', 'zone', zoneid, sceneid);
-                // Reading a station counts as interacting with its hotspots, as clicking them does in 3D.
-                const scene = scenes.find((s) => s.id === sceneid);
-                const interactables = scene && Array.isArray(scene.interactables) ? scene.interactables : [];
-                interactables.filter((i) => i.zone === zoneid && i.kind === 'hotspot').forEach((i) => {
-                    session.record('interacted', 'object', i.id, sceneid);
-                });
-                readTables(body, sceneid);
-                renderQuestions(body);
-            };
-
-            const openItem = (button) => {
-                const card = button.closest('[data-interactable]');
-                const body = card.querySelector('[data-region="vrroom-item-body"]');
-                if (button.getAttribute('aria-expanded') === 'true') {
-                    body.hidden = true;
-                    button.setAttribute('aria-expanded', 'false');
-                    return;
-                }
-                if (session.isObjectLocked(button.dataset.item)) {
-                    showLocked(null, button.dataset.item);
-                    return;
-                }
-                body.hidden = false;
-                button.setAttribute('aria-expanded', 'true');
-                session.setScene(card.dataset.scene);
-                session.record('interacted', 'object', button.dataset.item, card.dataset.scene);
-                readTables(body, card.dataset.scene);
-                renderQuestions(body);
-            };
+            const drawers = createDrawers({session: session, scenes: scenes, showLocked: showLocked, readTables: readTables,
+                renderQuestions: renderQuestions});
 
             const useItem = (button) => {
                 const itemid = button.dataset.item;
@@ -1962,7 +1966,7 @@ export const start = (root, session, config) => {
             const saidbox = document.createElement('div');
             saidbox.dataset.region = 'vrroom-list-said';
             listview.before(saidbox);
-            story = createNotices({stays: true, crowded: () => false, show: (text) => {
+            story = createNotices({stays: true, most: LINES_MOST, crowded: () => false, show: (text) => {
                 const line = document.createElement('div');
                 line.className = 'alert alert-info mb-2';
                 line.textContent = text;
@@ -1986,7 +1990,7 @@ export const start = (root, session, config) => {
                 const stationbutton = e.target.closest('[data-action="vrroom-open-station"]');
                 if (stationbutton) {
                     e.preventDefault();
-                    openStation(stationbutton, false);
+                    drawers.station(stationbutton, false);
                     return;
                 }
                 const talkbutton = e.target.closest('[data-action="vrroom-list-talk"], [data-action="vrroom-list-reply"], '
@@ -1999,7 +2003,7 @@ export const start = (root, session, config) => {
                 const itembutton = e.target.closest('[data-action="vrroom-open-item"]');
                 if (itembutton) {
                     e.preventDefault();
-                    openItem(itembutton);
+                    drawers.item(itembutton);
                     return;
                 }
                 const workbutton = e.target.closest('[data-action="vrroom-work-item"]');
@@ -2105,15 +2109,17 @@ export const start = (root, session, config) => {
                     }
                     const station = qhost.closest('[data-region="vrroom-station"]');
                     const button = station ? station.querySelector('[data-action="vrroom-open-station"]') : null;
-                    if (button && button.getAttribute('aria-expanded') !== 'true') {
-                        openStation(button, true);
-                    } else {
+                    const closed = button && button.getAttribute('aria-expanded') !== 'true';
+                    if (button) {
+                        drawers.station(button, true);
+                    }
+                    if (!closed) {
                         renderQuestions(qhost.parentElement);
                     }
                 });
             };
             // The room's meters, as bars above the tasks (read at thresholds only, as in the 3D room).
-            if (shownMeters(session.getMeters()).length) {
+            if (session.getMeters().some((meter) => meter.shown !== 'none')) {
                 const meterbox = document.createElement('div');
                 meterbox.className = 'vrroom-list-meters';
                 meterbox.dataset.region = 'vrroom-list-meters';
@@ -2134,7 +2140,7 @@ export const start = (root, session, config) => {
             listview.prepend(rolechoice.element);
             const showRoles = () => rolechoice.update(session.getRoles(), (session.getState() || {}).hiddentasks || 0);
             showRoles();
-            buildCarry(root, listview, session, Array.isArray(config.scenes) ? config.scenes : []);
+            const refreshcarry = buildCarry(root, listview, session, Array.isArray(config.scenes) ? config.scenes : []);
             // Carry and show (DESIGN-carry-and-show §4): the things carried, under the carry buttons.
             const itemsview = buildItems(root, listview, session);
             const weatherchanged = buildWeather(root, listview, Array.isArray(config.scenes) ? config.scenes : [],
@@ -2157,6 +2163,7 @@ export const start = (root, session, config) => {
                         startAgain(again);
                     }
                     update(message);
+                    refreshcarry();
                     updateTalks();
                     showRoles();
                     weatherchanged();
@@ -2211,6 +2218,8 @@ export const start = (root, session, config) => {
         }
         pending.resolve();
         return {
+            /** @returns {boolean} Whether something is still to be said or read: the end of an attempt waits for it. */
+            stillSaying: () => !stopped && (session.late.saying() || unreadlines.some((one) => one())),
             /** Stop the list view. */
             stop: () => {
                 if (stopped) {

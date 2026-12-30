@@ -746,6 +746,24 @@ final class checker_test extends \basic_testcase {
         $this->assertContains('warning task_hidden objective:listener', self::found(['scenes' => [$scene], 'graph' => $graph]));
     }
 
+    /**
+     * A place that is hidden and never shown cannot be visited, nor can anything be brought there.
+     */
+    public function test_a_hidden_zone_is_out_of_reach(): void {
+        $scene = ['id' => 'r', 'name' => 'Room', 'spawn' => [['id' => 's', 'position' => [0, 0, 0]]],
+            'zones' => [['id' => 'cellar', 'name' => 'Cellar', 'center' => [4, 1, 0], 'size' => [2, 2, 2]]],
+            'interactables' => [['id' => 'bell', 'name' => 'Bell', 'kind' => 'model', 'position' => [1, 1, 1]]]];
+        $graph = ['schema' => 'vrroom-graph/1', 'hidden' => ['cellar'], 'objectives' => [
+            ['id' => 'down', 'type' => 'visit_zone', 'title' => 'Go down', 'zone' => 'cellar', 'required' => true]], 'rules' => []];
+        $this->assertContains(
+            'error task_unreachable objective:down',
+            self::found(['scenes' => [$scene], 'graph' => $graph])
+        );
+        $graph['rules'][] = ['id' => 'ring', 'on' => ['on' => 'event', 'verb' => 'interacted', 'type' => 'object', 'id' => 'bell'],
+            'actions' => [['do' => 'show', 'target' => 'cellar']]];
+        $this->assertSame([], self::found(['scenes' => [$scene], 'graph' => $graph]));
+    }
+
     public function test_a_set_counts_each_piece(): void {
         $this->assertSame([], self::found(self::showcase(1321)));
         // A piece named on its own (logs#3) is one of them.

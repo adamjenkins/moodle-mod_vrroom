@@ -195,6 +195,16 @@ export const settingsOf = (thing, scene = {}) => { // eslint-disable-line comple
 };
 
 /**
+ * Whether the rules are told each time a thing is taken hold of (its physics' every_grip), not only the first time.
+ *
+ * @param {Object} doc The room.
+ * @param {string} id An item's or prop's id.
+ * @returns {boolean}
+ */
+export const everyGrip = (doc, id) => [doc.interactables, doc.props].flatMap((list) => (Array.isArray(list) ? list : []))
+    .some((thing) => thing && String(thing.id) === String(id) && !!thing.physics && thing.physics.every_grip === true);
+
+/**
  * The square rotation nearest to q (one of the 24 that map the axes onto the axes: upright, on a side or on end,
  * turned a whole number of right angles), when q is within `within` degrees of it; else null.
  *

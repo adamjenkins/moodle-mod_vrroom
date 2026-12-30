@@ -67,6 +67,8 @@ const call = (methodname, args) => Promise.resolve(Ajax.call([{methodname: metho
 
 /** @var {number} How long to wait for the room's "Enter VR" button to appear (ms). */
 const VR_BUTTON_WAIT = 10000;
+/** @var {number} The longest the list view stays for the last words of the rule that ends the attempt (ms). */
+const LAST_WORDS_MS = 90000;
 
 /**
  * Whether this tab was opened by the cut-scene editor's Preview (?cutscenepreview=1) for a user who may preview, with
@@ -1130,8 +1132,8 @@ export class Controller {
         const escape = this.config.template === 'escape' && this.mode === '3d';
         this.escaped = escape;
         const opening = escape && view && typeof view.celebrate === 'function' ? view.celebrate(completed)
-            : Promise.resolve();
-        return Promise.resolve(opening).then(() => this.finish()).catch((error) => {
+            : this.lastWords(view);
+        return Promise.resolve(opening).then((over) => (over === false ? undefined : this.finish())).catch((error) => {
             if (this.session) {
                 this.session.reportError(error);
             }
@@ -1139,6 +1141,32 @@ export class Controller {
             this.finishing = false;
             pending.resolve();
             return undefined;
+        });
+    }
+
+    /**
+     * In the list view the last words of the rule that ends the attempt come first: it closes once they were read.
+     *
+     * @param {Object|null} view The view shown.
+     * @returns {Promise<boolean>} false: finished or closed meanwhile, by the student or the clock
+     */
+    lastWords(view) {
+        if (this.mode !== 'list' || !view || typeof view.stillSaying !== 'function') {
+            return Promise.resolve(true);
+        }
+        const since = Date.now();
+        return new Promise((resolve) => {
+            // Looked at only after this change has come to the view, which says the words.
+            const look = () => {
+                if (this.session.closed || (this.mode === null && !this.busy)) {
+                    resolve(false);
+                } else if (this.busy || (this.view === view && Date.now() - since < LAST_WORDS_MS && view.stillSaying())) {
+                    window.setTimeout(look, 250);
+                } else {
+                    resolve(true);
+                }
+            };
+            window.setTimeout(look, 0);
         });
     }
 

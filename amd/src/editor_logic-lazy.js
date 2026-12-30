@@ -102,9 +102,13 @@ export const weathersOf = (doc, presets) => {
     return WEATHERS.filter((w) => found.has(w));
 };
 
+/** @var {Object} The settings that are on or off: the field of each, and its key in the graph. */
+const SWITCHES = {hidelocked: 'hide_locked', heardlocked: 'rules_while_locked', quiettake: 'quiet_take'};
+
 const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weather_${w}`),
     'logicandtasks', 'logicmeter', 'logicthreshold', 'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
-    'logicobjects', 'logiczones', 'logicdelay', 'logicobjectives', 'logicover', 'logicwithin', 'logicpeople', 'logicpeopledefault',
+    'logicobjects', 'logiczone', 'logiczones', 'logicwithdraw', 'logicdelay', 'logicobjectives', 'logicover',
+    'logicwithin', 'logicpeople', 'logicpeopledefault',
     'logicamount', 'logicvalue', 'logicrate', 'logicreason', 'logiccarried', 'logicobject', 'logicfixedsize', 'logicsize',
     'logiccolor', 'logicperson', 'logicstudent', 'logicwho', 'logicnotice', 'logictext', 'logicmedia', 'logicloop', 'logicanywhere',
     'logicanygoal',
@@ -535,12 +539,14 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 result.push({label: roomLabel(doc, scene, i), options: options});
             }
         });
-        const rest = more.filter((o) => !known.has(o.value));
-        if (rest.length > 0) {
+        // What is in no room: the tasks, and what else has a group of its own.
+        const others = more.filter((o) => !known.has(o.value));
+        new Set(others.map((o) => o.group || str.logicobjectives)).forEach((label) => {
+            const rest = others.filter((o) => (o.group || str.logicobjectives) === label && !known.has(o.value));
             rest.forEach((o) => known.add(o.value));
-            result.push({label: str.logicobjectives,
+            result.push({label: label,
                 options: rest.map((o) => ({value: o.value, label: o.label, selected: isSelected(o.value)}))});
-        }
+        });
         const extra = [];
         if (placeholder) {
             extra.push({value: '', label: str.logicnone, selected: !selected});
@@ -589,7 +595,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             label: stop.name || str.logicridestopn.replace('{$a}', String(i + 1))}));
     };
     const hideablesOf = (scene) => interactablesOf(scene).concat(list(scene.props).filter(isObject)
-        .map((p) => ({value: String(p.id), label: String(p.name || p.id)}))).concat(peopleOptionsOf(scene));
+        .map((p) => ({value: String(p.id), label: String(p.name || p.id)}))).concat(peopleOptionsOf(scene),
+        zonesOf(scene).map((zone) => ({value: zone.value, label: `${str.logiczone}: ${zone.label}`})));
     // Where a move may lead: the student to any room's start point, a person to a place of their own room (of any, when they
     // walk with the visitor), to the visitor or home.
     const standsOf = (doc, scene, who) => (who ? personPlaces(doc, scene, who) : spawnsOf(scene));
@@ -811,6 +818,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             }
             case 'show':
             case 'hide':
+                if (optionalTask(doc, node)) {
+                    return [f('withdraw', str.logicwithdraw, {checkbox: node.withdraw === true})];
+                }
                 // Things come and go at once; people on foot, or over some seconds where they stand.
                 if (!list(doc.scenes).some((scene) => peopleOf(scene).some((c) => c && String(c.id) === v('target')))) {
                     return [];
@@ -917,9 +927,15 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
     };
 
     const objectivesOf = (doc) => list(doc.graph && doc.graph.objectives).filter(isObject);
-    // What can be hidden at the start, shown or hidden by a rule: the rooms' things, and the tasks (out of the student's list).
+    // What can be hidden at the start, shown or hidden by a rule: the rooms' things and zones, the tasks (out of the student's
+    // list), and the meters (no bar).
     const hideableGroups = (doc, selected, placeholder) => groups(doc, hideablesOf, selected, placeholder,
-        objectivesOf(doc).map((o, i) => ({value: String(o.id), label: objectiveLabel(o, i)})));
+        objectivesOf(doc).map((o, i) => ({value: String(o.id), label: objectiveLabel(o, i)})).concat(metersOf(doc)
+            .map((m) => ({value: String(m.id), label: String(m.name || m.id), group: str.logicmeter}))));
+    // The optional task a hide action names, which a rule may withdraw.
+    const optionalTask = (doc, action) => (action.do === 'hide'
+        && !scenesOf(doc).flatMap(hideablesOf).some((t) => t.value === action.target)
+        && objectivesOf(doc).find((o) => String(o.id) === action.target && o.required !== true)) || null;
 
     const slotOptions = (doc, selected) => {
         const objectives = objectivesOf(doc);
@@ -1248,6 +1264,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
             problems: problems,
             timelimit: Math.round((timelimit / 60) * 100) / 100,
             hidelocked: graph.hide_locked === true,
+            heardlocked: graph.rules_while_locked === true,
+            quiettake: graph.quiet_take === true,
             hiddengroups: hideableGroups(doc, new Set(list(graph.hidden).map(String)), false),
             hasobjectives: objectives.length > 0,
             objectives: objectives.map((o, i) => objectiveContext(doc, o, i, objectives.length)),
@@ -1569,6 +1587,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         }
         if (kind === 'checkbox') {
             node[key] = target.checked;
+            if (key === 'withdraw' && !target.checked) {
+                delete node.withdraw;
+            }
         } else if (raw === '') {
             delete node[key];
         } else if (kind === 'number') {
@@ -1812,6 +1833,9 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         } else {
             delete action.keepdone;
         }
+        if (!optionalTask(doc, action)) {
+            delete action.withdraw;
+        }
     };
 
     const newAction = (doc, what) => {
@@ -1871,12 +1895,12 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                     delete graph.timelimit;
                 }
             });
-        } else if (field === 'hidelocked') {
+        } else if (Object.hasOwn(SWITCHES, field)) {
             edit('editorchange_edit', str.logicsettings, (draft, graph) => {
                 if (target.checked) {
-                    graph.hide_locked = true; // eslint-disable-line camelcase
+                    graph[SWITCHES[field]] = true;
                 } else {
-                    delete graph.hide_locked;
+                    delete graph[SWITCHES[field]];
                 }
             });
         } else if (field === 'hidden') {

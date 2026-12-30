@@ -54,6 +54,14 @@ export const WAYS = Object.freeze(['right', 'wrong']);
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
+ * The title an ending has for the student, of a reply that ends the talk.
+ *
+ * @param {Object} reply The reply, or a way on.
+ * @returns {Object} {title}, or {} without one
+ */
+const titleOfEnd = (reply) => (typeof reply.title === 'string' && reply.title.trim() !== '' ? {title: reply.title} : {});
+
+/**
  * One way on from a line that asks, leading where a reply led; nowhere yet (next: '') without one.
  *
  * @param {string} on 'right' or 'wrong'.
@@ -61,7 +69,8 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/;
  * @returns {Object}
  */
 const wayOn = (on, reply) => Object.assign({on: on, text: ''},
-    reply && reply.end !== undefined ? {end: String(reply.end)} : {next: String((reply && reply.next) || '')});
+    reply && reply.end !== undefined ? {end: String(reply.end), ...titleOfEnd(reply)}
+        : {next: String((reply && reply.next) || '')});
 
 /**
  * What makes a line one that asks a question: its slot and its two ways on.
@@ -81,7 +90,7 @@ const cleanAsking = (line) => {
  * @returns {Object}
  */
 const cleanReply = (r) => {
-    const reply = r.end !== undefined ? {text: String(r.text || ''), end: String(r.end)}
+    const reply = r.end !== undefined ? {text: String(r.text || ''), end: String(r.end), ...titleOfEnd(r)}
         : {text: String(r.text || ''), next: String(r.next || '')};
     // Carry and show: a reply offered by condition (when) or showing an item (show) keeps both, so
     // saving the conversation here never drops them (DESIGN-carry-and-show §2; agreed with VRRoom).

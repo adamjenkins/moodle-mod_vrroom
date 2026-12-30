@@ -23,11 +23,14 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-/** @var {number} How many stand at a time. */
+/** @var {number} How many stand at a time, where the view has no room for more (env.most). */
 export const MOST = 2;
 
 /** @var {number} How many may wait for the end of a talk before the oldest minor ones are left out. */
 const MOST_WAIT = 3;
+
+/** @var {number} What others say to each other is left out once it has waited so long, in ms: it would come late. */
+const TOO_LATE = 15000;
 
 /** Milliseconds to find a notice, for each word, and for each sign of a writing without spaces between words. */
 const READ = {find: 1000, word: 400, sign: 200};
@@ -54,7 +57,7 @@ export const readingMs = (text) => {
  * @param {Object} env {
  *     show(text, options, gone) → {close(), shorten(on)}: put one below the others; gone() when the visitor closes it,
  *     crowded() → whether those that stand take up too much of the view,
- *     least: ms each stands at least, while nothing else comes (0),
+ *     most: how many stand at a time (MOST), least: ms each stands at least, while nothing else comes (0),
  *     stays: they stand until the next one comes,
  *     now() → ms, set(fn, ms), clear(timer): the clock, for tests}
  * @returns {Object} {say(text, options) → fn() → whether it still waits or is still to be read, close(text)};
@@ -67,6 +70,7 @@ export const createNotices = (env) => {
     const now = env.now || (() => Date.now());
     const set = env.set || ((fn, ms) => window.setTimeout(fn, ms));
     const clear = env.clear || ((timer) => window.clearTimeout(timer));
+    const most = env.most || MOST;
     let standing = [];
     let waiting = [];
     let held = false;
@@ -86,14 +90,15 @@ export const createNotices = (env) => {
         const older = standing.slice(0, -1);
         standing.forEach((entry) => entry.view.shorten(false));
         older.forEach((entry, i) => {
-            if (standing.length - i > MOST || env.crowded()) {
+            if (standing.length - i > most || env.crowded()) {
                 entry.view.shorten(true);
             }
         });
     };
     const next = () => {
-        waiting = waiting.filter((entry) => !entry.options.still || entry.options.still());
-        waiting.splice(0, held ? 0 : Math.max(0, MOST - standing.length)).forEach(put);
+        waiting = waiting.filter((entry) => (!entry.options.still || entry.options.still())
+            && !(entry.options.minor && now() - entry.came > TOO_LATE));
+        waiting.splice(0, held ? 0 : Math.max(0, most - standing.length)).forEach(put);
         arrange();
     };
     /** Too many wait for the end of a talk: what others say to each other is left out, the oldest first. */
@@ -145,10 +150,10 @@ export const createNotices = (env) => {
                 }
                 return unread(same || later);
             }
-            const entry = {text: text, options: options, needs: readingMs(text), since: 0, timer: null, view: null};
+            const entry = {text: text, options: options, needs: readingMs(text), came: now(), since: 0, timer: null, view: null};
             // What was read makes room; of what answers the visitor only the latest counts.
             standing.filter((one) => isRead(one) || (!options.story && !one.options.story)).forEach(leave);
-            if (options.story && (held ? !isSpoken(entry) : waiting.length || standing.length >= MOST)) {
+            if (options.story && (held ? !isSpoken(entry) : waiting.length || standing.length >= most)) {
                 waiting.push(entry);
                 if (held) {
                     thin();

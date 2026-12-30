@@ -88,7 +88,8 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorconversation', 'editorconversationlines', 'editorlinetext',
     'editorcharacterdirections', 'editorcharacterguide', 'editorlinepoint', 'editorlinepointnone', 'editorlinepointposition',
     'editorlinegesture', 'editorgesturenone', 'editorlineremove', 'editorlineadd', 'editorreplytext', 'editorreplygoesto',
-    'editorreplyends', 'editorendingname', 'editorreplyadd', 'editorreplyremove', 'editorlineunreached', 'editorproblem_text',
+    'editorreplyends', 'editorendingname', 'editorendingtitle', 'editorreplyadd',
+    'editorreplyremove', 'editorlineunreached', 'editorproblem_text',
     'editorproblem_long', 'editorproblem_ending', 'editorproblem_next', 'editorbubblepreview', 'editorpreviewrestart',
     'editorpreviewended', 'editorreplydefault', 'editorendingdefault', 'editorcharacterexamples', 'editorcharacterroleplay',
     'editorcharacterseattaken', 'editorcharactersmany',
@@ -126,6 +127,9 @@ export const ANIMALS = {
 
 /** @var {number} Most animals in a room (scene_validator::MAX_CREATURES). */
 const MAX_CATS = 6;
+
+/** @var {number} Longest title of an ending (scene_validator::MAX_ENDING_TITLE). */
+const TITLE_LENGTH = 120;
 
 /** @var {number} Most further perches of a parrot (scene_validator::MAX_CREATURE_PERCHES). */
 const MAX_PERCHES = 4;
@@ -1308,6 +1312,7 @@ export const init = (region, model, context, deps) => {
             }
             if (target) {
                 delete reply.end;
+                delete reply.title;
                 reply.next = target;
             } else {
                 delete reply.next;
@@ -1325,7 +1330,20 @@ export const init = (region, model, context, deps) => {
         end.addEventListener('change', () => talk(c.id, (x) => {
             x.lines[lineid].replies[i].end = endingId(end.value);
         }, true));
-        return [field(label, goes), field(str.editorendingname, end)];
+        const title = document.createElement('input');
+        title.className = 'form-control form-control-sm';
+        title.maxLength = TITLE_LENGTH;
+        title.value = r.title || '';
+        title.dataset.key = `${c.id}|${lineid}|${i}|title`;
+        title.addEventListener('change', () => talk(c.id, (x) => {
+            const reply = x.lines[lineid].replies[i];
+            if (title.value.trim()) {
+                reply.title = title.value.trim();
+            } else {
+                delete reply.title;
+            }
+        }));
+        return [field(label, goes), field(str.editorendingname, end), field(str.editorendingtitle, title)];
     };
 
     /** @var {Map} Openings being added, per person: [{line}] until a condition is picked (then they are stored). */

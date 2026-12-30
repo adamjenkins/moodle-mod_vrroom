@@ -90,6 +90,11 @@ test('the words for a change are asked only when something changed', async() => 
     assert.deepEqual(await itemChangeTexts(null, [], itemsOf(SCENES)), []);
     // The node tests' core/str gives no words: nothing empty is said.
     assert.deepEqual(await itemChangeTexts([], ['coin'], itemsOf(SCENES)), []);
+    // A room can leave out what is taken back (the graph's quiet_take); what is given is said all the same.
+    globalThis.vrroomTestStrings = {itemgiven: 'given', itemtaken: 'taken'};
+    assert.deepEqual(await itemChangeTexts(['coin'], ['key'], itemsOf(SCENES)), ['given', 'taken']);
+    assert.deepEqual(await itemChangeTexts(['coin'], ['key'], itemsOf(SCENES), true), ['given']);
+    delete globalThis.vrroomTestStrings;
 });
 
 test('the items held, to show: in the held order, the text filled, an undeclared id named by its words', () => {

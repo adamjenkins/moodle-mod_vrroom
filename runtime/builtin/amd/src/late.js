@@ -56,7 +56,7 @@ const isMove = (effect) => effect.do === 'teleport' && !effect.character;
  * @param {Function} due due(effects): these are done now; what they change is no longer kept back.
  * @param {Object} [timers] {set(fn, ms), clear(id)}: the clock, for tests.
  * @returns {Object} {keep(effects, sets, held) → the effects to do at once, begin(), waits(effect),
- *     before(set, ids) → ids as they were,
+ *     saying() → whether something is still to be said, before(set, ids) → ids as they were,
  *     places(places) → where moved people stand as they were, move() → where a waiting move leads or null, leave(there), now(),
  *     forget(),
  *     walks(fn): a view that shows people walking says so, holds(fn): and whether its room is not seen yet,
@@ -163,6 +163,9 @@ export const createLate = (due, timers = {set: (fn, ms) => window.setTimeout(fn,
         waits(effect) {
             return waiting.length > 0 && waiting.some((entry) => JSON.stringify(entry.effect) === JSON.stringify(effect));
         },
+
+        /** @returns {boolean} Whether something is still to be said. */
+        saying: () => waiting.some(({effect}) => effect.do === 'say'),
 
         /**
          * The line that is said next, once somebody has finished the one before it.

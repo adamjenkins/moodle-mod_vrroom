@@ -111,6 +111,9 @@ final class evaluator {
      */
     public const AWAY_AFTER = 900.0;
 
+    /** @var string[] What the rules hear while its task is still locked, with rules_while_locked. */
+    public const HEARD_LOCKED = ['interacted', 'entered', 'took', 'carried'];
+
     /** @var array[] Normalised objectives, in graph order. */
     private array $objectives = [];
 
@@ -146,6 +149,12 @@ final class evaluator {
 
     /** @var array Run state: hidden id => true. */
     private array $hidden = [];
+
+    /** @var array Run state: id => true of the tasks a rule has withdrawn (hide with withdraw). */
+    private array $withdrawn = [];
+
+    /** @var bool Whether rules hear a touch, a visit or a delivery whose task is still locked (rules_while_locked). */
+    private bool $ruleswhilelocked = false;
 
     /** @var bool Run state: whether a finish action has run. */
     private bool $finished = false;
@@ -527,6 +536,7 @@ final class evaluator {
                 $this->delayed[self::changed_by($action)] = true;
             }
         }
+        $this->ruleswhilelocked = ($graph['rules_while_locked'] ?? false) === true;
         foreach (self::as_list($graph['hidden'] ?? []) as $id) {
             $this->initialhidden[] = self::str($id);
         }
@@ -1055,6 +1065,7 @@ final class evaluator {
         foreach ($this->initialhidden as $id) {
             $this->hidden[$id] = true;
         }
+        $this->withdrawn = [];
         $this->finished = false;
         $this->ended = false;
         $this->effects = [];
@@ -1185,6 +1196,10 @@ final class evaluator {
         }
         $matches = $this->matching($event);
         $status = $this->classify_matches($matches);
+        if ($status === self::STATUS_LOCKED && $this->ruleswhilelocked && in_array($event['verb'], self::HEARD_LOCKED, true)) {
+            // The rules hear it; as far as the tasks go it is ignored, not refused.
+            $status = self::STATUS_IGNORED;
+        }
         $this->eventstatus[] = $status;
         if ($status === self::STATUS_LOCKED) {
             return;
@@ -1678,6 +1693,7 @@ final class evaluator {
         foreach ($this->initialhidden as $hiddenid) {
             $this->hidden[$hiddenid] = true;
         }
+        $this->withdrawn = [];
         $this->allreqfired = false;
         $this->fired = array_fill(0, count($this->rules), false);
         foreach ($this->houserules as $ruleid => $rule) {
@@ -2461,7 +2477,7 @@ final class evaluator {
         $do = self::str($action['do'] ?? '');
         switch ($do) {
             case 'show':
-                unset($this->hidden[self::str($action['target'] ?? '')]);
+                unset($this->hidden[self::str($action['target'] ?? '')], $this->withdrawn[self::str($action['target'] ?? '')]);
                 break;
             case 'hide':
                 $target = self::str($action['target'] ?? '');
@@ -2469,6 +2485,9 @@ final class evaluator {
                 $done = isset($this->index[$target]) && $this->status[$this->index[$target]] === self::OBJECTIVE_COMPLETED;
                 if (!$done || ($action['keepdone'] ?? false) !== true) {
                     $this->hidden[$target] = true;
+                }
+                if (($action['withdraw'] ?? false) === true && isset($this->index[$target])) {
+                    $this->withdrawn[$target] = true;
                 }
                 break;
             case 'unlock':
@@ -3877,6 +3896,18 @@ final class evaluator {
     }
 
     /**
+     * Whether a task is withdrawn now: a required one never is, nor one that has earned its points.
+     *
+     * @param int $pos objective position
+     * @return bool
+     */
+    private function is_withdrawn(int $pos): bool {
+        $objective = $this->objectives[$pos];
+        return isset($this->withdrawn[$objective['id']]) && !$objective['required']
+            && $this->status[$pos] !== self::OBJECTIVE_COMPLETED && !isset($this->banked[$pos]);
+    }
+
+    /**
      * Build the result from the current run state (§4.4.1 Outputs).
      *
      * @return evaluation_result
@@ -3885,6 +3916,7 @@ final class evaluator {
         $objectives = [];
         $maxpoints = 0.0;
         $notyours = [];
+        $withdrawn = [];
         foreach ($this->objectives as $pos => $objective) {
             if (!$this->mine($pos)) {
                 // Another role's task: reported locked, out of the points and the required counts (stage 3).
@@ -3898,7 +3930,11 @@ final class evaluator {
                 ];
                 continue;
             }
-            $maxpoints += $objective['points'];
+            if ($this->is_withdrawn($pos)) {
+                $withdrawn[] = (string)$objective['id'];
+            } else {
+                $maxpoints += $objective['points'];
+            }
             $objectives[$objective['id']] = [
                 'status' => $this->status[$pos],
                 'earned' => $this->earned_of($pos),
@@ -3907,6 +3943,7 @@ final class evaluator {
                 'hintsused' => count($this->hintsused[$pos]),
             ] + (isset($this->banked[$pos]) ? ['before' => true] : []);
         }
+        sort($withdrawn, SORT_STRING);
         $maxpoints = self::round7($maxpoints);
         $earnedpoints = $this->earned_points();
         [$done, $total] = $this->required_counts(true);
@@ -3988,6 +4025,7 @@ final class evaluator {
             people: $this->people,
             claims: $this->claims,
             again: $this->startedagain === null ? null : ['round' => $this->round] + $this->startedagain,
+            withdrawn: $withdrawn,
         );
     }
 

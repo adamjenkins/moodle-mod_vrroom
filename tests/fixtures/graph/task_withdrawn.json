@@ -1,0 +1,160 @@
+{
+  "name": "task_withdrawn",
+  "intent": "A hide with withdraw takes an optional open task out of the points too; a finished or a required one keeps its points, and show brings a withdrawn one back.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "main",
+        "type": "interact",
+        "title": "main",
+        "target": "a",
+        "points": 2,
+        "required": true
+      },
+      {
+        "id": "open",
+        "type": "interact",
+        "title": "open",
+        "target": "b",
+        "points": 3
+      },
+      {
+        "id": "done",
+        "type": "interact",
+        "title": "done",
+        "target": "c",
+        "points": 4
+      },
+      {
+        "id": "must",
+        "type": "interact",
+        "title": "must",
+        "target": "d",
+        "points": 1,
+        "required": true
+      },
+      {
+        "id": "back",
+        "type": "interact",
+        "title": "back",
+        "target": "e",
+        "points": 5
+      },
+      {
+        "id": "plain",
+        "type": "interact",
+        "title": "plain",
+        "target": "f",
+        "points": 6
+      }
+    ],
+    "rules": [
+      {
+        "id": "home",
+        "once": false,
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "door"
+        },
+        "actions": [
+          {
+            "do": "hide",
+            "target": "open",
+            "withdraw": true
+          },
+          {
+            "do": "hide",
+            "target": "done",
+            "withdraw": true
+          },
+          {
+            "do": "hide",
+            "target": "must",
+            "withdraw": true
+          },
+          {
+            "do": "hide",
+            "target": "back",
+            "withdraw": true
+          },
+          {
+            "do": "hide",
+            "target": "plain"
+          }
+        ]
+      },
+      {
+        "id": "ring",
+        "once": false,
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "bell"
+        },
+        "actions": [
+          {
+            "do": "show",
+            "target": "back"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "a",
+      "scene": null,
+      "fraction": null,
+      "t": 1
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "c",
+      "scene": null,
+      "fraction": null,
+      "t": 2
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "door",
+      "scene": null,
+      "fraction": null,
+      "t": 3
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "bell",
+      "scene": null,
+      "fraction": null,
+      "t": 4
+    }
+  ],
+  "options": {
+    "now": 5
+  },
+  "expect": {
+    "earnedpoints": 6,
+    "maxpoints": 18,
+    "score": 0.33333,
+    "requireddone": 1,
+    "requiredtotal": 2,
+    "hidden": [
+      "done",
+      "must",
+      "open",
+      "plain"
+    ],
+    "withdrawn": [
+      "open"
+    ]
+  }
+}
