@@ -202,3 +202,23 @@ test('what the clock did just before the server\'s answer came is still said', (
     at(6);
     assert.deepEqual(said(messages), ['The fire is low.']);
 });
+
+test('an action in a room with a ringing timer says its own line, not the last ring again', () => {
+    const {session, messages, at} = clocked({schema: 'vrroom-graph/1',
+        meters: [{id: 'timer', name: 'Timer', start: 100, min: 0, max: 100, decay: 50,
+            thresholds: [{id: 'zero', at: 0, direction: 'down'}]}],
+        objectives: [{id: 'a', type: 'interact', title: 'A', target: 'bell'}],
+        rules: [{id: 'tick', once: false, on: {on: 'meter', meter: 'timer', threshold: 'zero'},
+            actions: [{do: 'meter_set', meter: 'timer', value: 100}, {do: 'say', text: 'Tick'}]},
+        {id: 'r', on: {on: 'objective_completed', objective: 'a'}, actions: [{do: 'say', text: 'Ding'}]}]});
+    at(9);
+    const before = said(messages).length;
+    const realnow = Date.now;
+    Date.now = () => 1_000_000 + 9500;
+    try {
+        session.record('interacted', 'object', 'bell', 'room');
+    } finally {
+        Date.now = realnow;
+    }
+    assert.deepEqual(said(messages).slice(before), ['Ding']);
+});
