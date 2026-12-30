@@ -1,9 +1,20 @@
 # Changes
 
-## Unreleased
+## 0.2.13 (2026-12-30) — BETA
+
+Needs Moodle 5.3 (5.3.0 or later). Things that hands work, gestures, and menus and better controls for VR headsets. No database change.
 
 ### New
 
+- **A menu on your hand in a headset.** Press Menu on the back of the left hand: one button for walk, run and fly, the tasks
+  with their hints and "Take me there", dance, the things you carry, the sound, the microphone in a live room, back to the start, the list view, and the
+  way out.
+- **A guide to the controllers.** The first time in a headset a card shows what each stick and button does. After "Got it" it is in
+  the menu, under Controls.
+- **A second menu, on your right hand,** for the exhibit you are at: what its buttons do on a screen, such as following the Earth or
+  looking from the Sun, its speed, and letting go. Every simulation has it.
+- **A way out that is always there:** A or X brings the menu in front of you, and held for some seconds it leaves the headset's view.
+- **Dance in a headset.** Your own avatar dances in front of you; in a live room the others see it too.
 - **Things that hands work.** A model can be a lever, a line to pull, a drawer, a ring or a pipe that is kept turning: in the room
   editor "Moved by hand where it stands". Each of its stops has a name, which is also its button on the screen and in the list view,
   and tasks and rules can wait for it. Other things can change their shape or size with it.
@@ -17,24 +28,12 @@
   the story can wait for them. In the room editor "Shadow play" in the settings of the room.
 - **A button's own word.** A thing can say "Pull the bell rope" instead of "Use".
 - The list view carries everything now that can be carried in the room.
-
-### Fixed
-
-- **The cranks and wheels of machines can be turned in a headset**, with the grip button or by pinching, one in each hand. Until now
-  they moved only with a mouse or a finger.
-
-## 0.2.13 (2026-12-29) — BETA
-
-Needs Moodle 5.3 (5.3.0 or later). Better controls and a menu for VR headsets. No database change.
-
-### New
-
-- **A menu on your hand in a headset.** Press Menu on the back of the left hand: one button for walk, run and fly, the tasks
-  with their hints and "Take me there", dance, the things you carry, the sound, the microphone in a live room, back to the start, the list view, and the
-  way out.
-- **A guide to the controllers.** The first time in a headset a card shows what each stick and button does. After "Got it" it is in
-  the menu, under Controls.
-- **Dance in a headset.** Your own avatar dances in front of you; in a live room the others see it too.
+- **People can be child-sized.** In the room editor "Size (%)" of a person, from 50 to 125.
+- **Stations and meters can stay hidden** until a rule shows them, and a rule can withdraw an optional task; its points then no longer
+  count.
+- **The end of a conversation can have a title** for the student.
+- A room can choose that rules hear a touch while its task is still locked, that they hear every time a thing is picked up, and that
+  things are taken back without a message.
 
 ### Changed
 
@@ -46,10 +45,25 @@ Needs Moodle 5.3 (5.3.0 or later). Better controls and a menu for VR headsets. N
 
 ### Fixed
 
+- **The cranks and wheels of machines can be turned in a headset**, with the grip button or by pinching, one in each hand. Until now
+  they moved only with a mouse or a finger.
+- **A simulation such as the orrery is seen from where you stand in a headset.** Most of it was drawn from the middle of the room, so
+  that neither the Earth nor the menu on the hand could be seen. Views that follow something begin at a good distance, turned to it.
+- **The menu on the hand is there with bare hands too**, and stands in front of you when a hand or controller is not seen.
+- In a headset the panel of a conversation, a question, the bag or the menu no longer hangs behind a door or a counter, where nobody
+  could answer, and you can talk to somebody behind clear glass.
+- In a headset a line that somebody says while the room shows a message waits and can be read, and a room that begins in the air keeps
+  "Fly through walls".
+- Things that are only scenery have no yellow outline any more, and the outline of wide things stays at their edge.
+- A first view over a hole in the floor no longer puts you on the storey above, and an invisible touch panel no longer turns you away.
+- Sleeves and trousers of some costumes no longer float beside people far from the middle of a large room.
+- The list view offers to carry only what is there and in play, says where a thing has gone, and counts every press on a thing.
+- The last words are shown before the attempt ends. Old messages no longer come late, what somebody calls out closes by itself, and the
+  end of a conversation no longer shows an internal name.
 - The text about a jet engine's compressor in the turbofan simulation says which inlet it means.
 
 ### Known gaps
 
-- The new controls were tried with a simulated headset, not yet with a real one.
+- The new controls, the hand menus and the gestures were tried with a simulated headset, not yet with a real one.
 - Flying in a headset goes through walls and roofs, also with "Fly", which stops at them on a screen.
 - A headset's browser gives the microphone and VR only to sites with HTTPS.

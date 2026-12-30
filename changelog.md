@@ -3,10 +3,26 @@
 All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.2.13] - 2026-12-30
+
+Version 2026123002, no database change. Released with it: `vrroomruntime_builtin` 0.2.13 (2026123002). Changed templates: `editor_logic`, and `listview`
+and `shell` of the runtime.
 
 ### Added
 
+- A menu on the left hand in a headset (`xrmenu.js`), opened by *Menu* on the wrist in place of its board: a button that goes round
+  the paces the activity and the room allow, the tasks with their hints, *Get a hint* and *Take me there* (a jump in a short fade),
+  the moves to dance, the things carried, the sound, the microphone in a live room, the way back to the start, the list view and the exit.
+- A guide to the controllers with pictures. It stands before somebody who enters a headset until they close it (new preference
+  `mod_vrroom_headsetseen`, in the launch config as `look.headsetseen`), and is in the menu after that. It follows what is there: one
+  controller or two, a room without flying, a 360° photo.
+- Dancing in a headset: the own avatar dances up to 2.2 m before the visitor, turned to them; the view stays theirs. In a live room the
+  others see the move as they do from a screen.
+- A board on the right hand in a headset (`exhibitboard.js`) with what the exhibit at hand offers, read from its own description.
+- A or X calls the menu before the visitor; held for 2.5 seconds it leaves the headset's view.
+- `look.size` on a character, 0.5 to 1.25 (`personsize.js`): eyes, seat, label, click area and talk panel go with it.
+- `rules_while_locked` and `quiet_take` in the graph, `withdraw` on a `hide` action, `every_grip` in a thing's `physics`, `title` on a
+  reply with `end`; zone and meter ids in `hidden`, `show` and `hide`. All are optional and in the room editor.
 - `handle` on a model or a thing to pick up (`room_actions.php`, `worked.js`, `handlesteps.js`): turned, slid, or drawn out as a ring,
   with 1 to 8 named stops, or kept turning (`round`). Tasks, rules and conditions hear `<thing>-at-<stop>`, `<thing>-turning` and
   `<thing>-stopped`. With `moves` a shape key or the size of up to four things follows.
@@ -32,28 +48,6 @@ All notable changes to this plugin are documented here. The format follows
 - The room editor's fields for these (`editor_held-lazy.js`). A thing keeps its place in the room when it is laid on another, taken
   off, or when the other is deleted.
 
-### Fixed
-
-- The handles of a simulation's machine can be taken in a headset (`xrinput.js`): with the squeeze or a tracked hand's pinch, by the
-  place of the hand when it is at the handle, by the ray from further away, one in each hand. The controller buzzes at each notch
-  unless less movement is asked for.
-
-## [0.2.13] - 2026-12-29
-
-Version 2026122901, no database change. Released with it: `vrroomruntime_builtin` 0.2.13 (2026122901). The templates are unchanged; in
-the simulations one text changed.
-
-### Added
-
-- A menu on the left hand in a headset (`xrmenu.js`), opened by *Menu* on the wrist in place of its board: a button that goes round
-  the paces the activity and the room allow, the tasks with their hints, *Get a hint* and *Take me there* (a jump in a short fade),
-  the moves to dance, the things carried, the sound, the microphone in a live room, the way back to the start, the list view and the exit.
-- A guide to the controllers with pictures. It stands before somebody who enters a headset until they close it (new preference
-  `mod_vrroom_headsetseen`, in the launch config as `look.headsetseen`), and is in the menu after that. It follows what is there: one
-  controller or two, a room without flying, a 360° photo.
-- Dancing in a headset: the own avatar dances up to 2.2 m before the visitor, turned to them; the view stays theirs. In a live room the
-  others see the move as they do from a screen.
-
 ### Changed
 
 - The thumbsticks in a headset do the same on foot and in the air. The right one goes ahead, back and to either side the way one looks;
@@ -66,6 +60,23 @@ the simulations one text changed.
 
 ### Fixed
 
+- The handles of a simulation's machine can be taken in a headset (`xrinput.js`): with the squeeze or a tracked hand's pinch, by the
+  place of the hand when it is at the handle, by the ray from further away, one in each hand. The controller buzzes at each notch
+  unless less movement is asked for.
+- A simulation cannot move the headset's eyes any more (`holdEyes()` in `xr.js`): the orrery asked the camera for its place while the
+  picture was drawn, and all that came after was drawn from the middle of the room, the boards on the hands too.
+- An exhibit's follow view in a headset (`xrcarry.js`) puts the head where the view is from, turned to what it follows.
+- The board on the wrist hangs on a tracked hand's wrist too, and before the visitor when the hand is not seen (`xrwrist.js`).
+- Panels in a headset come nearer before anything that stops the trigger's ray (`inway.js`), not only before the room's own walls.
+- `xrinput.js`: people behind a clear pane can be talked to. `xrtalk.js`: a line's time stands still while a notice is in its place.
+- A room that begins in the air keeps "Fly through walls" in a headset.
+- No outline on scenery that does nothing; the outline is at most 3 cm wider than a thing.
+- The arrival's floor under a view over a hole, and its direction before an unseen touch panel.
+- `avatarjoin-lazy.js`: hanging cloth keeps its place far from the middle of a room.
+- `listcarry.js`: the buttons to carry follow the hidden and locked state. `listmoved.js`: where a moved thing is. `listdrawer.js`: each
+  press is told. `listview.js`: the id of an ending is not shown.
+- `launch.js`: `end_attempt` waits for the last words, 90 seconds at most. `notices.js`: small lines more than 15 seconds old are
+  dropped. `announcer.js`: the banner closes itself.
 - The turbofan's text about the high-pressure compressor names the engine's inlet.
 
 ## [0.2.12] - 2026-12-29
