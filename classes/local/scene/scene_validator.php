@@ -54,6 +54,9 @@ final class scene_validator {
     public const MAX_REPLIES = 4;
     /** @var int Longest text of a line, a reply, a persona or a goal, in characters. */
     public const MAX_LINE_TEXT = 1000;
+
+    /** @var int Longest title of a conversation's ending, for the student. */
+    public const MAX_ENDING_TITLE = 120;
     /** @var string[] How a line may come through wrong the first time (a line's "glitch"). */
     public const GLITCHES = ['garbled', 'fast', 'language', 'static'];
 
@@ -789,7 +792,7 @@ final class scene_validator {
         ) {
             $errors[] = get_string('scenecheck_bounce_number_0_1', 'mod_vrroom', $where);
         }
-        foreach (['calm', 'carry', 'snap'] as $key) {
+        foreach (['calm', 'carry', 'snap', 'every_grip'] as $key) {
             if (array_key_exists($key, $physics) && !is_bool($physics[$key])) {
                 $errors[] = get_string('scenecheck_key_true_false', 'mod_vrroom', (object)['where' => $where, 'key' => $key]);
             }
@@ -1822,6 +1825,17 @@ final class scene_validator {
                         );
                         continue;
                     }
+                    // What the student is told of the ending.
+                    if (
+                        array_key_exists('title', $reply) && (!is_string($end) || !is_string($reply['title'])
+                            || \core_text::strlen($reply['title']) > self::MAX_ENDING_TITLE)
+                    ) {
+                        $errors[] = get_string(
+                            'scenecheck_replies_title',
+                            'mod_vrroom',
+                            (object)['at' => $at, 'reply' => $r, 'max' => self::MAX_ENDING_TITLE]
+                        );
+                    }
                     // Offered only while a condition holds, or while an item to show is held (DESIGN-carry-and-show §2).
                     if (array_key_exists('when', $reply)) {
                         conditions::check($reply['when'], "{$at}.replies[{$r}].when", $errors, $context);
@@ -1874,7 +1888,7 @@ final class scene_validator {
             return false;
         }
         foreach ($replies as $reply) {
-            if (!is_array($reply) || array_diff(array_keys($reply), ['on', 'text', 'next', 'end'])) {
+            if (!is_array($reply) || array_diff(array_keys($reply), ['on', 'text', 'next', 'end', 'title'])) {
                 return false;
             }
         }

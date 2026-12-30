@@ -1,0 +1,220 @@
+{
+  "name": "locked_rules_heard",
+  "intent": "With rules_while_locked a rule hears a touch, a visit and a delivery whose task is still locked; the task itself does not move, and an answer stays locked.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "rules_while_locked": true,
+    "objectives": [
+      {
+        "id": "first",
+        "type": "visit_zone",
+        "title": "First",
+        "zone": "hall",
+        "points": 1
+      },
+      {
+        "id": "chest",
+        "type": "interact",
+        "title": "Chest",
+        "target": "chest",
+        "points": 1,
+        "unlock": {
+          "after": [
+            "first"
+          ]
+        }
+      },
+      {
+        "id": "cellar",
+        "type": "visit_zone",
+        "title": "Cellar",
+        "zone": "cellar",
+        "points": 1,
+        "unlock": {
+          "after": [
+            "first"
+          ]
+        }
+      },
+      {
+        "id": "coins",
+        "type": "collect",
+        "title": "Coins",
+        "targets": [
+          "coin"
+        ],
+        "count": 1,
+        "into": "cellar",
+        "points": 1,
+        "unlock": {
+          "after": [
+            "first"
+          ]
+        }
+      },
+      {
+        "id": "ask",
+        "type": "answer_question",
+        "title": "Ask",
+        "slot": 1,
+        "points": 1,
+        "unlock": {
+          "after": [
+            "first"
+          ]
+        }
+      }
+    ],
+    "rules": [
+      {
+        "id": "rattle",
+        "once": false,
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "chest"
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "Locked."
+          }
+        ]
+      },
+      {
+        "id": "dark",
+        "once": false,
+        "on": {
+          "on": "event",
+          "verb": "entered",
+          "type": "zone",
+          "id": "cellar"
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "Dark."
+          }
+        ]
+      },
+      {
+        "id": "clink",
+        "once": false,
+        "on": {
+          "on": "carried_into",
+          "object": "coin",
+          "zone": "cellar"
+        },
+        "actions": [
+          {
+            "do": "show",
+            "target": "glint"
+          }
+        ]
+      }
+    ],
+    "hidden": [
+      "glint"
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "chest",
+      "scene": null,
+      "fraction": null,
+      "t": 1
+    },
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "cellar",
+      "scene": null,
+      "fraction": null,
+      "t": 2
+    },
+    {
+      "verb": "took",
+      "type": "object",
+      "id": "coin",
+      "scene": null,
+      "fraction": null,
+      "t": 3,
+      "related": "coin"
+    },
+    {
+      "verb": "carried",
+      "type": "zone",
+      "id": "cellar",
+      "scene": null,
+      "fraction": null,
+      "t": 4,
+      "related": "coin"
+    },
+    {
+      "verb": "answered",
+      "type": "question",
+      "id": "1",
+      "scene": null,
+      "fraction": 1,
+      "t": 5
+    },
+    {
+      "verb": "entered",
+      "type": "zone",
+      "id": "hall",
+      "scene": null,
+      "fraction": null,
+      "t": 6
+    },
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "chest",
+      "scene": null,
+      "fraction": null,
+      "t": 7
+    }
+  ],
+  "options": {
+    "now": 8
+  },
+  "expect": {
+    "eventstatus": [
+      "ignored",
+      "ignored",
+      "ignored",
+      "ignored",
+      "locked",
+      "applied",
+      "applied"
+    ],
+    "objectives": {
+      "first": {
+        "status": "completed",
+        "earned": 1
+      },
+      "chest": {
+        "status": "completed",
+        "earned": 1
+      },
+      "cellar": {
+        "status": "available",
+        "earned": 0
+      },
+      "coins": {
+        "status": "available",
+        "earned": 0
+      },
+      "ask": {
+        "status": "available",
+        "earned": 0
+      }
+    },
+    "earnedpoints": 2,
+    "maxpoints": 5,
+    "hidden": []
+  }
+}

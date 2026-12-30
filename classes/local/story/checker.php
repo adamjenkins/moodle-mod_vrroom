@@ -1422,7 +1422,7 @@ final class checker {
     private function fire_later(array $state, bool &$made): array {
         foreach (array_keys($state['later'] ?? []) as $index) {
             $on = $this->rules[$index]['on'] ?? [];
-            if (($on['type'] ?? null) === 'object' && isset($state['hidden'][$on['id'] ?? ''])) {
+            if (in_array($on['type'] ?? null, ['object', 'zone'], true) && isset($state['hidden'][$on['id'] ?? ''])) {
                 // Hidden by now: not before it is shown again.
                 continue;
             }
@@ -1608,7 +1608,7 @@ final class checker {
                 return is_string($objective['target'] ?? null) && !empty($state['facts']['u:' . $objective['target']]);
             case 'visit_zone':
                 $zone = $this->zones[$objective['zone'] ?? ''] ?? null;
-                return $zone !== null && $this->zone_open($zone, $closed);
+                return $zone !== null && empty($state['hidden'][$objective['zone']]) && $this->zone_open($zone, $closed);
             case 'collect':
                 $have = 0;
                 foreach (self::listof($objective['targets'] ?? []) as $target) {
@@ -1623,7 +1623,8 @@ final class checker {
                     }
                 }
                 $into = $this->zones[$objective['into'] ?? ''] ?? null;
-                return $have >= (int)($objective['count'] ?? 1) && ($into === null || $this->zone_open($into, $closed));
+                return $have >= (int)($objective['count'] ?? 1) && ($into === null
+                    || (empty($state['hidden'][$objective['into']]) && $this->zone_open($into, $closed)));
             default:
                 // Questions, meters and sequences are taken to be possible once unlocked.
                 return true;

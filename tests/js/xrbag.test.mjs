@@ -211,7 +211,7 @@ test('bug: in the list view a note that a rule gives and shows at once is read o
     root.querySelector = (selector) => (selector.includes('"vrroom-live"') ? live : null);
     const said = [];
     const at = {items: []};
-    const session = {hasItems: () => true, getItems: () => at.items, getItemDefs: () => [STORY, CARD]};
+    const session = {hasItems: () => true, getItems: () => at.items, getItemDefs: () => [STORY, CARD], isTakeQuiet: () => false};
     const view = buildItems(root, listview, session);
     const settled = () => new Promise((resolve) => setTimeout(resolve, 160)).then(() => said.push(live.textContent));
     at.items = [CARD];

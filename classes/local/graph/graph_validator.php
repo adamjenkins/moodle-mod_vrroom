@@ -88,6 +88,9 @@ final class graph_validator {
     /** @var bool A hide action knows keepdone: a task that is completed stays in the student's list. */
     public const KEEPS_DONE = true;
 
+    /** @var bool Rules can hear a locked touch, a hide can withdraw a task, a meter or a zone can be hidden. */
+    public const HIDES_MORE = true;
+
     /** @var int Longest a person takes to come or go (over, on show and hide; a thing does so at once), in seconds. */
     public const MAX_FADE = 10;
 
@@ -261,8 +264,11 @@ final class graph_validator {
         }
 
         // Locked tasks stay out of the student's list until they open (only the page does it: panels.js).
-        if (array_key_exists('hide_locked', $graph) && !is_bool($graph['hide_locked'])) {
-            $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', 'hide_locked');
+        // The rules hear a touch whose task is still locked; what a rule takes back is not said (announcer.js).
+        foreach (['hide_locked', 'rules_while_locked', 'quiet_take'] as $key) {
+            if (array_key_exists($key, $graph) && !is_bool($graph[$key])) {
+                $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', $key);
+            }
         }
 
         // Roles (DESIGN-shared-state, stage 3): role id => true, the first of a repeated id kept.
@@ -1277,6 +1283,9 @@ final class graph_validator {
         }
         if ($do === 'hide' && array_key_exists('keepdone', $action) && !is_bool($action['keepdone'])) {
             $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', "{$where}.keepdone");
+        }
+        if ($do === 'hide' && array_key_exists('withdraw', $action) && !is_bool($action['withdraw'])) {
+            $errors[] = get_string('graphcheck_notbool', 'mod_vrroom', "{$where}.withdraw");
         }
         switch ($do) {
             case 'show':

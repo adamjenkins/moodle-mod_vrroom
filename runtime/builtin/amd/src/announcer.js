@@ -15,8 +15,8 @@
 
 /**
  * Announcements from a place in the room: a rule's say with "from" (a named spot of the room, such as an airport's
- * "pa"). The text shows in a banner at the top of the room that stays until the next announcement or until it is
- * closed (not a message that fades), is read once by the page's live region, and a short chime plays from that spot
+ * "pa"). The text shows in a banner at the top of the room that stays until the next announcement, until it is
+ * closed or until it was read, is read once by the page's live region, and a short chime plays from that spot
  * (sound.js; nothing with the room's sound off).
  *
  * Also the words for items given and taken back (DESIGN-carry-and-show §4): "You now have: Boarding pass" and "Boarding
@@ -31,6 +31,13 @@
 import {getStrings} from 'core/str';
 import {announce} from 'vrroomruntime_builtin/util';
 import {itemChanges, itemName} from 'vrroomruntime_builtin/inventory';
+import {readingMs} from 'vrroomruntime_builtin/notices';
+
+/** @var {number} The banner stands at least so long, in ms: whoever looks elsewhere has to find it. */
+const LEAST_MS = 6000;
+
+/** @var {number} How often it is asked whether somebody is about to close it, in ms. */
+const BUSY_MS = 1000;
 
 /** @var {number} Distance (metres) at which an announcement's chime is at half its loudness. */
 export const HALF_LEVEL_AT = 12;
@@ -97,9 +104,18 @@ export const createAnnouncer = (root, stage) => {
         return undefined;
     }).catch(() => null);
 
+    let timer = null;
     const hide = () => {
+        window.clearTimeout(timer);
+        timer = null;
         banner.classList.add('d-none');
         text.textContent = '';
+    };
+    // Not taken away from under the pointer or the keyboard.
+    const isBusy = () => document.activeElement === close || (!!banner.matches && banner.matches(':hover'));
+    const hideWhenRead = (ms) => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => (isBusy() ? hideWhenRead(BUSY_MS) : hide()), ms);
     };
     close.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -116,10 +132,14 @@ export const createAnnouncer = (root, stage) => {
             text.textContent = message;
             banner.classList.remove('d-none');
             announce(root, message);
+            hideWhenRead(Math.max(LEAST_MS, readingMs(message)));
         },
         close: hide,
         text: () => (banner.classList.contains('d-none') ? '' : text.textContent),
-        dispose: () => banner.remove(),
+        dispose: () => {
+            hide();
+            banner.remove();
+        },
     };
 };
 
@@ -131,12 +151,13 @@ export const createAnnouncer = (root, stage) => {
  * @param {string[]|null} before The ids held before.
  * @param {string[]|null} after The ids held now.
  * @param {Map<string, Object>} defs The items of the rooms (inventory.js itemsOf()).
+ * @param {boolean} [quiet] Nothing is said of what is taken back (the graph's quiet_take).
  * @returns {Promise<string[]>}
  */
-export const itemChangeTexts = (before, after, defs) => {
+export const itemChangeTexts = (before, after, defs, quiet = false) => {
     const changes = itemChanges(before, after);
     const requests = changes.given.map((id) => ({key: 'itemgiven', component: 'vrroomruntime_builtin',
-        param: itemName(defs, id)})).concat(changes.taken.map((id) => ({key: 'itemtaken',
+        param: itemName(defs, id)})).concat((quiet ? [] : changes.taken).map((id) => ({key: 'itemtaken',
         component: 'vrroomruntime_builtin', param: itemName(defs, id)})));
     if (!requests.length) {
         return Promise.resolve([]);

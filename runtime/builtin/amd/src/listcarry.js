@@ -118,6 +118,19 @@ export const carryActions = (graph, scenes) => {
 export const freePiece = (action, gone) => action.pieces.find((piece) => !gone.has(piece)) || null;
 
 /**
+ * Whether an action's button is there now: not for a thing or a place that is hidden, nor one whose task is still locked.
+ * The list would tell what is still to come.
+ *
+ * @param {Object} session The session (isLocked).
+ * @param {Object} action A carryActions() action.
+ * @param {Set} hidden Ids of what is hidden, with what lies on it (lieswith.js hiddenWith()).
+ * @returns {boolean}
+ */
+export const carryShown = (session, action, hidden) => !hidden.has(action.thing) && !hidden.has(action.zone)
+    && !session.isLocked('took', 'object', action.thing, action.pieces[0])
+    && !session.isLocked('carried', 'zone', action.zone, action.pieces[0]);
+
+/**
  * Carry one free piece of an action: record took then carried, as walking it there does.
  *
  * @param {Object} session The session (record, getState, local, allEvents, attemptSeconds).

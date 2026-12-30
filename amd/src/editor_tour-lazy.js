@@ -185,6 +185,7 @@ export const endingOf = (c) => {
 const point = (reply, next, ending) => {
     if (next) {
         delete reply.end;
+        delete reply.title;
         reply.next = next;
     } else {
         delete reply.next;
@@ -322,6 +323,9 @@ export const retour = (c, was, words, ending = '', renamed = '') => {
     const stops = stopsOf(c).filter((s) => lines[s.line] && !seen.has(s.line) && seen.add(s.line));
     const ids = stops.map((s) => s.line);
     const old = ending || endingId(words.ending) || 'Tour_done';
+    const ends = (id) => Object.values(lines).flatMap((line) => line.replies || []).filter((r) => r.end === id);
+    // What the student is told of the ending stays, whichever stop is the last.
+    const title = (ends(old).find((r) => r.title) || {}).title;
     enter(c, was, ids);
     if (!ids.length) {
         delete c.tour;
@@ -329,6 +333,11 @@ export const retour = (c, was, words, ending = '', renamed = '') => {
     }
     c.tour.stops = stops;
     ids.forEach((id, i) => chain(c, i, was, {was: old, now: renamed || old}, words));
+    if (title) {
+        ends(renamed || old).filter((r) => !r.title).forEach((r) => {
+            r.title = title;
+        });
+    }
     // Any other reply to a stop taken out goes to the one after it.
     was.filter((id) => !ids.includes(id)).forEach((gone) => {
         const after = was.slice(was.indexOf(gone) + 1).find((id) => ids.includes(id)) || ids[ids.length - 1];
@@ -362,7 +371,7 @@ export const passBy = (c, id) => {
         if (way.end !== undefined) {
             delete r.counts;
         }
-        Object.assign(r, way.end === undefined ? {next: way.next} : {end: way.end});
+        Object.assign(r, way.end === undefined ? {next: way.next} : {end: way.end, ...(way.title ? {title: way.title} : {})});
     }));
 };
 

@@ -26,14 +26,19 @@ const DEG = Math.PI / 180;
 const listOf = (value) => (Array.isArray(value) ? value : []);
 
 /**
- * What is hidden, with what lies on it.
+ * What is hidden, with the stations of a hidden zone, and with what lies on a hidden thing.
  *
  * @param {Object[]} scenes Rooms.
  * @param {Set} hidden Ids of what is hidden.
  * @returns {Set}
  */
-export const hiddenWith = (scenes, hidden) => new Set([...hidden, ...scenes.flatMap((scene) => listOf(scene && scene.interactables))
-    .filter((item) => item && item.with && hidden.has(String(item.with))).map((item) => String(item.id))]);
+export const hiddenWith = (scenes, hidden) => {
+    const items = scenes.flatMap((scene) => listOf(scene && scene.interactables)).filter((item) => item);
+    const gone = new Set([...hidden, ...items.filter((item) => item.zone && hidden.has(String(item.zone)))
+        .map((item) => String(item.id))]);
+    items.filter((item) => item.with && gone.has(String(item.with))).forEach((item) => gone.add(String(item.id)));
+    return gone;
+};
 
 /**
  * @param {Object} THREE three.js namespace.

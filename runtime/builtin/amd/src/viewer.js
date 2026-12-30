@@ -90,7 +90,7 @@ import {createActionBar} from 'vrroomruntime_builtin/actionbar';
 import {createGestures} from 'vrroomruntime_builtin/gestures';
 import {createHeldThings} from 'vrroomruntime_builtin/heldthings';
 import {createShadowRoom} from 'vrroomruntime_builtin/shadowroom';
-import {createLying} from 'vrroomruntime_builtin/lieswith';
+import {createLying, hiddenWith} from 'vrroomruntime_builtin/lieswith';
 import {createTourBar} from 'vrroomruntime_builtin/tourbar';
 import {createWorked} from 'vrroomruntime_builtin/worked';
 import {inSight as isWorthDrawing} from 'vrroomruntime_builtin/rounds';
@@ -100,7 +100,7 @@ import {createSpeakReady} from 'vrroomruntime_builtin/speakready';
 import {createHouseRules, rulesOf, tapeLine} from 'vrroomruntime_builtin/houserules';
 import {createCutScene, registerScene} from 'vrroomruntime_builtin/cutscene';
 import {createCreatures} from 'vrroomruntime_builtin/creatures';
-import {createPhysics} from 'vrroomruntime_builtin/physics';
+import {createPhysics, everyGrip} from 'vrroomruntime_builtin/physics';
 import {createCarry} from 'vrroomruntime_builtin/carry';
 import {createRide} from 'vrroomruntime_builtin/ride';
 import {createLineRides} from 'vrroomruntime_builtin/lineride';
@@ -808,6 +808,8 @@ const run = (p) => { // eslint-disable-line complexity
     const awaiting = new Set();
     const instantzones = new Set();
     const grabbed = new Set();
+    // Whether the rules know of it already: taken hold of before, and not a thing that is told at every grip.
+    const isGripKnown = (id) => grabbed.has(id) && !everyGrip(current.doc, id);
     let messagetimer = null;
 
     // XR state.
@@ -1270,7 +1272,11 @@ const run = (p) => { // eslint-disable-line complexity
 
     // What the last locked thing said (lockedText()): taken away once something opens.
     let lockedsaid = '';
-    const showLocked = (id, text = '') => {
+    const showLocked = (id, text = '', verb = 'interacted') => {
+        const type = zonesOf(current.doc).some((zone) => zone.id === id) ? 'zone' : 'object';
+        if (id && session.lockedAnswered(verb, type, id, sceneid())) {
+            return;
+        }
         lockedsaid = text || session.lockedText({id: id}) || strings.locked;
         notify(lockedsaid, 'warning');
     };
@@ -1553,18 +1559,21 @@ const run = (p) => { // eslint-disable-line complexity
 
     const enterZone = (zone) => {
         if (session.isZoneLocked(zone.id)) {
-            showLocked(zone.id);
+            showLocked(zone.id, '', 'entered');
             return;
         }
         enteredrecorded.add(zone.id);
         session.record('entered', 'zone', zone.id, sceneid());
     };
 
+    // Whether a zone is out of play: hidden at the start or by a rule.
+    const zoneHidden = (zoneid) => session.getState().hidden.has(zoneid);
     // Whether a zone's visit is a task still open (an unlocked visit objective not yet completed).
     const zoneOpen = (zoneid) => {
         const objectives = session.getState().objectives || [];
-        return objectives.some((o) => o.type === 'visit_zone' && o.zone === zoneid && o.status !== 'completed') &&
-            !session.isZoneLocked(zoneid);
+        return !zoneHidden(zoneid)
+            && objectives.some((o) => o.type === 'visit_zone' && o.zone === zoneid && o.status !== 'completed')
+            && !session.isZoneLocked(zoneid);
     };
     // Walking into a zone: a station's open visit waits for a deliberate act; anything else counts at once.
     const arriveInZone = (zone) => {
@@ -1852,7 +1861,7 @@ const run = (p) => { // eslint-disable-line complexity
     // this would show), and the gate of a stop whose ride is there.
     const showHidden = () => {
         const gone = new Set([...session.getState().hidden, ...usedUpPieces(), ...openGates()]);
-        lying.hides(gone).forEach((id) => gone.add(id));
+        hiddenWith([current.doc], gone).forEach((id) => gone.add(id));
         current.handle.setHidden(gone);
         // Ways looked for meanwhile still had what has just gone (a door that opens).
         obstacleversion++;
@@ -2326,7 +2335,9 @@ const run = (p) => { // eslint-disable-line complexity
         }
         const eventid = item.opens ? item.opens : item.id;
         if (hotspot && hotspot.zone && session.isZoneLocked(hotspot.zone)) {
-            showLocked(hotspot.zone);
+            if (!session.lockedAnswered('interacted', 'object', eventid, sceneid())) {
+                showLocked(hotspot.zone);
+            }
             return;
         }
         const status = session.record('interacted', 'object', eventid, sceneid());
@@ -4789,7 +4800,8 @@ const run = (p) => { // eslint-disable-line complexity
         size: () => canvas.getBoundingClientRect(),
         surfaces: () => obstacleMeshes().concat(physics.objects()),
         say: sayCarry,
-        // The first pick-up of a thing counts as using it (a "pick up the bucket" task); a locked one stays put.
+        // The first pick-up of a thing counts as using it (a "pick up the bucket" task), with every_grip each one; a locked one
+        // stays put.
         onTake: (key) => {
             const id = key.split('#')[0];
             // Too heavy for one (physics.needs, stage 4): alone it stays put; in a live room a second pair of hands helps.
@@ -4812,7 +4824,7 @@ const run = (p) => { // eslint-disable-line complexity
                 }
                 heavyholds.delete(key);
             }
-            if (!grabbed.has(id)) {
+            if (!isGripKnown(id)) {
                 const status = session.record('interacted', 'object', id, sceneid());
                 if (status === 'locked') {
                     showLocked(id);
@@ -4844,7 +4856,7 @@ const run = (p) => { // eslint-disable-line complexity
         // Getting on counts as using it (a "ride the bicycle" task); a locked one stays put.
         onMount: (key) => {
             const id = key.split('#')[0];
-            if (!grabbed.has(id)) {
+            if (!isGripKnown(id)) {
                 const status = session.record('interacted', 'object', id, sceneid());
                 if (status === 'locked') {
                     showLocked(id);
@@ -4864,7 +4876,7 @@ const run = (p) => { // eslint-disable-line complexity
                 return null;
             }
             const at = current.handle.root.worldToLocal(body.object.getWorldPosition(new THREE.Vector3()));
-            const zone = zonesOf(current.doc).find((z) => zoneContains(z, [at.x, at.y, at.z]));
+            const zone = zonesOf(current.doc).find((z) => !zoneHidden(z.id) && zoneContains(z, [at.x, at.y, at.z]));
             return zone ? zone.id : null;
         },
         remove: (piece) => physics.remove(piece),
@@ -5188,7 +5200,7 @@ const run = (p) => { // eslint-disable-line complexity
             return;
         }
         zonesOf(current.doc).forEach((zone) => {
-            const isinside = zoneContains(zone, p);
+            const isinside = !zoneHidden(zone.id) && zoneContains(zone, p);
             if (isinside && !inside.has(zone.id)) {
                 inside.add(zone.id);
                 arriveInZone(zone);
@@ -5208,6 +5220,9 @@ const run = (p) => { // eslint-disable-line complexity
 
     // A tap on a zone box in AR counts as visiting it (the list view rule).
     const tapZone = (zoneid) => {
+        if (zoneHidden(zoneid)) {
+            return;
+        }
         if (session.isZoneLocked(zoneid)) {
             showLocked(zoneid);
             return;
@@ -5402,7 +5417,7 @@ const run = (p) => { // eslint-disable-line complexity
                     }
                     return false;
                 }
-                if (grabbed.has(itemid)) {
+                if (isGripKnown(itemid)) {
                     return true;
                 }
                 const status = session.record('interacted', 'object', itemid, sceneid());
@@ -6151,7 +6166,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (xrbag) {
             xrbag.refresh();
         }
-        itemChangeTexts(before, after, session.getItemDefs()).then((texts) => {
+        itemChangeTexts(before, after, session.getItemDefs(), session.isTakeQuiet()).then((texts) => {
             if (stopped) {
                 return undefined;
             }
@@ -6168,7 +6183,7 @@ const run = (p) => { // eslint-disable-line complexity
     };
     const announceFrom = (from, text) => {
         if (xrmode) {
-            notify(text, 'info', true);
+            notify(text, 'info', false, {story: true});
         } else {
             announcer.show(text);
         }

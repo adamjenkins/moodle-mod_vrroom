@@ -32,6 +32,8 @@
     * hasproblems, problems - list of {text} (plain text) the editor found
     * timelimit - time limit in minutes
     * hidelocked - whether locked tasks stay out of the student's list until they open
+    * heardlocked - whether rules hear a touch whose task is still locked
+    * quiettake - whether an item taken back is not told
     * hiddengroups - option groups {label, options: [{value, label, selected}]} for the hidden items
     * objectives - see mod_vrroom/editor_logic_objective
     * rules - see mod_vrroom/editor_logic_rule
@@ -44,6 +46,8 @@
         "problems": [{"text": "Choose a question for \"Open the safe\"."}],
         "timelimit": 15,
         "hidelocked": false,
+        "heardlocked": false,
+        "quiettake": false,
         "hiddengroups": [{"label": "", "options": [{"value": "g-key", "label": "Brass key", "selected": true}]}],
         "hasobjectives": false,
         "objectives": [],
@@ -70,6 +74,14 @@
                     <label class="form-check-label" for="vrroom-logic-{{uid}}-hidelocked">{{#str}}logichidelocked, mod_vrroom{{/str}}</label>
                 </div>
                 <span data-region="vrroom-help" data-title="{{#str}}logichidelocked, mod_vrroom{{/str}}" hidden>{{#str}}logichidelockedhelp, mod_vrroom{{/str}}</span>
+                <div class="form-check mt-2">
+                    <input type="checkbox" class="form-check-input" id="vrroom-logic-{{uid}}-heardlocked" data-field="heardlocked"{{#heardlocked}} checked{{/heardlocked}}>
+                    <label class="form-check-label" for="vrroom-logic-{{uid}}-heardlocked">{{#str}}logicheardlocked, mod_vrroom{{/str}}</label>
+                </div>
+                <div class="form-check mt-2">
+                    <input type="checkbox" class="form-check-input" id="vrroom-logic-{{uid}}-quiettake" data-field="quiettake"{{#quiettake}} checked{{/quiettake}}>
+                    <label class="form-check-label" for="vrroom-logic-{{uid}}-quiettake">{{#str}}logicquiettake, mod_vrroom{{/str}}</label>
+                </div>
             </div>
             <div class="col-12 col-md-8">
                 <label class="form-label" for="vrroom-logic-{{uid}}-hidden">{{#str}}logichidden, mod_vrroom{{/str}}</label>

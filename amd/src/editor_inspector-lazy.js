@@ -82,7 +82,7 @@ const STRINGKEYS = [
     'editorexhibitopenxray', 'editorexhibitplinth', 'editorexhibitopenparts', 'editorexhibittool_inside',
     'editorphysical', 'editorphysicalon', 'editorphysicsbody', 'editorphysicsbody_dynamic', 'editorphysicsbody_fixed',
     'editorphysicsmass', 'editorphysicsshape', 'editorphysicsshape_item', 'editorphysicscalm', 'editorphysicssnap',
-    'editorphysicscarry', 'editorphysicsneeds',
+    'editorphysicscarry', 'editorphysicseverygrip', 'editorphysicsneeds',
     'editorphysicscount', 'editorphysicsgap', 'editorphysicscontainer', 'editorphysicscapacity', 'editorphysicsfillmass',
     'editorphysicssource', 'editorphysicssource_none', 'editorphysicssource_water', 'editorphysicsplate',
     'editorphysicsplateweight', 'editorphysicsplateopens', 'editorphysicsscenecalm', 'editorphysicscountlarge',
@@ -153,7 +153,8 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
  *
  * @param {Object} scene Draft scene (its physics.calm is the default of calm).
  * @param {Object} target Draft item or prop.
- * @param {string} key The setting: '' (physical or not), body, mass, shape, calm, snap, carry, needs, set.count, set.gap,
+ * @param {string} key The setting: '' (physical or not), body, mass, shape, calm, snap, carry, every_grip,
+ *     needs, set.count, set.gap,
  *     container, container.capacity, container.fillmass, source, plate, plate.weight or plate.opens:<id>.
  * @param {*} raw Field value (string, or boolean for a checkbox).
  * @returns {boolean} False when the value is not usable.
@@ -248,6 +249,9 @@ export const applyPhysics = (scene, target, key, raw) => { // eslint-disable-lin
         case 'snap':
             // Off unless asked (physics.js settingsOf()); the Rods preset asks.
             put(p, 'snap', !!raw, false);
+            return true;
+        case 'every_grip':
+            put(p, 'every_grip', !!raw, false);
             return true;
         case 'set.count': {
             if (blank) {
@@ -763,6 +767,7 @@ const start = (container, model, context, str) => {
                 // Too heavy for one: how many people carry it (1 to 4; one is everyday).
                 list.push(number('physics-needs', str.editorphysicsneeds, 'physics.needs',
                     String(Number.isInteger(p.needs) ? p.needs : 1), '1', '1', String(MAX_NEEDS)));
+                list.push(check('physics-everygrip', str.editorphysicseverygrip, 'physics.every_grip', p.every_grip === true));
             }
         }
         const set = isObject(p.set) ? p.set : null;

@@ -625,6 +625,22 @@ activity's world, much as a Moodle course backup holds a course:
   same moment completes counts as done. All rules of one trigger see the same moment, before any of them has run. In a live
   room, a rule that changes a meter of the whole room counts for the others only with a condition on the time alone. Any other
   key does nothing, and the check says so.
+  These keys of the graph, a rule or a thing say how the tasks and rules go; without them everything is as it always was:
+  - `hidden` lists what is not there at the start, until a rule has `show` for it: things, people, zones, tasks and meters, by id.
+    `hide` takes them away again. A hidden zone is no station: it cannot be opened, entered or delivered into, the list view does
+    not name it, and the things that stand in it are away with it. A hidden meter runs on without a bar.
+  - `{"do": "hide", "target": "o7", "withdraw": true}` takes an optional task that is still open back whole: its points no longer
+    count towards the full marks. `show` brings it and its points back. Without `withdraw` it is only out of the list.
+  - `"rules_while_locked": true` in the graph: a touch of something whose task is still locked still does nothing for that task,
+    but rules on that touch run. When one runs, "locked" is not said.
+  - `"quiet_take": true` in the graph: nothing is said when a rule takes an item back.
+  - `"every_grip": true` in a thing's `physics`: rules hear each time it is picked up in the room, not the first time only.
+    In the room editor "Rules hear every pick-up". Give the rule `"once": false`.
+- **The end of a conversation.** A reply that ends one has `end`, a name that tasks and rules ask for and no student sees. With
+  a `title` beside it (at most 120 characters) the list view says it: "The conversation has ended: You told her everything".
+- **Last words.** When one rule has a `say` and `end_attempt`, the words come first and the attempt ends after them.
+- **In the list view** "Open station" and a thing's button tell the rules at each press, the closing one too, when a rule names
+  the station or the thing by its id. What people call out closes by itself once there was time to read it.
 - `files/` and `exhibits/`: the models, pictures, sounds, 360° photos and exhibits the rooms use.
 
 **A ride along a line** (a boat, a cart, a whale, a lift) is a thing of the scene: `"kind": "model"` with a `line`. It carries
@@ -814,7 +830,8 @@ and can take over the place of a start point or of another thing.
 seconds. At least one of the first three; what is left out stays as it is. It goes the short way round and passes through
 whatever is in between; for a way with bends give the thing a `line`. Whoever comes back later finds it there, and so does
 whoever has asked their device for less movement, without the journey. In a live room everybody sees it by their own rules, as
-with show and hide. The list view says of a thing with a name that it is somewhere else now. A thing with a `line`, or one that
+with show and hide. The list view says where a thing with a name is now: the station it stands in, or the thing or person with a
+name beside it; with none of these, only that it is somewhere else. A thing with a `line`, or one that
 is pushed or carried (`physics`), is not moved this way, and people walk (`teleport` with `walk`).
 
 **Somebody who walks with the visitor.** A person of a room can come along through all rooms of the activity. In the room

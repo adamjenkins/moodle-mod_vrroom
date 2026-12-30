@@ -58,8 +58,19 @@ const element = (tag) => {
 };
 
 globalThis.document = {createElement: element};
-const timers = [];
-globalThis.window = Object.assign(globalThis.window || {}, {setTimeout: (fn) => timers.push(fn)});
+let timers = [];
+globalThis.window = Object.assign(globalThis.window || {}, {setTimeout: (fn, ms) => {
+    timers.push({fn: fn, ms: ms || 0});
+    return timers[timers.length - 1];
+}, clearTimeout: (timer) => {
+    timers = timers.filter((one) => one !== timer);
+}});
+/** Let a number of milliseconds pass: what was to come within them comes. */
+const pass = (ms) => {
+    const due = timers.filter((timer) => timer.ms <= ms);
+    timers = timers.filter((timer) => timer.ms > ms);
+    due.forEach((timer) => timer.fn());
+};
 
 /**
  * A room's root with its live region, counting what the live region was given to read.
@@ -71,10 +82,11 @@ const page = () => {
     const reads = [];
     const root = {querySelector: (selector) => (selector === '[data-region="vrroom-live"]' ? live : null)};
     // Each announce() writes the live region once, after a moment (util.announce): one write is one reading.
-    const flush = () => timers.splice(0).forEach((fn) => {
-        fn();
-        reads.push(live.textContent);
-    });
+    const flush = () => {
+        const count = timers.filter((timer) => timer.ms < 1000).length;
+        pass(999);
+        reads.push(...Array(count).fill(live.textContent));
+    };
     return {root, live, reads, flush};
 };
 
@@ -91,7 +103,7 @@ test('a say from a spot is valid and carried to the room; a from that is not a n
     assert.deepEqual(english(validate(graph)), ['rules[0].actions[0].from is not the name of a spot']);
 });
 
-test('the banner stays until the next announcement or until closed, and each is read once', () => {
+test('the banner stays until the next announcement, until closed or until it was read, and each is read once', () => {
     const {root, reads, flush} = page();
     timers.splice(0);
     const stage = element('div');
@@ -108,7 +120,7 @@ test('the banner stays until the next announcement or until closed, and each is 
     assert.equal(banner.classList.contains('d-none'), false);
     assert.equal(announcer.text(), 'Flight VR 214 is now boarding.');
     assert.deepEqual(reads, ['Flight VR 214 is now boarding.']);
-    // Nothing takes it away by itself, and it is not read again.
+    // It is not read again.
     flush();
     assert.equal(announcer.text(), 'Flight VR 214 is now boarding.');
     assert.deepEqual(reads, ['Flight VR 214 is now boarding.']);
@@ -122,6 +134,18 @@ test('the banner stays until the next announcement or until closed, and each is 
     close.listeners.click({stopPropagation: () => null});
     assert.equal(announcer.text(), '');
     assert.equal(banner.classList.contains('d-none'), true);
+
+    // It goes by itself once it was read, but not under the hands of somebody about to close it.
+    const long = 'Flight VR 214 to Sendai is now boarding at gate twelve. Please have your boarding pass and your passport ready.';
+    announcer.show(long);
+    pass(5000);
+    assert.equal(announcer.text(), long);
+    document.activeElement = close;
+    pass(20000);
+    assert.equal(announcer.text(), long);
+    document.activeElement = null;
+    pass(20000);
+    assert.equal(announcer.text(), '');
     announcer.dispose();
     assert.equal(banner.removed, true);
 });

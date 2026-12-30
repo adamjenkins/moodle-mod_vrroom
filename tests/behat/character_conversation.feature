@@ -39,7 +39,7 @@ Feature: A student talks to a person in the room and the teacher sees the ending
     And I click on "Here they are." "button"
     And I should see "Here is your boarding pass"
     And I click on "Thank you!" "button"
-    And I should see "The conversation has ended: Checked in"
+    And I should see "The conversation has ended."
     And "Start the conversation again" "button" should exist
     And I log out
     And I am on the "Airport check-in" "mod_vrroom > Report" page logged in as "teacher1"

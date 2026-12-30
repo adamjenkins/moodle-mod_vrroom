@@ -1,0 +1,30 @@
+{
+  "name": "touch_options_invalid",
+  "intent": "Whether rules hear a locked touch, whether taking back is said, and whether a hide withdraws a task are yes or no.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "rules_while_locked": 1,
+    "quiet_take": "yes",
+    "objectives": [],
+    "rules": [
+      {
+        "id": "r",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "hide",
+            "target": "a",
+            "withdraw": "yes"
+          }
+        ]
+      }
+    ]
+  },
+  "errors": [
+    "rules_while_locked must be true or false",
+    "quiet_take must be true or false",
+    "rules[0].actions[0].withdraw must be true or false"
+  ]
+}

@@ -71,6 +71,7 @@ final class evaluation_result {
      *     server to store (not in to_array())
      * @param array|null $again once start_again ran: ['round' => which round it is, 'since' => index of its first event,
      *     'target' => the start point it began at]; null while none has
+     * @param string[] $withdrawn ids of the optional tasks a rule has withdrawn, sorted ascending: out of maxpoints
      */
     public function __construct(
         /** @var string[] status of each input event, in input order */
@@ -117,6 +118,8 @@ final class evaluation_result {
         public readonly array $claims = [],
         /** @var array|null round, since and target of the last start_again; null while none ran */
         public readonly ?array $again = null,
+        /** @var string[] ids of the optional tasks a rule has withdrawn, sorted ascending: out of maxpoints */
+        public readonly array $withdrawn = [],
     ) {
     }
 
@@ -163,6 +166,10 @@ final class evaluation_result {
         // Only once a rule has started the room again, likewise.
         if ($this->again !== null) {
             $array['again'] = $this->again;
+        }
+        // Only once a rule has withdrawn a task, likewise.
+        if ($this->withdrawn !== []) {
+            $array['withdrawn'] = array_values($this->withdrawn);
         }
         return $array;
     }

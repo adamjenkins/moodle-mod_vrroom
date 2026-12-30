@@ -29,7 +29,7 @@ import Config from 'core/config';
 import Log from 'core/log';
 import Notification from 'core/notification';
 import {get_string as getString} from 'core/str';
-import {evaluate, classify, STATUS, PREVIEW_VERB} from 'vrroomruntime_builtin/graph';
+import {evaluate, weigh, STATUS, PREVIEW_VERB} from 'vrroomruntime_builtin/graph';
 import {clockTimes, fillTimes} from 'vrroomruntime_builtin/conditions';
 import {rulesOf, ruleStatus} from 'vrroomruntime_builtin/houserules';
 import {createQueue, buildStatement} from 'vrroomruntime_builtin/statements';
@@ -384,6 +384,8 @@ class Session {
         this.glitched = new Set();
         // The character whose ending the server refused, until the student talks to them again (batchDone()).
         this.refusedby = '';
+        // What a rule has just answered though its task is locked (record(), lockedAnswered()).
+        this.answeredlocked = '';
         // How many of the conversation endings the server recorded itself are among those events (takeServerEndings()).
         this.endingsseen = endingsOf(config.state).length;
         this.listeners = [];
@@ -706,6 +708,7 @@ class Session {
         let requireddone = 0;
         let donebefore = 0;
         const inroom = !!this.sharedpresent && this.sharedpresent.some(([, to]) => to === null);
+        const withdrawn = new Set(local.withdrawn || []);
         const {held, notyours, claimed} = heldRoles(local, server, this.serverfresh, inroom, !!this.claimpending);
         this.objectivedefs.forEach((def) => {
             if (notyours.has(String(def.id))) {
@@ -719,7 +722,8 @@ class Session {
                 status = srv.status;
                 earnedhere = Number(srv.earned) || 0;
             }
-            const points = Number(def.points) || 0;
+            // An optional task a rule has withdrawn counts no points while it is open.
+            const points = withdrawn.has(String(def.id)) ? 0 : Number(def.points) || 0;
             const required = !!def.required;
             const hints = hintCounts(def, loc, srv);
             const objective = {
@@ -910,6 +914,15 @@ class Session {
      */
     hidesLocked() {
         return this.graph.hide_locked === true;
+    }
+
+    /**
+     * Whether the room says nothing of what its rules take back.
+     *
+     * @returns {boolean}
+     */
+    isTakeQuiet() {
+        return this.graph.quiet_take === true;
     }
 
     /**
@@ -1155,7 +1168,22 @@ class Session {
     }
 
     /**
-     * The meters to show, with their values now: [{id, name, min, max, shown, value, thresholds: [{id, at, up}]}].
+     * Whether an id is that of a thing, a zone, a person or a task, too: to hide it hides that, not the meter of the same name.
+     *
+     * @param {string} id
+     * @returns {boolean}
+     */
+    isOtherId(id) {
+        if (!this.otherids) {
+            const named = this.scenes.flatMap((scene) => ['zones', 'interactables', 'props', 'characters']
+                .flatMap((key) => (scene && Array.isArray(scene[key]) ? scene[key] : []))).concat(this.objectivedefs);
+            this.otherids = new Set(named.filter((one) => one).map((one) => String(one.id)));
+        }
+        return this.otherids.has(id);
+    }
+
+    /**
+     * The meters to show, with their values now: [{id, name, min, max, shown, hidden, value, thresholds: [{id, at, up}]}].
      *
      * @returns {Object[]}
      */
@@ -1165,6 +1193,7 @@ class Session {
         const waiting = !!this.sharedroom && !!this.sharedpresent && this.sharedpresent.length > 0
             && typeof this.sharedroom.waiting === 'function' && this.sharedroom.waiting()
             ? new Set(this.sharedroom.ids()) : new Set();
+        const hidden = this.view ? this.view.hidden : new Set();
         return (this.hasMeters() ? this.graph.meters : []).filter((m) => m && typeof m === 'object')
             .map((m) => {
                 const min = Number.isFinite(Number(m.min)) ? Number(m.min) : 0;
@@ -1174,6 +1203,8 @@ class Session {
                     shown: ['none', 'bar', 'number'].includes(m.shown) ? m.shown : 'bar',
                     value: Number.isFinite(Number(values[m.id])) ? Number(values[m.id]) : min,
                     waiting: waiting.has(String(m.id)),
+                    // Not told of until a rule shows it.
+                    hidden: hidden.has(String(m.id)) && !this.isOtherId(String(m.id)),
                     thresholds: (Array.isArray(m.thresholds) ? m.thresholds : []).filter((t) => t && typeof t === 'object')
                         .map((t) => ({id: String(t.id), at: Number(t.at) || 0, up: t.direction === 'up'})),
                 };
@@ -1548,9 +1579,9 @@ class Session {
             Object.assign(raw, this.stamp());
         }
         const event = normaliseEvent(raw);
-        const status = classify(this.graph, this.allEvents(), event, this.optionsClassify());
-        if (status === STATUS.LOCKED) {
-            return status;
+        const {status, locked, ran} = weigh(this.graph, this.allEvents(), event, this.optionsClassify());
+        if (status === STATUS.LOCKED || (locked && !ran)) {
+            return STATUS.LOCKED;
         }
         let statementid = null;
         if (this.queue) {
@@ -1575,7 +1606,42 @@ class Session {
         }
         this.update(true);
         this.askAfterTogether(event);
+        if (locked) {
+            // A rule has heard it (rules_while_locked): the task is locked as before, and the rule has answered.
+            this.answeredlocked = String(id);
+            Promise.resolve().then(() => {
+                this.answeredlocked = '';
+                return undefined;
+            }).catch((error) => Log.debug(error));
+            return STATUS.LOCKED;
+        }
         return status;
+    }
+
+    /**
+     * Whether a rule answers a touch, or a visit, of something whose task is still locked (rules_while_locked): then
+     * nothing is said of what comes first. Told now, unless record() has just done so.
+     *
+     * @param {string} verb entered or interacted.
+     * @param {string} type zone or object.
+     * @param {string} id Zone or interactable id.
+     * @param {string|null} sceneid Scene id.
+     * @returns {boolean}
+     */
+    lockedAnswered(verb, type, id, sceneid) {
+        if (this.graph.rules_while_locked !== true) {
+            return false;
+        }
+        const told = this.answeredlocked === String(id);
+        if (!told) {
+            const event = normaliseEvent({verb: verb, type: type, id: id, scene: sceneid || null, ...this.stamp()});
+            if (!weigh(this.graph, this.allEvents(), event, this.optionsClassify()).ran) {
+                return false;
+            }
+            this.record(verb, type, id, sceneid);
+        }
+        this.answeredlocked = '';
+        return true;
     }
 
     /**
@@ -2048,14 +2114,30 @@ class Session {
     }
 
     /**
+     * Whether an event would find its task still locked.
+     *
+     * @param {string} verb entered, interacted, took or carried.
+     * @param {string} type zone or object.
+     * @param {string} id Zone or interactable id.
+     * @param {string} [piece] The piece taken or carried.
+     * @returns {boolean}
+     */
+    isLocked(verb, type, id, piece = '') {
+        const raw = {verb: verb, type: type, id: id, scene: this.sceneid};
+        if (piece) {
+            Object.assign(raw, {related: String(piece), t: this.attemptSeconds()});
+        }
+        return weigh(this.graph, this.allEvents(), normaliseEvent(raw), this.optionsClassify()).locked;
+    }
+
+    /**
      * Whether entering the zone would be refused (its objective is still locked).
      *
      * @param {string} zoneid Zone id.
      * @returns {boolean}
      */
     isZoneLocked(zoneid) {
-        const event = normaliseEvent({verb: 'entered', type: 'zone', id: zoneid, scene: this.sceneid});
-        return classify(this.graph, this.allEvents(), event, this.optionsClassify()) === STATUS.LOCKED;
+        return this.isLocked('entered', 'zone', zoneid);
     }
 
     /**
@@ -2065,8 +2147,7 @@ class Session {
      * @returns {boolean}
      */
     isObjectLocked(objectid) {
-        const event = normaliseEvent({verb: 'interacted', type: 'object', id: objectid, scene: this.sceneid});
-        return classify(this.graph, this.allEvents(), event, this.optionsClassify()) === STATUS.LOCKED;
+        return this.isLocked('interacted', 'object', objectid);
     }
 
     /**

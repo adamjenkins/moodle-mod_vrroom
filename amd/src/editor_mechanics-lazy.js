@@ -765,7 +765,8 @@ export const init = (container, model, hooks = {}) => {
      * @returns {boolean}
      */
     const inUse = (graph, id) => JSON.stringify([list(graph.rules), list(graph.objectives)])
-        .includes(`"meter":${JSON.stringify(id)}`);
+        .includes(`"meter":${JSON.stringify(id)}`) || list(graph.rules).filter(isObject).flatMap((rule) => list(rule.actions))
+        .some((action) => isObject(action) && ['show', 'hide'].includes(action.do) && String(action.target) === id);
 
     const meterCard = (meter, index, graph) => {
         const card = el('li', 'card mb-2');
@@ -835,6 +836,9 @@ export const init = (container, model, hooks = {}) => {
         }
         remove.addEventListener('click', () => transact('editorchange_delete', meter.name || meter.id, (g) => {
             g.meters = list(g.meters).filter((m, i) => i !== index);
+            if (Array.isArray(g.hidden)) {
+                g.hidden = g.hidden.filter((ref) => String(ref) !== String(meter.id));
+            }
         }));
         foot.append(remove);
         body.append(foot);

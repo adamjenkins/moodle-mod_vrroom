@@ -501,6 +501,13 @@ test('bug: the logic editor offers the together task and trigger (DESIGN-shared-
 
 test('bug: a thing too heavy for one can be given the people it takes to carry (physics.needs 2-4)', async() => {
     const {applyPhysics} = await import('mod_vrroom/editor_inspector-lazy');
+    const {everyGrip} = await import('../../runtime/builtin/amd/src/physics.js');
+    const cup = {id: 'cup', physics: {}};
+    const told = () => [everyGrip({props: [cup]}, 'cup'), everyGrip({props: [cup]}, 'mug')];
+    applyPhysics({}, cup, 'every_grip', true);
+    assert.deepEqual([cup.physics, told()], [{'every_grip': true}, [true, false]]);
+    applyPhysics({}, cup, 'every_grip', false);
+    assert.deepEqual([cup.physics, told()], [{}, [false, false]]);
     const scene = {};
     const log = {id: 'logs', physics: {mass: 2}};
     assert.equal(applyPhysics(scene, log, 'needs', '2'), true);

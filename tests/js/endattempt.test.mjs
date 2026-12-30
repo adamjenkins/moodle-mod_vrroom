@@ -22,7 +22,8 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {attemptEndsNow} from 'vrroomruntime_builtin/launch';
+import './support/smallpage.mjs';
+import {Controller, attemptEndsNow} from 'vrroomruntime_builtin/launch';
 
 const change = (state, previous) => ({state: {finished: false, ended: false, ...state},
     previous: {finished: false, ended: false, ...previous}});
@@ -44,4 +45,45 @@ test('finish on all required done in a gallery still only opens Finish; the esca
 test('only the change in which it happens ends the attempt', () => {
     assert.equal(attemptEndsNow('blank', '3d', change({ended: true}, {ended: true})), false);
     assert.equal(attemptEndsNow('blank', '3d', change({})), false);
+});
+
+/**
+ * An attempt's controller whose view is still saying the last words for so many looks.
+ *
+ * @param {string} mode 3d or list.
+ * @param {number} looks How often it is still saying them.
+ * @returns {Object} {controller, view, log}
+ */
+const ending = (mode, looks) => {
+    const log = [];
+    const view = {stillSaying: () => {
+        log.push(looks > 0 ? 'saying' : 'said');
+        return looks-- > 0;
+    }};
+    const controller = Object.assign(Object.create(Controller.prototype), {config: {template: 'blank'}, mode: mode, view: view,
+        session: {closed: false, reportError: (error) => log.push(String(error))}, finishing: false, busy: false,
+        finish: () => {
+            log.push('finish');
+            return Promise.resolve();
+        }});
+    return {controller, view, log};
+};
+
+test('the list view shows the last words before an end_attempt of the same rule closes it', async() => {
+    const {controller, log} = ending('list', 1);
+    await controller.escapeOut([]);
+    assert.deepEqual(log, ['saying', 'said', 'finish']);
+    assert.equal(controller.finishing, false);
+    const room = ending('3d', 1);
+    await room.controller.escapeOut([]);
+    assert.deepEqual(room.log, ['finish'], 'the 3D room as before');
+});
+
+test('Finish pressed while the last words stand finishes once', async() => {
+    const {controller, log} = ending('list', 1000);
+    const over = controller.escapeOut([]);
+    controller.mode = null;
+    controller.view = null;
+    await over;
+    assert.ok(!log.includes('finish'), 'the button has done it');
 });

@@ -352,6 +352,8 @@ export const scriptedSource = (dialogue, options = {}) => {
         }
         return written.get(reply);
     };
+    // The title an ending has for the student, if its maker gave it one.
+    const titled = (way) => (typeof way.title === 'string' && way.title.trim() ? {title: fill(way.title.trim())} : {});
     // A turn as before, with shows and shown only where an item is in it (DESIGN-carry-and-show).
     const withItems = (out, shown) => {
         const shows = offered.map((r) => (typeof r.show === 'string' ? r.show : ''));
@@ -385,7 +387,7 @@ export const scriptedSource = (dialogue, options = {}) => {
         if (typeof way.end === 'string' && way.end) {
             current = null;
             offered = [];
-            return {text: '', gesture: '', replies: [], ending: way.end};
+            return {text: '', gesture: '', replies: [], ending: way.end, ...titled(way)};
         }
         return turn(way.next, '', false, passed);
     };
@@ -439,7 +441,7 @@ export const scriptedSource = (dialogue, options = {}) => {
             if (typeof reply.end === 'string' && reply.end) {
                 current = null;
                 offered = [];
-                return withItems({text: '', gesture: '', replies: [], ending: reply.end}, shown);
+                return withItems({text: '', gesture: '', replies: [], ending: reply.end, ...titled(reply)}, shown);
             }
             // Recorded before the next line opens: its replies may wait for it.
             count(reply.counts);

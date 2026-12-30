@@ -1021,6 +1021,27 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A zone and a meter can be hidden at the start, and shown and hidden by a rule.
+     */
+    public function test_cross_check_hides_zones_and_meters(): void {
+        $this->resetAfterTest();
+        $scene = ['id' => 'room-1', 'zones' => [['id' => 'cellar']], 'interactables' => []];
+        $graph = [
+            'hidden' => ['cellar', 'heat', 'nothing'],
+            'meters' => [['id' => 'heat', 'name' => 'Heat']],
+            'objectives' => [],
+            'rules' => [['id' => 'r-1', 'on' => ['on' => 'start'], 'actions' => [
+                ['do' => 'show', 'target' => 'cellar'],
+                ['do' => 'hide', 'target' => 'heat'],
+            ]]],
+        ];
+        $this->assertSame(
+            ['hidden[2] "nothing" is not an object or block in any room'],
+            editor_manager::cross_check([$scene], $graph, [])
+        );
+    }
+
+    /**
      * Asset kinds come from the file extension.
      */
     public function test_asset_kind(): void {
