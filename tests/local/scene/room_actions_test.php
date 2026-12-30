@@ -199,7 +199,7 @@ final class room_actions_test extends \advanced_testcase {
         $scene = self::scene();
         $scene['zones'][] = ['id' => 'lever-at-up', 'center' => [0, 0, 0], 'size' => [1, 1, 1]];
         $this->assertSame(
-            ['The id "lever-at-up" is what hands do with a thing of this room; nothing else in the room can have it'],
+            ['The id "lever-at-up" is what hands or body do in this room; nothing else in the room can have it'],
             scene_validator::validate($scene)
         );
     }
@@ -353,7 +353,7 @@ final class room_actions_test extends \advanced_testcase {
         $this->assertCount(1, scene_validator::validate($scene));
         $scene = self::carried([], ['id' => 'tray-level']);
         $this->assertSame(
-            ['The id "tray-level" is what hands do with a thing of this room; nothing else in the room can have it'],
+            ['The id "tray-level" is what hands or body do in this room; nothing else in the room can have it'],
             scene_validator::validate($scene)
         );
     }
