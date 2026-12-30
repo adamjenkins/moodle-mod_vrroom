@@ -106,6 +106,8 @@ final class host {
             }
             try {
                 $found = $brain->validate($character);
+                $known = $found ? self::without_newer($brain, $character) : $character;
+                $found = $known === $character ? $found : $brain->validate($known);
             } catch (\Throwable $e) {
                 debugging("vrroomcharacter_{$name} validate() failed: " . $e->getMessage(), DEBUG_DEVELOPER);
                 $found = [get_string('characterbrain_check_failed', 'mod_vrroom')];
@@ -117,6 +119,38 @@ final class host {
             }
         }
         return $errors;
+    }
+
+    /**
+     * A character without what its brain may be too old to know: what the person wants, unless the brain has a field for it
+     * (brain::editor_fields()), and a goal's right answer, which no brain uses. They stay in the room, and an older brain does
+     * not refuse it.
+     *
+     * @param brain $brain the brain
+     * @param array $character the character as stored
+     * @return array
+     */
+    private static function without_newer(brain $brain, array $character): array {
+        $own = $character[$brain->key()];
+        if (!is_array($own)) {
+            return $character;
+        }
+        $fields = array_filter(array_map(
+            fn($field) => is_array($field) ? self::clean_field($field) : null,
+            $brain->editor_fields()
+        ));
+        if (!in_array('wants', array_column($fields, 'type'), true)) {
+            unset($own['wants']);
+        }
+        if (is_array($own['goals'] ?? null)) {
+            foreach ($own['goals'] as $i => $goal) {
+                if (is_array($goal) && is_string($goal['right'] ?? null)) {
+                    unset($own['goals'][$i]['right']);
+                }
+            }
+        }
+        $character[$brain->key()] = $own;
+        return $character;
     }
 
     /**
@@ -484,7 +518,7 @@ final class host {
     }
 
     /** @var string[] Field types a brain's editor card may use (brain::editor_fields()). */
-    public const FIELD_TYPES = ['checkbox', 'number', 'text', 'textarea', 'select', 'goals'];
+    public const FIELD_TYPES = ['checkbox', 'number', 'text', 'textarea', 'select', 'goals', 'wants'];
 
     /**
      * The AI cards of the room editor's character panel: one per enabled brain, its fields checked (DESIGN
@@ -569,6 +603,10 @@ final class host {
                 // What the person says to lead to a goal: so many lines, each so long; 0 when the brain knows none.
                 $out['leads'] = min(10, max(0, (int)($field['leads'] ?? 0)));
                 $out['leadlength'] = min(1000, max(1, (int)($field['leadlength'] ?? 200)));
+                $out['default'] = [];
+                break;
+            case 'wants':
+                $out['maxlength'] = min(1000, max(1, (int)($field['maxlength'] ?? 300)));
                 $out['default'] = [];
                 break;
             default:

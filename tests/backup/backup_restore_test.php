@@ -712,7 +712,10 @@ final class backup_restore_test extends \advanced_testcase {
         $zone = $scene['zones'][0]['id'];
         $scene['characters'] = [['id' => 'guide', 'name' => 'Guide', 'directions' => true,
             'place' => ['position' => [0, 0, 0], 'yaw' => 0], 'dialogue' => ['start' => 'a',
-                'lines' => ['a' => ['text' => 'There.', 'gesture' => 'point', 'point' => $zone]]]]];
+                'lines' => ['a' => ['text' => 'There.', 'gesture' => 'point', 'point' => $zone]]],
+            // An AI card's right answer and wants come back too.
+            'ai' => ['enabled' => false, 'goals' => [['id' => 'g1', 'text' => 'Says how often', 'right' => 'twice a day']],
+                'wants' => [['text' => 'To go home.']]]]];
         $scene['places'] = [['id' => $zone, 'name' => 'The vase'], ['id' => 'guide', 'hide' => true]];
         $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
 

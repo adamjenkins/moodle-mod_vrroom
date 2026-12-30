@@ -36,6 +36,7 @@ Needs Moodle 5.3 (5.3.0 or later). Things that hands work, gestures, and menus a
   things are taken back without a message.
 - **Page up, Page down, Home and End on the slider of a machine:** a step that means something on that machine, such as ten pence or a
   quarter turn, and its two ends. A screen reader reads fractions as "1 sixth", not "0.167".
+- **What a person wants from a talk** has a field in the room editor, for people who talk with an AI. It needs the AI Characters plugin.
 
 ### Changed
 
@@ -67,6 +68,7 @@ Needs Moodle 5.3 (5.3.0 or later). Things that hands work, gestures, and menus a
   end of a conversation no longer shows an internal name.
 - The text about a jet engine's compressor in the turbofan simulation says which inlet it means.
 - The progress panel keeps the keyboard when it was opened with it; Tab began again at the start of the room.
+- In the people list of the room editor Tab goes on to the next field after a change.
 
 ### Known gaps
 

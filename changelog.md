@@ -51,6 +51,8 @@ and `shell` of the runtime.
   way without it). Home and End go to the ends, the same in every browser.
 - `words` on an output of a simulation: results of the pizza, the ribbons and the crank that are parts of a whole are read out in words
   (`saidReadout()` in `exhibitreadouts.js`); what is seen stays the figure.
+- The field type `wants` for character plugins (`brain::editor_fields()`, `host::FIELD_TYPES`, `editor_goals-lazy.js`): shown only where the
+  plugin offers it, kept in the room where it does not.
 
 ### Changed
 
@@ -87,6 +89,8 @@ and `shell` of the runtime.
   dropped. `announcer.js`: the banner closes itself.
 - The turbofan's text about the high-pressure compressor names the engine's inlet.
 - `panels.js`: the heading of the progress panel, which has the keyboard when the panel opens, is no longer replaced a moment later.
+- The people list of the room editor is drawn again only once the next field has the focus, so Tab after a change no longer leaves the list.
+- A character plugin that does not know `right` or `wants` no longer has the save of the room refused (`host::validate_character()`).
 
 ## [0.2.12] - 2026-12-29
 

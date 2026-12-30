@@ -843,6 +843,33 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A goal's right answer and what a person wants are saved, and come back as they were, also where the brain is too old to
+     * know them.
+     */
+    public function test_right_answer_and_wants_are_kept(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/vrroom/tests/fixtures/character/test_brain.php');
+        $fx = $this->setup_activity();
+        $card = ['enabled' => true, 'goals' => [['id' => 'g1', 'text' => 'Says how often', 'right' => 'twice a day']],
+            'wants' => [['text' => 'To go home.'], ['text' => 'A coffee.', 'opening' => 'a']]];
+        \vrroomcharacter_test\brain::reset();
+        \vrroomcharacter_test\brain::$check = fn($character) => isset($character['test']['wants'])
+            || isset($character['test']['goals'][0]['right']) ? ['Not known.'] : [];
+        \mod_vrroom\local\character\host::set_brains_for_testing(['test' => new \vrroomcharacter_test\brain()]);
+        try {
+            $document = $this->load_document($fx);
+            $document['scenes'][0]['characters'] = [['id' => 'c-ann', 'name' => 'Ann',
+                'place' => ['position' => [0, 0, 0], 'yaw' => 0], 'routine' => ['kind' => 'stand'],
+                'dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'Hello.']]], 'test' => $card]];
+            $this->save_document($fx, $document);
+            $this->assertSame($card, $this->load_document($fx)['scenes'][0]['characters'][0]['test']);
+        } finally {
+            \mod_vrroom\local\character\host::set_brains_for_testing(null);
+            \vrroomcharacter_test\brain::reset();
+        }
+    }
+
+    /**
      * File references must name files of this activity; a save keeps unused editor uploads.
      */
     public function test_file_references(): void {

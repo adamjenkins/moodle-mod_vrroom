@@ -112,15 +112,25 @@ abstract class brain {
      * draws and stores under key() on the character. Persona and goal are drawn by mod_vrroom itself whenever a brain
      * is enabled, so they are not listed here.
      *
-     * Each field: ['name' => key inside the brain's object, 'type' => 'checkbox'|'number'|'text'|'textarea'|'select'|'goals',
+     * Each field: ['name' => key inside the brain's object, 'type' => 'checkbox'|'number'|'text'|'textarea'|'select'|'goals'|
+     * 'wants',
      * 'label' => text, 'help' => optional text, 'default' => value, and by type: 'min'/'max' (number),
      * 'maxlength' (text, textarea), 'options' => value => label (select), 'max' and 'maxlength' (goals: most goals of a
-     * list, most characters of one)]. Labels and help are plain text in the user's language. Values are checked again by
+     * list, most characters of one; 'leads' and 'leadlength': most lines that lead to a goal, most characters
+     * of one; without 'leads' the editor has no field for them),
+     * 'maxlength' (wants)]. Labels and help are plain text in the user's language. Values are checked again by
      * validate() when the room is saved.
      *
      * The value of a field of type 'goals' is a list [['id' => string, 'text' => string, 'optional' => true (or missing),
-     * 'opening' => id of the line a talk opens with (or missing)]]; the key is missing while there is no list. The old goal
-     * text (the character's `goal`) is then no longer drawn on its own: it stands in the first row of a missing list.
+     * 'opening' => id of the line a talk opens with (or missing), 'leads' => string[] (or missing)]]; the key is
+     * missing while there is no list. The old goal text (the character's `goal`) is then no longer drawn on its own: it stands in
+     * the first row of a missing list.
+     *
+     * The value of a field of type 'wants' is a list [['text' => what the person wants from a talk, 'opening' => as for a
+     * goal (or missing)]]; the key is missing while there is none.
+     *
+     * A brain offers a type only when host::FIELD_TYPES has it. What it has no field for stays in the room, and
+     * validate() is asked again without it before a room is refused.
      *
      * @return array[] the fields in display order; empty = no card (the default)
      */

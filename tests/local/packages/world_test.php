@@ -263,6 +263,30 @@ final class world_test extends \advanced_testcase {
         $this->assert_world($second, $secondcontext);
     }
 
+    /**
+     * A goal's right answer and what a person wants go out with a world and come in with it.
+     */
+    public function test_right_answer_and_wants_round_trip(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $card = ['enabled' => false, 'goals' => [['id' => 'g1', 'text' => 'Says how often', 'right' => 'twice a day']],
+            'wants' => [['text' => 'To go home.'], ['text' => 'A coffee.', 'opening' => 'a']]];
+        $file = $this->world(null, function (array $scene) use ($card): array {
+            $scene['characters'] = [['id' => 'ann', 'name' => 'Ann', 'place' => ['position' => self::start(), 'yaw' => 0],
+                'dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'Hello.']]], 'ai' => $card]];
+            return $scene;
+        });
+        foreach (['first', 'second'] as $time) {
+            [$vrroom, $context] = $this->activity();
+            $result = world_importer::import($file, $vrroom, $context, 2, true);
+            $this->assertTrue($result['ok'], json_encode($result['errors']));
+            $people = array_merge(...array_column(instance_manager::get_scenes((int)$vrroom->id), 'characters'));
+            $this->assertSame([$card], array_column($people, 'ai'), $time);
+            $file = make_request_directory() . '/again.vrpack';
+            $this->assertTrue(world_exporter::export((int)$vrroom->id, $file)['ok']);
+        }
+    }
+
     public function test_world_with_a_pack_room_round_trips(): void {
         global $DB;
         // A world whose room is a room pack's (vrroomenv_rooms's Town square: a model with WebP textures) exports as

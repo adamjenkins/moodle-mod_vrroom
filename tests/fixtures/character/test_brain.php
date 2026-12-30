@@ -29,6 +29,9 @@ class brain extends \mod_vrroom\local\character\brain {
     /** @var string[] What validate() returns. */
     public static array $errors = [];
 
+    /** @var \Closure|null Given the character, what validate() returns; null = $errors. */
+    public static ?\Closure $check = null;
+
     /** @var array|null What launch_config() returns for a character whose key says enabled; null = scripted. */
     public static ?array $config = ['opening' => 'Next, please.', 'speech' => false];
 
@@ -63,6 +66,7 @@ class brain extends \mod_vrroom\local\character\brain {
      */
     public static function reset(): void {
         self::$errors = [];
+        self::$check = null;
         self::$config = ['opening' => 'Next, please.', 'speech' => false];
         self::$throws = false;
         self::$module = 'vrroomcharacter_test/source';
@@ -97,7 +101,7 @@ class brain extends \mod_vrroom\local\character\brain {
     }
 
     /**
-     * The errors set in $errors.
+     * What $check says, or the errors set in $errors.
      *
      * @param array $character the character
      * @return string[]
@@ -106,7 +110,7 @@ class brain extends \mod_vrroom\local\character\brain {
         if (self::$throws) {
             throw new \coding_exception('test brain fails');
         }
-        return self::$errors;
+        return self::$check ? (self::$check)($character) : self::$errors;
     }
 
     /**

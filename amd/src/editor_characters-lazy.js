@@ -54,7 +54,7 @@ import {ALONG, MAX_STOPS, addStop, dropTask, endingOf, moveStop, passBy, questio
 import {conditionPicker, registerAtom} from 'mod_vrroom/editor_conditions-lazy';
 import {forgetEndings, forgetPerson} from 'mod_vrroom/editor_houserules-lazy';
 import {talkReferences} from 'mod_vrroom/editor_layout-lazy';
-import {forgetTalks, goalRows, withGoals} from 'mod_vrroom/editor_goals-lazy';
+import {forgetTalks, goalRows, wantsField, withGoals, withWant} from 'mod_vrroom/editor_goals-lazy';
 import {idsOf, needsTarget} from 'vrroomruntime_builtin/actions';
 import {placeOf} from 'vrroomruntime_builtin/characters';
 import {ROUND_ACTS} from 'vrroomruntime_builtin/roundmoves';
@@ -2218,6 +2218,34 @@ export const init = (region, model, context, deps) => {
     }});
 
     /**
+     * Store a list of a person's AI card; an empty one is no list.
+     *
+     * @param {Object} c The person.
+     * @param {Object} brain The brain {key}.
+     * @param {Object} f The field {name}.
+     * @param {Object} defaults The defaults of the brain's other fields, stored with the card's first change.
+     * @param {Function} make Given the list as stored, the new one.
+     * @returns {boolean} Whether anything changed.
+     */
+    const storeList = (c, brain, f, defaults, make) => change(str.editorcharacters, (characters) => {
+        const person = characters.find((x) => x.id === c.id);
+        if (!person) {
+            return false;
+        }
+        const now = person[brain.key];
+        const own = Object.assign({}, defaults, now && typeof now === 'object' && !Array.isArray(now) ? now : {});
+        const list = make(own[f.name]);
+        if (list.length) {
+            own[f.name] = list;
+        } else {
+            delete own[f.name];
+        }
+        person[brain.key] = own;
+        withFallback(person);
+        return true;
+    });
+
+    /**
      * A brain's field of type "goals": the person's goal list (editor_goals). With no goal left the list goes.
      *
      * @param {Object} c The person.
@@ -2237,24 +2265,32 @@ export const init = (region, model, context, deps) => {
         list: (c[brain.key] || {})[f.name],
         old: c.goal,
         lines: (c.dialogue || {}).lines,
-        store: (opening, rows) => change(str.editorcharacters, (characters) => {
-            const person = characters.find((x) => x.id === c.id);
-            if (!person) {
-                return false;
-            }
-            const now = person[brain.key];
-            const own = Object.assign({}, defaults, now && typeof now === 'object' && !Array.isArray(now) ? now : {});
-            const list = withGoals(own[f.name], opening, rows);
-            if (list.length) {
-                own[f.name] = list;
-            } else {
-                delete own[f.name];
-            }
-            person[brain.key] = own;
-            withFallback(person);
-            return true;
-        }),
+        store: (opening, rows) => storeList(c, brain, f, defaults, (list) => withGoals(list, opening, rows)),
     });
+
+    /**
+     * A brain's field of type "wants": what the person wants from the talks (editor_goals).
+     *
+     * @param {Object} c The person.
+     * @param {Object} brain The brain {key, fields}.
+     * @param {Object} f The field {name, label, help, maxlength}.
+     * @param {Object} defaults As goalsField().
+     * @returns {HTMLElement}
+     */
+    const wishes = (c, brain, f, defaults) => {
+        const own = c[brain.key] || {};
+        return wantsField({
+            key: `${c.id}|${brain.key}|${f.name}`,
+            label: f.label,
+            help: f.help,
+            maxlength: Number(f.maxlength) || 300,
+            list: own[f.name],
+            goals: own[(brain.fields.find((one) => one.type === 'goals') || {}).name],
+            lines: (c.dialogue || {}).lines,
+            str: str,
+            store: (opening, text) => storeList(c, brain, f, defaults, (list) => withWant(list, opening, text)),
+        });
+    };
 
     /**
      * A person's AI card: persona and goal, and each enabled character brain's own fields (context.info.brains, from
@@ -2292,7 +2328,9 @@ export const init = (region, model, context, deps) => {
             wrap.className = 'd-flex align-items-start w-100';
             const labelled = field(label, box);
             labelled.classList.add('flex-grow-1');
-            wrap.append(labelled, helpFor(label, hint));
+            const help = helpFor(label, hint);
+            help.dataset.key = `${c.id}|${key}|help`;
+            wrap.append(labelled, help);
             return wrap;
         };
         card.append(area('persona', str.editorcharacterpersona, str.editorcharacterpersona_help));
@@ -2302,8 +2340,8 @@ export const init = (region, model, context, deps) => {
         brains.forEach((brain) => {
             const own = c[brain.key] && typeof c[brain.key] === 'object' ? c[brain.key] : {};
             const defaults = {};
-            // Never a goal list: an empty one is no list.
-            brain.fields.filter((f) => f.type !== 'goals').forEach((f) => {
+            // Never a list: an empty one is no list.
+            brain.fields.filter((f) => !['goals', 'wants'].includes(f.type)).forEach((f) => {
                 defaults[f.name] = f.default;
             });
             const group = document.createElement('fieldset');
@@ -2316,6 +2354,10 @@ export const init = (region, model, context, deps) => {
             brain.fields.forEach((f) => {
                 if (f.type === 'goals') {
                     group.append(goalsField(c, brain, f, defaults));
+                    return;
+                }
+                if (f.type === 'wants') {
+                    group.append(wishes(c, brain, f, defaults));
                     return;
                 }
                 const now = Object.prototype.hasOwnProperty.call(own, f.name) ? own[f.name] : f.default;
@@ -2398,18 +2440,31 @@ export const init = (region, model, context, deps) => {
     };
     window.addEventListener('pointerup', released);
     window.addEventListener('pointercancel', released);
+    // The same with the Tab key: a field says it changed before the next one has the focus, and would take that one away.
+    let changing = false;
+    region.addEventListener('change', () => {
+        changing = true;
+        window.setTimeout(() => {
+            changing = false;
+            if (waiting) {
+                refresh();
+            }
+        }, 0);
+    }, true);
 
     const refresh = () => {
-        waiting = pressed;
-        if (!ready || pressed) {
+        waiting = pressed || changing;
+        if (!ready || waiting) {
             return;
         }
         const scene = sceneNow();
         const env = scene && scene.environment;
         const pack = env && env.type === 'pack';
-        // The field that had the focus gets it back after the list is drawn again (data-key).
-        const focused = region.contains(document.activeElement) && document.activeElement.dataset
-            ? document.activeElement.dataset.key : '';
+        // The field that had the focus gets it back after the list is drawn again (data-key; a help icon's is its place's).
+        const active = region.contains(document.activeElement) ? document.activeElement : null;
+        const held = active && !(active.dataset && active.dataset.key) && active.closest
+            ? active.closest('[data-key]') : active;
+        const focused = held && held.dataset ? held.dataset.key : '';
         region.classList.toggle('d-none', !pack);
         region.replaceChildren();
         if (!pack) {
@@ -2651,7 +2706,7 @@ export const init = (region, model, context, deps) => {
         if (focused) {
             const again = region.querySelector(`[data-key="${CSS.escape(focused)}"]`);
             if (again) {
-                again.focus();
+                (again.querySelector('.help-icon') || again).focus();
             }
         }
     };

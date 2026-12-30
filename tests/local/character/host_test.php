@@ -861,6 +861,7 @@ final class host_test extends \advanced_testcase {
             ['name' => 'goals', 'type' => 'goals', 'label' => 'Goals', 'max' => 99, 'maxlength' => 120, 'default' => 'x',
                 'leads' => 3],
             ['name' => 'few', 'type' => 'goals', 'max' => 0, 'maxlength' => 5000],
+            ['name' => 'wants', 'type' => 'wants', 'label' => 'Wants', 'maxlength' => 300, 'default' => 'x'],
             ['name' => 'Bad Name', 'type' => 'text'],
             ['name' => 'colour', 'type' => 'colour'],
             ['name' => 'empty', 'type' => 'select', 'options' => []],
@@ -869,10 +870,10 @@ final class host_test extends \advanced_testcase {
         $this->assertCount(1, $cards);
         $this->assertSame('test', $cards[0]['key']);
         $this->assertSame(
-            ['enabled', 'effort', 'voice', 'opening', 'goals', 'few'],
+            ['enabled', 'effort', 'voice', 'opening', 'goals', 'few', 'wants'],
             array_column($cards[0]['fields'], 'name')
         );
-        [$enabled, $effort, $voice, $opening, $goals, $few] = $cards[0]['fields'];
+        [$enabled, $effort, $voice, $opening, $goals, $few, $wants] = $cards[0]['fields'];
         $this->assertTrue($enabled['default']);
         $this->assertSame(0, $effort['default']);
         $this->assertSame(50, $effort['max']);
@@ -886,6 +887,10 @@ final class host_test extends \advanced_testcase {
             $goals
         );
         $this->assertSame([1, 1000, 0], [$few['max'], $few['maxlength'], $few['leads']]);
+        $this->assertSame(
+            ['name' => 'wants', 'type' => 'wants', 'label' => 'Wants', 'help' => '', 'maxlength' => 300, 'default' => []],
+            $wants
+        );
 
         host::set_brains_for_testing(['test' => [new test_brain(), false]]);
         $this->assertSame([], host::editor_cards(), 'switched off, no card');
@@ -983,16 +988,49 @@ final class host_test extends \advanced_testcase {
     }
 
     /**
+     * A brain older than a goal's right answer and a person's wants does not refuse them; one with a field for the wants is
+     * asked about them, and what else is wrong is still said.
+     */
+    public function test_an_older_brain_does_not_refuse_newer_keys(): void {
+        test_brain::$check = function (array $character): array {
+            $goals = $character['test']['goals'] ?? [];
+            return array_merge(
+                array_key_exists('wants', $character['test']) ? ['wants?'] : [],
+                array_filter($goals, fn($goal) => array_key_exists('right', $goal)) ? ['right?'] : [],
+                array_filter($goals, fn($goal) => $goal['text'] === '') ? ['Empty goal.'] : []
+            );
+        };
+        $character = self::character(['test' => [
+            'enabled' => true,
+            'goals' => [['id' => 'g1', 'text' => 'Says how often', 'right' => 'twice a day']],
+            'wants' => [['text' => 'To go home.']],
+        ]]);
+        test_brain::$fields = [['name' => 'goals', 'type' => 'goals', 'leads' => 3]];
+        $this->assertSame([], host::validate_character($character, 'c'));
+
+        $broken = $character;
+        $broken['test']['goals'][] = ['id' => 'g2', 'text' => ''];
+        $this->assertSame(['c: Empty goal.'], host::validate_character($broken, 'c'));
+
+        test_brain::$fields = [
+            ['name' => 'goals', 'type' => 'goals'],
+            ['name' => 'wants', 'type' => 'wants'],
+        ];
+        $this->assertSame(['c: wants?'], host::validate_character($character, 'c'));
+    }
+
+    /**
      * Goals and last lines are kept in the room as they are, and never reach the viewer: also not from the key of a brain
      * that is not installed here, which stays in the room.
      */
     public function test_goals_are_kept_and_never_sent(): void {
         $lists = [
             'goals' => [
-                ['id' => 'g1', 'text' => 'Asks about the tray'],
+                ['id' => 'g1', 'text' => 'Asks about the tray', 'right' => 'tray nine'],
                 ['id' => 'g2', 'text' => 'Says thanks', 'optional' => true, 'opening' => 'hello'],
             ],
             'closing' => [['text' => 'The key is under the mat.', 'opening' => 'hello']],
+            'wants' => [['text' => 'An empty queue.']],
         ];
         $character = self::character([
             'test' => ['enabled' => true] + $lists,
@@ -1002,6 +1040,7 @@ final class host_test extends \advanced_testcase {
         $scene = instance_manager::get_scenes((int)$fx->vrroom->id)[0];
         $this->assertSame($lists['goals'], $scene['characters'][0]['test']['goals']);
         $this->assertSame($lists['closing'], $scene['characters'][0]['elsewhere']['closing']);
+        $this->assertSame($lists['wants'], $scene['characters'][0]['test']['wants']);
         $this->assertSame([], host::validate_character($character, 'characters[0]'));
 
         $sent = $this->launched_character($fx);
@@ -1010,5 +1049,7 @@ final class host_test extends \advanced_testcase {
         $json = json_encode($sent);
         $this->assertStringNotContainsString('Asks about the tray', $json);
         $this->assertStringNotContainsString('under the mat', $json);
+        $this->assertStringNotContainsString('tray nine', $json);
+        $this->assertStringNotContainsString('An empty queue', $json);
     }
 }

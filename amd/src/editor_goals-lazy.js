@@ -20,6 +20,7 @@
  *
  * An entry with an "opening" (the id of the line a talk opens with) belongs to that talk of the person's: those stand in
  * a group of their own under that line's words, so an edit never mixes two lists. What an entry holds besides is kept.
+ * What the person wants from a talk (a field of type "wants") is a list of the same kind: [{text, opening?}].
  * A person who has an old goal text and no list sees that text in the first row; it is stored as a list only when the
  * teacher changes the rows. Empty rows are never stored: they live here, with the rows as the form shows them.
  *
@@ -102,6 +103,26 @@ export const withGoals = (list, opening, rows) => {
     const before = at < 0 ? last : old.slice(0, at).filter((entry) => !mine(entry)).length;
     return others.slice(0, before).concat(own, others.slice(before));
 };
+
+/**
+ * What the person wants from one talk.
+ *
+ * @param {*} list The stored list (anything else is no list).
+ * @param {string} opening The line the talk opens with, or ''.
+ * @returns {string}
+ */
+export const wantOf = (list, opening) => textOf(goalsOf(list, opening)[0] || {});
+
+/**
+ * The list with what the person wants from one talk replaced; empty words take it out.
+ *
+ * @param {*} list The stored list.
+ * @param {string} opening The line the talk opens with, or ''.
+ * @param {string} text What they want.
+ * @returns {Object[]}
+ */
+export const withWant = (list, opening, text) => withGoals(list, opening,
+    [Object.assign({}, goalsOf(list, opening)[0], {text: text.trim()}, opening ? {opening: opening} : {})]);
 
 /**
  * A new goal's id: g and 8 hexadecimal digits.
@@ -404,4 +425,42 @@ export const goalRows = (deps) => {
     };
 
     return {field: field};
+};
+
+/**
+ * What a person wants from their talks: one box for every talk, and one for each talk with goals or wishes of its own.
+ *
+ * @param {Object} o {key: the field's name in data-key, label, help, maxlength, list: the stored list, goals: the person's
+ *     goal list, lines: the conversation's lines by id, str: the strings, store(opening, text)}
+ * @returns {HTMLElement}
+ */
+export const wantsField = (o) => {
+    const lines = isObject(o.lines) ? o.lines : {};
+    const openings = [o.goals, o.list].flatMap((list) => (Array.isArray(list) ? list : []).map(openingOf));
+    const box = el('div', 'w-100 mb-2 vrroom-editor-wants');
+    Array.from(new Set([''].concat(openings))).forEach((opening) => {
+        const words = String((lines[opening] || {}).text || '').trim() || opening;
+        const label = opening === '' ? o.label : o.str.editorgoalsopening
+            .replace('{$a}', () => (words.length > HEADING ? words.slice(0, HEADING - 1) + '…' : words));
+        const wrap = el('div', 'd-flex align-items-start w-100' + (opening === '' ? '' : ' border-start ps-2'));
+        const labelled = el('label', 'd-flex flex-column small flex-grow-1 mb-1');
+        const input = el('textarea', 'form-control form-control-sm');
+        input.rows = 2;
+        input.maxLength = o.maxlength;
+        input.value = wantOf(o.list, opening);
+        input.dataset.key = `${o.key}|${opening}`;
+        if (opening !== '') {
+            input.setAttribute('aria-label', `${o.label}: ${label}`);
+        }
+        input.addEventListener('change', () => o.store(opening, input.value));
+        labelled.append(el('span', '', label), input);
+        wrap.append(labelled);
+        if (opening === '' && o.help) {
+            const help = helpFor(o.label, o.help);
+            help.dataset.key = `${o.key}|help`;
+            wrap.append(help);
+        }
+        box.append(wrap);
+    });
+    return box;
 };

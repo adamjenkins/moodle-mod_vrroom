@@ -259,6 +259,65 @@ test('the lines that lead to a goal: one a line, kept with the goal, only so man
     assert.deepEqual(without.goals()[0].leads, ['My hands are shaking.'], 'kept all the same');
 });
 
+test('a goal\'s right answer, which has no field, is kept', async() => {
+    const goals = [{id: 'g1', text: 'Says how often', right: 'twice a day'}];
+    const e = await editor({ai: {enabled: true, goals: goals}});
+    e.write(e.texts()[0], 'Says when');
+    assert.deepEqual(e.goals()[0], {id: 'g1', text: 'Says when', right: 'twice a day'});
+});
+
+test('bug: Tab after a change goes to the next field: the list is drawn again once that one has the focus', async() => {
+    const e = await editor({ai: {goals: [{id: 'g1', text: 'Asks'}]}});
+    const next = e.key('|g1|optional');
+    document.activeElement = null;
+    e.region.fire('change');
+    e.write(e.texts()[0], 'Asks when');
+    assert.equal(e.goals()[0].text, 'Asks when');
+    assert.equal(e.key('|g1|optional') === next, true, 'the next field is gone before it has the focus');
+    document.activeElement = next;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(e.key('|g1|optional') === next, false, 'the list was not drawn again');
+    assert.equal(document.activeElement === e.key('|g1|optional'), true);
+});
+
+test('bug: a help icon keeps the focus when what was typed before it draws the list again', async() => {
+    const WANTS = {name: 'wants', type: 'wants', label: 'Wants', help: 'What they are after.', maxlength: 50};
+    const e = await editor({ai: {goals: [{id: 'g1', text: 'Asks'}]}}, [GOALS, WANTS]);
+    for (const [field, help] of [['c1|persona', 'c1|persona|help'], ['c1|ai|wants|', 'c1|ai|wants|help']]) {
+        const place = e.key(help);
+        const icon = make('a');
+        icon.closest = () => place;
+        place.append(icon);
+        document.activeElement = icon;
+        e.write(e.key(field), 'Something');
+        assert.notEqual(document.activeElement === icon, true, 'the list was not drawn again');
+        assert.equal((document.activeElement || {dataset: {}}).dataset.key, e.key(help).dataset.key);
+    }
+});
+
+test('what a person wants: a box for every talk and one for a talk of its own; no field where the brain knows none', async() => {
+    const WANTS = {name: 'wants', type: 'wants', label: 'Wants', help: 'What they are after.', maxlength: 50, default: []};
+    const goals = [{id: 'g1', text: 'Asks'}, {id: 'g2', text: 'Tells', opening: 'l2'}];
+    const e = await editor({ai: {goals: goals}}, [GOALS, WANTS]);
+    assert.equal(e.key('c1|ai|wants|').maxLength, 50);
+    e.write(e.key('c1|ai|wants|'), ' To go home. ');
+    assert.deepEqual(e.person().ai.wants, [{text: 'To go home.'}]);
+    e.write(e.key('c1|ai|wants|l2'), 'A coffee.');
+    assert.deepEqual(e.person().ai.wants, [{text: 'To go home.'}, {text: 'A coffee.', opening: 'l2'}]);
+    assert.equal(e.key('c1|ai|wants|l2').attributes['aria-label'], 'Wants: When the talk opens with "You again!"');
+    assert.deepEqual(e.goals(), goals);
+    e.write(e.key('c1|ai|wants|'), '');
+    assert.deepEqual(e.person().ai.wants, [{text: 'A coffee.', opening: 'l2'}]);
+    e.write(e.key('c1|ai|wants|l2'), ' ');
+    assert.ok(!('wants' in e.person().ai), 'an empty list is no list');
+
+    const wants = [{text: 'To go home.'}];
+    const without = await editor({ai: {goals: goals, wants: wants}});
+    assert.equal(without.key('c1|ai|wants|'), undefined);
+    without.write(without.texts()[0], 'Asks when');
+    assert.deepEqual(without.person().ai.wants, wants, 'kept all the same');
+});
+
 test('the card of somebody who talks, of somebody silent, and of a walker with something to do at each point', async() => {
     const e = await editor({routine: {kind: 'patrol', points: [[0, 0, 0], [1, 0, 1]], pause: 4}});
     assert.equal(e.key('c1|talks').checked, true);
