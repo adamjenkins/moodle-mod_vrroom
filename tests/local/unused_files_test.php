@@ -458,7 +458,13 @@ final class unused_files_test extends \advanced_testcase {
      */
     public function test_subplugin_tables_name_no_files(): void {
         // Looked at: none of them names a package (pkg<id>) or an editor upload.
-        $lookedat = ['vrroomruntime_builtin_signals.payload', 'vrroomcharacter_ai_turn.text', 'vrroomcharacter_ai_goal.quote'];
+        $lookedat = [
+            'vrroomruntime_builtin_signals.payload',
+            'vrroomcharacter_ai_turn.text',
+            'vrroomcharacter_ai_turn.said',
+            'vrroomcharacter_ai_turn.lost',
+            'vrroomcharacter_ai_goal.quote',
+        ];
         $found = [];
         foreach (array_keys(\core_component::get_subplugins('mod_vrroom')) as $type) {
             foreach (\core_component::get_plugin_list($type) as $dir) {
