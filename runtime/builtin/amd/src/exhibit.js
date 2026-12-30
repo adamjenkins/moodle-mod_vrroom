@@ -3055,6 +3055,51 @@ export const createExhibits = (THREE, env) => {
     let glide = null;
 
     /**
+     * What a simulation's module says of its follow view now.
+     *
+     * @param {Object} x The exhibit, its simulation loaded.
+     * @returns {Object|null} viewpoint()'s, in the exhibit's frame
+     */
+    const viewpointNow = (x) => x.sim.run.viewpoint(simAcc(x, x.record.sim, clockAt(x.record, x.ex.time.loop, Date.now())),
+        x.record.sim.values);
+
+    /**
+     * What a view is held on, in the world: a turning body's centre and turn (the pin), and what the view is held to.
+     *
+     * @param {Object} x The exhibit.
+     * @param {Object} vp Its module's viewpoint().
+     * @param {Function} world A point of the exhibit's frame → [x, y, z] in the world.
+     * @returns {Object|null} {centre, turn, lock}
+     */
+    const worldBody = (x, vp, world) => {
+        if (!vp.body || !Array.isArray(vp.body.centre) || !Array.isArray(vp.body.turn) || vp.body.turn.length !== 4) {
+            return null;
+        }
+        const turn = new THREE.Quaternion();
+        x.sim.parent.getWorldQuaternion(turn);
+        turn.multiply(new THREE.Quaternion(...vp.body.turn.map(Number)).normalize());
+        return {centre: world(vp.body.centre), turn: [turn.x, turn.y, turn.z, turn.w], lock: vp.body.lock === 1 ? 1 : 0};
+    };
+
+    /**
+     * A module's viewpoint() in the world.
+     *
+     * @param {Object} x The exhibit.
+     * @param {Object} vp What the module says.
+     * @returns {Object} As carryNow()'s, its glide aside
+     */
+    const worldView = (x, vp) => {
+        x.sim.parent.updateWorldMatrix(true, false);
+        const world = (p) => new THREE.Vector3(p[0], p[1], p[2]).applyMatrix4(x.sim.parent.matrixWorld).toArray();
+        const up = vp.up ? new THREE.Vector3(vp.up[0], vp.up[1], vp.up[2]).transformDirection(x.sim.parent.matrixWorld).toArray()
+            : null;
+        // (On the ground of a small globe a head that moves would be inside it: a module may say where the eyes are then.)
+        const worn = typeof env.isXr === 'function' && env.isXr() && vp.headset;
+        return {position: world(worn || vp.position), look: vp.look ? world(vp.look) : null, up: up,
+            anchor: vp.orbit && vp.anchor ? world(vp.anchor) : null, id: `${x.id}:${vp.kind || 0}`, body: worldBody(x, vp, world)};
+    };
+
+    /**
      * Where a simulation's follow view carries the visitor now (build sheet contract C3): the first exhibit whose module
      * offers viewpoint() and whose own (local) follow choice is not free flight.
      *
@@ -3069,8 +3114,7 @@ export const createExhibits = (THREE, env) => {
             if (found || !x.sim || !x.record.sim || typeof x.sim.run.viewpoint !== 'function' || !x.group.visible) {
                 return;
             }
-            const t = clockAt(x.record, x.ex.time.loop, Date.now());
-            const vp = x.sim.run.viewpoint(simAcc(x, x.record.sim, t), x.record.sim.values);
+            const vp = viewpointNow(x);
             if (vp && x.letgone === (vp.kind || 0)) {
                 return;
             }
@@ -3078,26 +3122,7 @@ export const createExhibits = (THREE, env) => {
             if (!vp) {
                 return;
             }
-            x.sim.parent.updateWorldMatrix(true, false);
-            const world = (p) => {
-                const v = new THREE.Vector3(p[0], p[1], p[2]).applyMatrix4(x.sim.parent.matrixWorld);
-                return [v.x, v.y, v.z];
-            };
-            const up = vp.up ? new THREE.Vector3(vp.up[0], vp.up[1], vp.up[2]).transformDirection(x.sim.parent.matrixWorld)
-                : null;
-            // (On the ground of a small globe a head that moves would be inside it: a module may say where the eyes are then.)
-            const worn = typeof env.isXr === 'function' && env.isXr() && vp.headset;
-            found = {position: world(worn || vp.position), look: vp.look ? world(vp.look) : null,
-                up: up ? [up.x, up.y, up.z] : null,
-                anchor: vp.orbit && vp.anchor ? world(vp.anchor) : null, id: `${x.id}:${vp.kind || 0}`, body: null};
-            if (vp.body && Array.isArray(vp.body.centre) && Array.isArray(vp.body.turn) && vp.body.turn.length === 4) {
-                // Held on a turning body (the pin): its centre and turn in the world, and what the view is held to.
-                const turn = new THREE.Quaternion();
-                x.sim.parent.getWorldQuaternion(turn);
-                turn.multiply(new THREE.Quaternion(...vp.body.turn.map(Number)).normalize());
-                found.body = {centre: world(vp.body.centre), turn: [turn.x, turn.y, turn.z, turn.w],
-                    lock: vp.body.lock === 1 ? 1 : 0};
-            }
+            found = worldView(x, vp);
         });
         if (!found) {
             glide = null;
@@ -3145,8 +3170,7 @@ export const createExhibits = (THREE, env) => {
         if (index >= 0) {
             changeSim(x, index, x.sim.module.letGo(x.record.sim.values)[index], true);
         } else {
-            const t = clockAt(x.record, x.ex.time.loop, Date.now());
-            x.letgone = x.sim.run.viewpoint(simAcc(x, x.record.sim, t), x.record.sim.values).kind || 0;
+            x.letgone = viewpointNow(x).kind || 0;
         }
     };
 
@@ -3165,14 +3189,12 @@ export const createExhibits = (THREE, env) => {
     };
 
     /**
-     * What the exhibit at hand offers on the hand's board in a headset (exhibitboard.js): the one that carries the visitor, else
-     * the nearest they stand by.
+     * The nearest exhibit the visitor stands by, or undefined.
      *
-     * @param {number[]} head Where the visitor's head is [x, y, z].
-     * @returns {Object|null} {id, title, entries}
+     * @param {number[]} head Where their head is [x, y, z].
+     * @returns {Object|undefined}
      */
-    const boardAt = (head) => {
-        const carrying = carrier();
+    const nearestTo = (head) => {
         const at = new THREE.Vector3();
         const near = (x) => {
             x.group.getWorldPosition(at);
@@ -3181,35 +3203,85 @@ export const createExhibits = (THREE, env) => {
             const beside = Math.hypot(head[0] - at.x, head[2] - at.z) - wide / 2;
             return Math.abs(head[1] - at.y) <= Math.max(AT_HAND[1], wide / 2) && beside <= AT_HAND[0] ? beside : Infinity;
         };
-        const x = carrying || Array.from(exhibits.values()).filter((one) => one.group.visible)
+        return Array.from(exhibits.values()).filter((one) => one.group.visible)
             .map((one) => ({one: one, far: near(one)})).filter(({far}) => far < Infinity)
             .sort((a, b) => a.far - b.far).map(({one}) => one)[0];
+    };
+
+    /**
+     * An exhibit's simulation, as its board is told of it (exhibitboard.js boardOf()).
+     *
+     * @param {Object} x The exhibit.
+     * @returns {Object} {params, actions, values, view, free, offered}
+     */
+    const boardSim = (x) => {
+        const sim = x.sim && x.record.sim ? x.ex.sim : null;
+        const view = viewParam(x);
+        return {params: sim ? sim.params : [], actions: sim && Array.isArray(sim.actions) ? sim.actions : [],
+            values: sim ? x.simshown || x.record.sim.values : [], view: view.index, free: view.free,
+            offered: counting(x, 'offers')};
+    };
+
+    /**
+     * Its clock, with the moments there are as it is set now.
+     *
+     * @param {Object} x The exhibit.
+     * @returns {Object|null} {speeds, markers}
+     */
+    const boardTime = (x) => {
+        const {time} = x.ex;
+        if (!time) {
+            return null;
+        }
+        const now = bySim(x) && x.sim && x.record.sim ? Object.keys(x.sim.module.moments(x.record.sim.values)) : null;
+        const markers = time.clips.length || time.bysim ? time.markers || [] : [];
+        return {speeds: time.speeds, markers: markers.filter((m) => !now || now.includes(m.id))};
+    };
+
+    /**
+     * Its readouts that count as it is set now, with their values.
+     *
+     * @param {Object} x The exhibit.
+     * @returns {Object[]}
+     */
+    const boardReadouts = (x) => {
+        const shows = counting(x, 'shows');
+        return x.gauges.values(timeOf(x, Date.now()))
+            .filter((v) => !shows || shows.includes((x.ex.readouts.find((r) => r.id === v.id) || {}).output));
+    };
+
+    /**
+     * What its board's buttons do.
+     *
+     * @param {Object} x The exhibit.
+     * @returns {Object}
+     */
+    const boardActs = (x) => {
+        const mask = (field, i) => change(x, {[field]: withBit(x.record[field] || 0, i, !hasBit(x.record[field] || 0, i))});
+        return {letGo: letGo, change: (fields) => change(x, fields), set: (i, value) => changeSim(x, i, value, true),
+            action: (id) => actSim(x, id), moment: (marker) => goMoment(x, marker), layer: (i) => mask('layers', i),
+            xray: (i) => mask('xray', i), strip: (action) => act(x, action), part: (i) => readPart(x, i),
+            readout: (id) => readReadout(x, id), follow: (on) => CHANGES.follow(x, {checked: on})};
+    };
+
+    /**
+     * What the exhibit at hand offers on the hand's board in a headset (exhibitboard.js): the one that carries the visitor, else
+     * the nearest they stand by.
+     *
+     * @param {number[]} head Where the visitor's head is [x, y, z].
+     * @returns {Object|null} {id, title, entries}
+     */
+    const boardAt = (head) => {
+        const carrying = carrier();
+        const x = carrying || nearestTo(head);
         if (!x || !boardwords || !strings.sections) {
             return null;
         }
-        const sim = x.sim && x.record.sim ? x.ex.sim : null;
-        const {values} = x.record.sim || {values: []};
-        const view = viewParam(x);
-        const time = x.ex.time;
-        const now = time && bySim(x) && sim ? Object.keys(x.sim.module.moments(values)) : null;
-        const markers = time && (time.clips.length || time.bysim) ? time.markers || [] : [];
-        const shows = counting(x, 'shows');
-        const counts = (v) => !shows || shows.includes((x.ex.readouts.find((r) => r.id === v.id) || {}).output);
-        const mask = (field, i) => change(x, {[field]: withBit(x.record[field] || 0, i, !hasBit(x.record[field] || 0, i))});
-        const entries = boardOf({
-            id: x.id, about: x.ex.about || '', carried: x === carrying, record: x.record,
-            time: time ? {speeds: time.speeds, markers: markers.filter((m) => !now || now.includes(m.id))} : null,
-            params: sim ? sim.params : [], actions: sim && Array.isArray(sim.actions) ? sim.actions : [],
-            values: sim ? x.simshown || values : [], view: view.index, free: view.free, offered: counting(x, 'offers'),
-            layers: x.ex.layers || [], cut: x.ex.cut, explode: x.ex.explode, inside: x.ex.inside, parts: x.parts,
-            readouts: x.gauges.values(timeOf(x, Date.now())).filter(counts), tools: (name) => offers(x, name),
+        const entries = boardOf({...boardSim(x), id: x.id, about: x.ex.about || '', carried: x === carrying, record: x.record,
+            time: boardTime(x), layers: x.ex.layers || [], cut: x.ex.cut, explode: x.ex.explode, inside: x.ex.inside,
+            parts: x.parts, readouts: boardReadouts(x), tools: (name) => offers(x, name),
             presenter: env.live && x.item.follow !== false ? x.following : null,
-        }, {
-            letGo: letGo, change: (fields) => change(x, fields), set: (i, value) => changeSim(x, i, value, true),
-            action: (id) => actSim(x, id), moment: (marker) => goMoment(x, marker), layer: (i) => mask('layers', i),
-            xray: (i) => mask('xray', i), strip: (action) => act(x, action), part: (i) => readPart(x, i),
-            readout: (id) => readReadout(x, id), follow: (on) => CHANGES.follow(x, {checked: on}),
-        }, Object.assign({sections: strings.sections}, boardwords));
+        }, boardActs(x), Object.assign({sections: strings.sections}, boardwords));
         return {id: x.id, title: x.ex.title || x.item.name || '', entries: entries};
     };
 

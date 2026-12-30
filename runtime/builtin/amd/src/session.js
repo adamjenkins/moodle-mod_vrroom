@@ -202,6 +202,19 @@ const hintMap = (hints) => {
 };
 
 /**
+ * How far an objective is: the server's word when nothing here is newer than it, or when it is further along.
+ *
+ * @param {Object} loc Local objective state.
+ * @param {Object|undefined} srv Server objective state.
+ * @param {boolean} fresh Whether no local event is newer than the server's state.
+ * @returns {Object} {status, earned}
+ */
+const furtherAlong = (loc, srv, fresh) => {
+    const far = srv && (fresh || RANK[srv.status] > RANK[loc.status]) ? srv : loc;
+    return {status: far.status, earned: Number(far.earned) || 0};
+};
+
+/**
  * Hint counts of an objective, merging the local and server state.
  *
  * @param {Object} def Objective definition (from the graph).
@@ -715,13 +728,8 @@ class Session {
                 return;
             }
             const loc = (local.objectives && local.objectives[def.id]) || {status: 'locked', earned: 0};
-            let status = loc.status;
-            let earnedhere = Number(loc.earned) || 0;
             const srv = serverobjectives[def.id];
-            if (srv && (this.serverfresh || RANK[srv.status] > RANK[status])) {
-                status = srv.status;
-                earnedhere = Number(srv.earned) || 0;
-            }
+            const {status, earned: earnedhere} = furtherAlong(loc, srv, this.serverfresh);
             // An optional task a rule has withdrawn counts no points while it is open.
             const points = withdrawn.has(String(def.id)) ? 0 : Number(def.points) || 0;
             const required = !!def.required;

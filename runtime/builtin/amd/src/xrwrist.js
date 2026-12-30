@@ -37,6 +37,9 @@ const TURNED = 0.9;
 /** Its size there, further from the eyes than a wrist is. */
 const SIZE = 1.5;
 
+/** How far over a bare hand's wrist it stays (m): a hand rolls as it likes, and the board turned with it would be out of view. */
+const OVER = 0.1;
+
 /** How far under the eyes it hangs when it was called (m). */
 const CALLED = 0.12;
 
@@ -48,7 +51,8 @@ const LOST = 0.6;
  *
  * @param {Object} THREE The three.js module.
  * @param {Object} env {rig (the group holding the camera), camera, board (the panel's object), hands() → the controllers and
- *     hands that are there [{handedness, grip, seen}] (xrinput.js getHands()), side ('left' unless 'right': whose board it is),
+ *     hands that are there [{handedness, grip, bare, seen}] (xrinput.js
+ *     getHands()), side ('left' unless 'right': whose board it is),
  *     called() → whether it is to hang before the visitor whatever the hands do}
  * @returns {Object} {update(dt) (each frame, seconds)}
  */
@@ -75,6 +79,22 @@ export const createWristHolder = (THREE, env) => {
         board.scale.setScalar(1);
     };
 
+    /**
+     * Over a bare hand's wrist, turned to the eyes.
+     *
+     * @param {Object} wrist The wrist.
+     */
+    const hover = (wrist) => {
+        yaw = null;
+        if (board.parent !== rig) {
+            rig.add(board);
+        }
+        board.scale.setScalar(1);
+        rig.updateWorldMatrix(true, false);
+        rig.worldToLocal(wrist.getWorldPosition(board.position)).y += OVER;
+        board.lookAt(camera.getWorldPosition(eye));
+    };
+
     const hang = (side, down) => {
         rig.updateWorldMatrix(true, false);
         rig.worldToLocal(camera.getWorldPosition(eye));
@@ -86,8 +106,8 @@ export const createWristHolder = (THREE, env) => {
         }
         if (board.parent !== rig) {
             rig.add(board);
-            board.scale.setScalar(SIZE);
         }
+        board.scale.setScalar(SIZE);
         const angle = yaw + side * ASIDE;
         board.position.set(eye.x - Math.sin(angle) * AHEAD, eye.y - down, eye.z - Math.cos(angle) * AHEAD);
         board.lookAt(rig.localToWorld(eye));
@@ -100,7 +120,7 @@ export const createWristHolder = (THREE, env) => {
             unseen = wearer && wearer.seen === false ? unseen + (Number(dt) || 0) : 0;
             const called = typeof env.called === 'function' && env.called();
             if (wearer && hands.length > 1 && unseen < LOST && !called) {
-                wear(wearer.grip);
+                (wearer.bare ? hover : wear)(wearer.grip);
                 return;
             }
             // Away from the only hand: the left hand's board to the left of the view, unless that hand is the one that points; the
