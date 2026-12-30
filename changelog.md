@@ -47,6 +47,10 @@ and `shell` of the runtime.
 - The list view's buttons to carry something are there for things of their own too, not for blocks only (`listcarry.js`).
 - The room editor's fields for these (`editor_held-lazy.js`). A thing keeps its place in the room when it is laid on another, taken
   off, or when the other is deleted.
+- `page` on a parameter of `sim/numbers/machines.json`: the step of Page up and Page down (`bigStep()` in `exhibitpanel.js`; a tenth of the
+  way without it). Home and End go to the ends, the same in every browser.
+- `words` on an output of a simulation: results of the pizza, the ribbons and the crank that are parts of a whole are read out in words
+  (`saidReadout()` in `exhibitreadouts.js`); what is seen stays the figure.
 
 ### Changed
 
@@ -57,6 +61,8 @@ and `shell` of the runtime.
 - The panel of a talk stands 1.8 to 2.4 m away (0.8 to 1.4 m before) and is about three quarters as large in the view; so is the
   strip for a line in passing. Questions and messages open at 2 m (1.2 m before). Before a wall each comes nearer.
 - B or Y says in the headset how one moves now.
+- The room editor: the place named in a refused save is a link to its field (`placeOf()` and `fieldAt()` in `editor_words-lazy.js`), and
+  the thresholds of a meter are said in words, "rises to 75" (`thresholdInWords()`).
 
 ### Fixed
 
@@ -80,6 +86,7 @@ and `shell` of the runtime.
 - `launch.js`: `end_attempt` waits for the last words, 90 seconds at most. `notices.js`: small lines more than 15 seconds old are
   dropped. `announcer.js`: the banner closes itself.
 - The turbofan's text about the high-pressure compressor names the engine's inlet.
+- `panels.js`: the heading of the progress panel, which has the keyboard when the panel opens, is no longer replaced a moment later.
 
 ## [0.2.12] - 2026-12-29
 

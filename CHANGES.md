@@ -34,6 +34,8 @@ Needs Moodle 5.3 (5.3.0 or later). Things that hands work, gestures, and menus a
 - **The end of a conversation can have a title** for the student.
 - A room can choose that rules hear a touch while its task is still locked, that they hear every time a thing is picked up, and that
   things are taken back without a message.
+- **Page up, Page down, Home and End on the slider of a machine:** a step that means something on that machine, such as ten pence or a
+  quarter turn, and its two ends. A screen reader reads fractions as "1 sixth", not "0.167".
 
 ### Changed
 
@@ -42,6 +44,8 @@ Needs Moodle 5.3 (5.3.0 or later). Things that hands work, gestures, and menus a
 - **Turning is smooth**, and faster the further you push. Somebody whose device asks for less movement still turns in steps.
 - **The panels of a talk stand further away and are smaller**, and come nearer only where a wall is in the way.
 - The headset says how you move now when you press B or Y.
+- **When the room editor cannot save,** the place it names is a link to the field that needs a change. What a meter waits for is said in
+  words ("falls to 20") in place of an arrow.
 
 ### Fixed
 
@@ -62,6 +66,7 @@ Needs Moodle 5.3 (5.3.0 or later). Things that hands work, gestures, and menus a
 - The last words are shown before the attempt ends. Old messages no longer come late, what somebody calls out closes by itself, and the
   end of a conversation no longer shows an internal name.
 - The text about a jet engine's compressor in the turbofan simulation says which inlet it means.
+- The progress panel keeps the keyboard when it was opened with it; Tab began again at the start of the room.
 
 ### Known gaps
 
