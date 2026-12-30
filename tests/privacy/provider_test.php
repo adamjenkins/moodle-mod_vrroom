@@ -260,6 +260,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
      * Export: attempt data, statements, the question usage and the xAPI state.
      */
     public function test_export_user_data(): void {
+        global $DB;
         $user = $this->students[1];
         $this->export_context_data_for_user((int)$user->id, $this->context, 'mod_vrroom');
 
@@ -270,7 +271,9 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $data = $writer->get_data($subcontext);
         $this->assertEquals(1, $data->attempt);
         $this->assertSame('inprogress', $data->state);
-        $this->assertSame([0, 0], [$data->seed, $data->dayseed]);
+        $this->assertGreaterThan(0, $data->seed);
+        $this->assertSame((int)$DB->get_field('vrroom_attempts', 'seed', ['id' => $this->attempts[1]->id]), $data->seed);
+        $this->assertSame((int)$DB->get_field('vrroom_attempts', 'dayseed', ['id' => $this->attempts[1]->id]), $data->dayseed);
 
         $related = $writer->get_related_data($subcontext, 'statements');
         $verbs = array_column(array_map(fn($s) => (array)$s, $related->statements), 'verb');

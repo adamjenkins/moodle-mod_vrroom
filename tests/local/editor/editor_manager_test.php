@@ -1084,7 +1084,7 @@ final class editor_manager_test extends \advanced_testcase {
                 ['do' => 'teleport', 'target' => '{card:race.next.goes}']]]]];
         $errors = implode("\n", editor_manager::cross_check([$scene], $graph, []));
         $this->assertStringContainsString('"nowhere" is not a start point of any room', $errors);
-        $this->assertStringContainsString(get_string('erroreditorshuffleshows', 'mod_vrroom', 'dog'), $errors);
+        $this->assertStringContainsString('shuffle "race" shows "dog", which is in no room', $errors);
         $this->assertSame(1, substr_count($errors, "\n"), $errors);
     }
 
