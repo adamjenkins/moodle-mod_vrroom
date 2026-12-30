@@ -225,6 +225,12 @@ const BUDGET = 500;
 
 /** @var {number[]} Heights of the obstacle rays above a walk-mesh floor: above one stair riser, and the chest. */
 const WALKHEIGHTS = [0.5, 1.1];
+/**
+ * @var {Object} A flier in a headset (flyFrom()), in metres: how far the eyes stay from a roof; a head that is further off than
+ *     jump from one frame to the next has been put there; how far one's own steps go before they are looked back on; how far
+ *     round the legs the inside of a table is looked for, and round the head, for somebody who takes off within something.
+ */
+const HEADED = Object.freeze({clear: 0.2, jump: 0.5, step: 0.05, legs: 2.5, thick: 1});
 /** @var {number} Half a walker's width (m) before what is met with the whole body (options.wide). */
 const SHOULDER = 0.2;
 /** @var {number} How far ahead (m) along a route the view looks while walking it. */
@@ -605,6 +611,8 @@ export const attach = (camera, canvas, options = {}) => {
     // all its triangles in each frame would drop frames there.
     let inheadset = false;
     const isCovered = (mesh) => inheadset && typeof options.covered === 'function' && options.covered(mesh);
+    // How high the head of a flier in a headset is above their floor (flyFrom()); null for everybody else.
+    let headheight = null;
     const around = () => (obstacles() || []).filter((mesh) => (!mesh.userData.vrroomStand || !isOnStand(THREE, mesh, position))
         && !isCovered(mesh));
     // Those of them that a walker meets with the whole body, not with a line: what stands round a ride.
@@ -828,6 +836,27 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
+     * What a ray from a flier's legs meets, without what the legs are in (a table): their head is free, so they fly out of it.
+     *
+     * @param {Object[]} hits The ray's intersections, nearest first (origin and direction set on `ray`).
+     * @param {Object[]} meshes Obstacles (double-sided meanwhile).
+     * @param {number} dirx Unit direction x.
+     * @param {number} dirz Unit direction z.
+     * @returns {Object[]}
+     */
+    const pastOwn = (hits, meshes, dirx, dirz) => {
+        const first = hits[0];
+        if (!first || !first.face || !facesAlong(first, dirx, dirz)) {
+            return hits;
+        }
+        backray.set(ray.ray.origin, backdir.set(-dirx, 0, -dirz));
+        backray.far = HEADED.legs;
+        const behind = backray.intersectObjects(meshes, false)[0];
+        return behind && behind.face && behind.object === first.object && facesAlong(behind, -dirx, -dirz)
+            ? hits.filter((hit) => hit.object !== first.object) : hits;
+    };
+
+    /**
      * Whether a hit face points along a horizontal direction (the ray met it from behind).
      *
      * @param {Object} hit three.js intersection.
@@ -877,14 +906,16 @@ export const attach = (camera, canvas, options = {}) => {
         ray.far = reach;
         // On a walk mesh the rays rise with the floor, the lower one above a stair riser.
         const onwalk = !!walkmesh() || movement !== 'walk';
-        const heights = onwalk ? WALKHEIGHTS : STEPHEIGHTS;
+        const upright = onwalk ? WALKHEIGHTS : STEPHEIGHTS;
+        const heights = headheight === null ? upright : upright.filter((height) => height < headheight - 0.1).concat(headheight);
         const base = onwalk ? position.y : 0;
         const best = withDoubleSided(meshes, () => {
             let nearest = null;
             heights.forEach((height) => {
                 origin.set(position.x, base + height, position.z);
                 ray.set(origin, direction);
-                const hits = ray.intersectObjects(meshes, false);
+                const hits = height === headheight || headheight === null ? ray.intersectObjects(meshes, false)
+                    : pastOwn(ray.intersectObjects(meshes, false), meshes, dirx, dirz);
                 // A walker inside something (a post) is not stopped by the far side of it when that side is the way out.
                 const hit = exitAhead(hits, meshes, dirx, dirz) === null ? hits[0] : hits[1];
                 if (hit && hit.face && (!nearest || hit.distance < nearest.distance)) {
@@ -1602,6 +1633,13 @@ export const attach = (camera, canvas, options = {}) => {
             return dy;
         }
         return withDoubleSided(meshes, () => {
+            if (headheight !== null) {
+                // From the head, wherever the visitor holds it.
+                const met = firstHit(meshes, position.x, position.y + headheight, position.z, dy > 0 ? up : down,
+                    Math.abs(dy) + (dy > 0 ? HEADED.clear : headheight));
+                const left = met ? met.distance - (dy > 0 ? HEADED.clear : headheight) : Infinity;
+                return Math.sign(dy) * Math.min(Math.abs(dy), Math.max(0, left));
+            }
             // Rays from inside the body: up from the waist to above the head, down from the knee to the feet.
             const fromabove = 1.0;
             const fromknee = 0.5;
@@ -1635,6 +1673,19 @@ export const attach = (camera, canvas, options = {}) => {
         const dx = (-sin * cp * forward + cos * right) * speed;
         const dy = (sp * forward + rise) * speed;
         const dz = (-cos * cp * forward - sin * right) * speed;
+        flyBy(dx, dy, dz);
+        clamp(position);
+        keepOut();
+    };
+
+    /**
+     * A flier's step: through everything, or stopped by walls, floors and roofs and along them.
+     *
+     * @param {number} dx Wanted move in x.
+     * @param {number} dy Wanted move in y.
+     * @param {number} dz Wanted move in z.
+     */
+    const flyBy = (dx, dy, dz) => {
         if (movement === 'noclip') {
             position.x += dx;
             position.y += dy;
@@ -1643,8 +1694,66 @@ export const attach = (camera, canvas, options = {}) => {
             moveBy(dx, dz);
             position.y += verticalFree(dy);
         }
-        clamp(position);
-        keepOut();
+    };
+
+    // The head of a flier in a headset, which goes where the visitor carries it, through a wall too: where it is (head), where it
+    // was last out of everything (good: the way back), whether something is between those two (lost), whether it began within
+    // something (within), and how they came to fly.
+    const newAir = (was) => ({was: was, head: null, good: null, seen: null, lost: false, within: false});
+    let air = newAir('walk');
+
+    /**
+     * Whether a head is within something: its far side is met every way. One who comes from flying through walls may be deep in
+     * it; anybody else takes off within reach of its sides, or it is a room whose walls are seen from behind.
+     *
+     * @param {Object} head THREE.Vector3
+     * @returns {boolean}
+     */
+    const isInside = (head) => {
+        const meshes = around();
+        const most = air.was === 'noclip' ? Infinity : HEADED.thick;
+        return !!meshes.length && withDoubleSided(meshes, () => {
+            const met = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]].map((way) => {
+                const dir = new THREE.Vector3(...way);
+                const hit = firstHit(meshes, head.x, head.y, head.z, dir, Infinity);
+                return hit && hit.face && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).dot(dir) > 1e-6
+                    ? hit.distance : null;
+            });
+            return !met.includes(null) && Math.min(met[0] + met[1], met[2] + met[3]) <= 2 * most;
+        });
+    };
+
+    /**
+     * Whether something is between two places of a head.
+     *
+     * @param {Object} from THREE.Vector3
+     * @param {Object} to THREE.Vector3
+     * @returns {boolean}
+     */
+    const isCut = (from, to) => {
+        const way = to.clone().sub(from);
+        const far = way.length();
+        const meshes = around();
+        return far > 1e-6 && !!meshes.length
+            && withDoubleSided(meshes, () => !!firstHit(meshes, from.x, from.y, from.z, way.normalize(), far));
+    };
+
+    /**
+     * Follow the head of a flier in a headset, who also moves it by themselves.
+     *
+     * @param {Object} head THREE.Vector3
+     */
+    const followHead = (head) => {
+        if (!air.head || air.head.distanceTo(head) > HEADED.jump) {
+            // They have just taken off, or have been put here.
+            air = Object.assign(newAir(air.was), {good: head.clone(), seen: head.clone(), within: !air.head && isInside(head)});
+        }
+        air.head = head.clone();
+        if (!air.within && air.seen.distanceTo(head) > HEADED.step) {
+            air.seen = head.clone();
+            air.lost = isCut(air.good, head);
+            air.good = air.lost ? air.good : head.clone();
+        }
     };
 
     /**
@@ -1701,6 +1810,7 @@ export const attach = (camera, canvas, options = {}) => {
         }
         const was = movement;
         movement = next;
+        air = newAir(was);
         route = null;
         turning = null;
         if (next !== 'walk') {
@@ -3970,6 +4080,54 @@ export const attach = (camera, canvas, options = {}) => {
             inheadset = false;
             clamp(position);
             return [position.x, position.y, position.z];
+        },
+
+        /**
+         * One frame of a flier in a headset: the step of the screen's flier, from where the visitor has their head. Nobody is moved
+         * who does not ask for it. Whoever has carried their head into or through something comes back the way they went.
+         *
+         * @param {number[]} head [x, y, z] of their head.
+         * @param {number} floor The y they stand on.
+         * @param {number[]} move [x, y, z] wanted; asked with [0, 0, 0] too, to know where the head goes.
+         * @returns {number[]} [x, y, z] the move to make
+         */
+        flyFrom(head, floor, move) {
+            if (movement === 'noclip') {
+                return move.slice();
+            }
+            const at = new THREE.Vector3(...head);
+            const wants = new THREE.Vector3(...move);
+            position.set(at.x, floor, at.z);
+            followHead(at);
+            if (wants.lengthSq() < 1e-12) {
+                return [0, 0, 0];
+            }
+            if (air.within) {
+                air.within = isInside(at);
+                air.good = at.clone();
+            }
+            if (air.within) {
+                air.head.add(wants);
+                return move.slice();
+            }
+            if (air.lost) {
+                const back = air.good.clone().sub(at);
+                const far = back.length();
+                back.normalize();
+                back.multiplyScalar(Math.min(far, Math.max(0, wants.dot(back))));
+                air.head.add(back);
+                air.seen = air.head.clone();
+                air.lost = isCut(air.good, air.head);
+                return back.toArray();
+            }
+            headheight = Math.max(0.1, at.y - floor);
+            flyBy(wants.x, wants.y, wants.z);
+            headheight = null;
+            const made = [position.x - at.x, position.y - floor, position.z - at.z];
+            air.head.add(new THREE.Vector3(...made));
+            air.good = air.head.clone();
+            air.seen = air.head.clone();
+            return made;
         },
 
         /**

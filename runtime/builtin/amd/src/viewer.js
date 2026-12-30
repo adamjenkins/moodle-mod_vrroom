@@ -5400,6 +5400,7 @@ const run = (p) => { // eslint-disable-line complexity
             walkAllowed: () => !carriedAlong() && !incarriage && !cutscene.playing(),
             walkSpeed: (fast) => controls.footSpeed(fast),
             walkStep: (feet, dx, dz) => controls.walkFrom(feet, dx, dz),
+            flyStep: (head, floor, move) => controls.flyFrom(head, floor, move),
             onWalk: () => ownMoved(),
             onSelect: (object) => onXrSelect(object),
             // A button that is pointed at shows it, and so does the name of somebody.

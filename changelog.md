@@ -60,6 +60,8 @@ and `shell` of the runtime.
 
 ### Fixed
 
+- *Fly* in a headset stops at walls, floors and roofs and slides along them (`flyFrom()` in `controls.js`, the step of the screen's
+  flier, from the visitor's head). Whoever carries their own head into something is not moved, and the stick brings them back out.
 - The handles of a simulation's machine can be taken in a headset (`xrinput.js`): with the squeeze or a tracked hand's pinch, by the
   place of the hand when it is at the handle, by the ray from further away, one in each hand. The controller buzzes at each notch
   unless less movement is asked for.

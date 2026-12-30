@@ -54,6 +54,7 @@ Needs Moodle 5.3 (5.3.0 or later). Things that hands work, gestures, and menus a
   could answer, and you can talk to somebody behind clear glass.
 - In a headset a line that somebody says while the room shows a message waits and can be read, and a room that begins in the air keeps
   "Fly through walls".
+- "Fly" stops at walls, floors and roofs in a headset too, as on a screen. "Fly through walls" still goes through them.
 - Things that are only scenery have no yellow outline any more, and the outline of wide things stays at their edge.
 - A first view over a hole in the floor no longer puts you on the storey above, and an invisible touch panel no longer turns you away.
 - Sleeves and trousers of some costumes no longer float beside people far from the middle of a large room.
@@ -65,5 +66,4 @@ Needs Moodle 5.3 (5.3.0 or later). Things that hands work, gestures, and menus a
 ### Known gaps
 
 - The new controls, the hand menus and the gestures were tried with a simulated headset, not yet with a real one.
-- Flying in a headset goes through walls and roofs, also with "Fly", which stops at them on a screen.
 - A headset's browser gives the microphone and VR only to sites with HTTPS.

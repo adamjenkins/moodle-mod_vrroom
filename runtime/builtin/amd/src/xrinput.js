@@ -211,7 +211,8 @@ export const sceneryOf = (doc, graph) => {
  * walk() → the room's walk API or null (environment.createWalk); getBlockers() → Object3D[] that stop
  * a select ray and give headroom (the room model), tested on select only; getWalls() → Object3D[] that end a jump
  * (arcwall.js); usable(object3d) → whether a trigger does something with it, not only scenery; movement() → 'walk', 'fly'
- * or 'noclip'; flight() → how one flies in this room (flight.js roomFlight(); none: as usual); reducedMotion() → bool;
+ * or 'noclip'; flyStep(head, floor, move) → the move a flier may make (controls.js flyFrom(); none: all of it);
+ * flight() → how one flies in this room (flight.js roomFlight(); none: as usual); reducedMotion() → bool;
  * scenery() → Object3D[] among the targets that are only there to be seen: a ray goes through them;
  * onHandle(holder, ray, beside, hand) → true when the squeeze or a tracked hand's pinch took a handle (handleholds.js take()),
  * onHandleMove(holder, ray, hand), onHandleEnd(holder), onHandlePoint(holder, ray or null) (a controller or hand that holds
@@ -750,7 +751,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
 
     /**
      * Fly with the sticks: level, the way the head looked as the stick was pushed, and to either side; and up and down.
-     * Kept inside the flight box (see controls.js); no collisions.
+     * Kept inside the flight box; what stops a flier is asked of options.flyStep (controls.js flyFrom()).
      *
      * @param {Object} asked readSticks()
      * @param {number} dt Seconds.
@@ -761,15 +762,18 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         const level = !!(asked.aside || asked.ahead);
         const step = throttle.step(seconds, isFlying() && (level || !!asked.rise), topSpeed(getFlight(), asked.faster, gentle))
             * seconds;
-        if (!camera || !isFlying() || !(level || asked.rise)) {
+        if (!camera || !isFlying()) {
             return;
         }
-        if (level) {
-            const ahead = wayAhead();
-            rig.position.x += (ahead.x * asked.ahead - ahead.z * asked.aside) * step;
-            rig.position.z += (ahead.z * asked.ahead + ahead.x * asked.aside) * step;
+        const ahead = level ? wayAhead() : new THREE.Vector3();
+        const wants = [(ahead.x * asked.ahead - ahead.z * asked.aside) * step, asked.rise * step,
+            (ahead.z * asked.ahead + ahead.x * asked.aside) * step];
+        // Asked in each frame: the visitor carries their head about by themselves too.
+        const move = typeof options.flyStep === 'function' ? options.flyStep(getHead().toArray(), rig.position.y, wants) : wants;
+        if (!level && !asked.rise) {
+            return;
         }
-        rig.position.y += asked.rise * step;
+        rig.position.add(new THREE.Vector3(...move));
         clampFlight();
         rig.updateMatrixWorld(true);
     };
