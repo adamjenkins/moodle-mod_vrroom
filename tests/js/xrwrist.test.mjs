@@ -43,7 +43,8 @@ const {createWristHolder} = await import('../../runtime/builtin/amd/src/xrwrist.
 const visitor = () => {
     const controllers = [new THREE.Group(), new THREE.Group()];
     const grips = [new THREE.Group(), new THREE.Group()];
-    const renderer = {xr: {getController: (i) => controllers[i], getControllerGrip: (i) => grips[i], getHand: () => new THREE.Group(),
+    const hands = [new THREE.Group(), new THREE.Group()];
+    const renderer = {xr: {getController: (i) => controllers[i], getControllerGrip: (i) => grips[i], getHand: (i) => hands[i],
         getCamera: () => new THREE.PerspectiveCamera()}};
     const world = new THREE.Group();
     const rig = new THREE.Group();
@@ -70,8 +71,19 @@ const visitor = () => {
             controllers[i].dispatchEvent({type: 'disconnected'});
             v.frame();
         },
+        // A hand without a controller, as three.js has it: joints that are seen, and no grip.
+        bare: (i, handedness) => {
+            const wristjoint = new THREE.Group();
+            wristjoint.position.set(i ? 0.3 : -0.1, 1.1, -0.3);
+            hands[i].joints = {wrist: wristjoint};
+            hands[i].add(wristjoint);
+            grips[i].visible = false;
+            controllers[i].dispatchEvent({type: 'connected', data: {handedness: handedness, targetRayMode: 'tracked-pointer',
+                hand: new Map(), gripSpace: {}}});
+            return hands[i];
+        },
         frame: () => {
-            holder.update();
+            holder.update(1 / 30);
             world.updateMatrixWorld(true);
         },
         at: (object) => object.getWorldPosition(new THREE.Vector3()),
@@ -144,4 +156,21 @@ test('A controller that goes or comes back moves the board; a pinch in passing d
     v.connect(0, 'left');
     assert.equal(v.wrist.object.parent, v.grips[0]);
     assert.deepEqual([v.wrist.object.scale.x, v.wrist.object.position.y], [1, 0.06]);
+});
+
+test('bug: a visitor with bare hands sees the board too: on the left hand while the headset sees that hand, else before them', () => {
+    const v = visitor();
+    const hands = [0, 1].map((i) => v.bare(i, i ? 'right' : 'left'));
+    v.frame();
+    const isSeen = (object) => !object || (object.visible && isSeen(object.parent));
+    const wristAt = v.at(hands[0].joints.wrist);
+    assert.ok(isSeen(v.wrist.object), 'it is drawn');
+    assert.ok(v.at(v.wrist.object).distanceTo(wristAt) < 0.15, 'on the left hand');
+    // The headset loses the hand.
+    hands[0].joints.wrist.visible = false;
+    for (let i = 0; i < 40; i++) {
+        v.frame();
+    }
+    assert.ok(isSeen(v.wrist.object), 'and drawn still');
+    assert.equal(v.wrist.object.parent, v.rig);
 });

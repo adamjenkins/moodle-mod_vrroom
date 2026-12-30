@@ -4613,13 +4613,27 @@ export const attach = (camera, canvas, options = {}) => {
          * after that the eyes stay where they were on the body, and the view stays held to the room (lock 0: the sky
          * stands still) or turns with the body (lock 1), turned by the drag and the turn keys (the forward keys tilt
          * it); at and look are ignored. A change of lock keeps the middle of the view where it is.
+         * With opts.worn (a headset) only the state changes, taken or handed back: xrcarry.js moves the visitor.
          *
          * @param {number[]|null} at The eyes' place [x, y, z] in the world, or null to hand back.
          * @param {number[]|null} look A point to look at, or null to keep the look.
          * @param {number[]|null} up The view's up (a direction in the world), or null for the room's.
-         * @param {Object|null} opts {orbit: [x, y, z]}, {body: {centre, turn, lock}} or null.
+         * @param {Object|null} opts {orbit: [x, y, z]}, {body: {centre, turn, lock}}, {worn: true} or null.
          */
         carry(at, look, up, opts) {
+            if (opts && opts.worn) {
+                if (!at && carried) {
+                    setMovement('fly', false);
+                }
+                orbit = null;
+                body = null;
+                carriedTurn = null;
+                carried = !!at;
+                route = null;
+                turning = null;
+                ride = null;
+                return;
+            }
             const held = at && opts && !opts.orbit && heldBody(opts.body) ? opts.body : null;
             if (held && body && carried) {
                 holdOnBody(held);

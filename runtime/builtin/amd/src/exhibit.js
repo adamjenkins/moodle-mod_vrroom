@@ -43,6 +43,7 @@ import {copyMaterial} from 'vrroomruntime_builtin/util';
 import {PHONE} from 'vrroomruntime_builtin/hudlayout';
 import {createSheet, isSheet, middleOf} from 'vrroomruntime_builtin/exhibitsheet';
 import {createStrip} from 'vrroomruntime_builtin/exhibitxr';
+import {boardOf, BOARDWORDS} from 'vrroomruntime_builtin/exhibitboard';
 import {createGauges, headings, saidValue, shownValue} from 'vrroomruntime_builtin/exhibitreadouts';
 import {createDrives} from 'vrroomruntime_builtin/drives';
 import {goalsAt, heldBy} from 'vrroomruntime_builtin/exhibitgoals';
@@ -101,6 +102,9 @@ const FACED = 6;
 
 /** @var {number} How far beside a grip (CSS px) a finger may come down and still take it. */
 const FINGER = 22;
+
+/** @var {number[]} How near one stands to an exhibit for its board on the hand in a headset: beside it, over or under it (m). */
+const AT_HAND = [3, 4];
 
 /** @var {number} Milliseconds of a follow view's glide to its place on a screen. */
 const GLIDE_MS = 1500;
@@ -451,6 +455,12 @@ export const createExhibits = (THREE, env) => {
     // The toolbar's button that shows the exhibit's controls again (the last exhibit opened, else the nearest).
     const reopen = root.querySelector('[data-action="vrroom-exhibit-reopen"]');
     let lastOpen = null;
+    // The words of the board on the hand (exhibitboard.js), once they are there.
+    let boardwords = null;
+    getStrings(BOARDWORDS.map((key) => ({key: key, component: 'vrroomruntime_builtin'}))).then((list) => {
+        boardwords = Object.fromEntries(BOARDWORDS.map((key, i) => [key, list[i]]));
+        return null;
+    }).catch((e) => Log.debug(e));
     // The headset strip's labels (exhibitxr.js draws them when a headset is in use).
     const xrlabels = {};
     const XRKEYS = ['play', 'pause', 'slower', 'faster', 'prev', 'next', 'cut', 'cutless', 'cutmore', 'xray', 'apartless',
@@ -3061,6 +3071,10 @@ export const createExhibits = (THREE, env) => {
             }
             const t = clockAt(x.record, x.ex.time.loop, Date.now());
             const vp = x.sim.run.viewpoint(simAcc(x, x.record.sim, t), x.record.sim.values);
+            if (vp && x.letgone === (vp.kind || 0)) {
+                return;
+            }
+            x.letgone = null;
             if (!vp) {
                 return;
             }
@@ -3071,7 +3085,10 @@ export const createExhibits = (THREE, env) => {
             };
             const up = vp.up ? new THREE.Vector3(vp.up[0], vp.up[1], vp.up[2]).transformDirection(x.sim.parent.matrixWorld)
                 : null;
-            found = {position: world(vp.position), look: vp.look ? world(vp.look) : null, up: up ? [up.x, up.y, up.z] : null,
+            // (On the ground of a small globe a head that moves would be inside it: a module may say where the eyes are then.)
+            const worn = typeof env.isXr === 'function' && env.isXr() && vp.headset;
+            found = {position: world(worn || vp.position), look: vp.look ? world(vp.look) : null,
+                up: up ? [up.x, up.y, up.z] : null,
                 anchor: vp.orbit && vp.anchor ? world(vp.anchor) : null, id: `${x.id}:${vp.kind || 0}`, body: null};
             if (vp.body && Array.isArray(vp.body.centre) && Array.isArray(vp.body.turn) && vp.body.turn.length === 4) {
                 // Held on a turning body (the pin): its centre and turn in the world, and what the view is held to.
@@ -3105,6 +3122,97 @@ export const createExhibits = (THREE, env) => {
         return found;
     };
 
+    /**
+     * The exhibit whose follow view carries the visitor, or null.
+     *
+     * @returns {Object|null}
+     */
+    const carrier = () => {
+        const now = carryNow();
+        return now ? Array.from(exhibits.values()).find((x) => now.id.startsWith(`${x.id}:`)) || null : null;
+    };
+
+    /**
+     * Let the visitor go: the simulation's own view with nobody carried (its module's letGo(values)), else this view of it is
+     * left until another is chosen.
+     */
+    const letGo = () => {
+        const x = carrier();
+        if (!x) {
+            return;
+        }
+        const index = viewParam(x).index;
+        if (index >= 0) {
+            changeSim(x, index, x.sim.module.letGo(x.record.sim.values)[index], true);
+        } else {
+            const t = clockAt(x.record, x.ex.time.loop, Date.now());
+            x.letgone = x.sim.run.viewpoint(simAcc(x, x.record.sim, t), x.record.sim.values).kind || 0;
+        }
+    };
+
+    /**
+     * Which of a simulation's parameters says who carries the visitor: the one its module's letGo(values) changes.
+     *
+     * @param {Object} x The exhibit.
+     * @returns {Object} {index (-1: none), free: its value with nobody carried}
+     */
+    const viewParam = (x) => {
+        const {params} = x.ex.sim || {};
+        const free = x.sim && x.record.sim && typeof x.sim.module.letGo === 'function'
+            ? x.sim.module.letGo(params.map((p) => p.max)) : null;
+        const index = free ? params.findIndex((p, i) => p.max !== free[i] && Array.isArray(p.choices) && p.choices.length) : -1;
+        return {index: index, free: index >= 0 ? free[index] : null};
+    };
+
+    /**
+     * What the exhibit at hand offers on the hand's board in a headset (exhibitboard.js): the one that carries the visitor, else
+     * the nearest they stand by.
+     *
+     * @param {number[]} head Where the visitor's head is [x, y, z].
+     * @returns {Object|null} {id, title, entries}
+     */
+    const boardAt = (head) => {
+        const carrying = carrier();
+        const at = new THREE.Vector3();
+        const near = (x) => {
+            x.group.getWorldPosition(at);
+            const size = x.ex.size || [1, 1, 1];
+            const wide = Math.max(size[0], size[2]);
+            const beside = Math.hypot(head[0] - at.x, head[2] - at.z) - wide / 2;
+            return Math.abs(head[1] - at.y) <= Math.max(AT_HAND[1], wide / 2) && beside <= AT_HAND[0] ? beside : Infinity;
+        };
+        const x = carrying || Array.from(exhibits.values()).filter((one) => one.group.visible)
+            .map((one) => ({one: one, far: near(one)})).filter(({far}) => far < Infinity)
+            .sort((a, b) => a.far - b.far).map(({one}) => one)[0];
+        if (!x || !boardwords || !strings.sections) {
+            return null;
+        }
+        const sim = x.sim && x.record.sim ? x.ex.sim : null;
+        const {values} = x.record.sim || {values: []};
+        const view = viewParam(x);
+        const time = x.ex.time;
+        const now = time && bySim(x) && sim ? Object.keys(x.sim.module.moments(values)) : null;
+        const markers = time && (time.clips.length || time.bysim) ? time.markers || [] : [];
+        const shows = counting(x, 'shows');
+        const counts = (v) => !shows || shows.includes((x.ex.readouts.find((r) => r.id === v.id) || {}).output);
+        const mask = (field, i) => change(x, {[field]: withBit(x.record[field] || 0, i, !hasBit(x.record[field] || 0, i))});
+        const entries = boardOf({
+            id: x.id, about: x.ex.about || '', carried: x === carrying, record: x.record,
+            time: time ? {speeds: time.speeds, markers: markers.filter((m) => !now || now.includes(m.id))} : null,
+            params: sim ? sim.params : [], actions: sim && Array.isArray(sim.actions) ? sim.actions : [],
+            values: sim ? x.simshown || values : [], view: view.index, free: view.free, offered: counting(x, 'offers'),
+            layers: x.ex.layers || [], cut: x.ex.cut, explode: x.ex.explode, inside: x.ex.inside, parts: x.parts,
+            readouts: x.gauges.values(timeOf(x, Date.now())).filter(counts), tools: (name) => offers(x, name),
+            presenter: env.live && x.item.follow !== false ? x.following : null,
+        }, {
+            letGo: letGo, change: (fields) => change(x, fields), set: (i, value) => changeSim(x, i, value, true),
+            action: (id) => actSim(x, id), moment: (marker) => goMoment(x, marker), layer: (i) => mask('layers', i),
+            xray: (i) => mask('xray', i), strip: (action) => act(x, action), part: (i) => readPart(x, i),
+            readout: (id) => readReadout(x, id), follow: (on) => CHANGES.follow(x, {checked: on}),
+        }, Object.assign({sections: strings.sections}, boardwords));
+        return {id: x.id, title: x.ex.title || x.item.name || '', entries: entries};
+    };
+
     return {
         /**
          * Where a follow view carries the visitor now, or null (contract C3; the viewer moves the controls).
@@ -3112,6 +3220,9 @@ export const createExhibits = (THREE, env) => {
          * @returns {Object|null} {position, look, id}
          */
         carry: () => carryNow(),
+
+        letGo: letGo,
+        board: (head) => boardAt(head),
 
         /**
          * A new room: its exhibits are set up as their models arrive.

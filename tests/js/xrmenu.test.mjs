@@ -171,7 +171,8 @@ test('The guide stands before the visitor until it is closed, and says what each
     assert.deepEqual([v.menu.getTargets(), v.menu.where()], [[], null]);
     const keys = (now) => guideRows(now).map((row) => row.key);
     assert.ok(!keys({hands: 2, moves: true, flies: false}).some((key) => ['xrguiderise', 'xrguidefly'].includes(key)));
-    assert.deepEqual(keys({hands: 2, moves: false, flies: false}), ['xrguideturn', 'xrguidetriggeronly', 'xrguidemenu']);
+    assert.deepEqual(keys({hands: 2, moves: false, flies: false}),
+        ['xrguideturn', 'xrguidetriggeronly', 'xrguidemenu', 'xrguideleave']);
 });
 
 test('The wrist has a Menu button beside Exit; while the menu is open the board and its buttons are away', () => {

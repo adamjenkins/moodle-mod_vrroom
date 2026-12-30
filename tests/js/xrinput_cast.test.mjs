@@ -293,3 +293,26 @@ test('How one stands is what the headset has drawn, never where the camera was o
     assert.equal(picture(true), null, 'the headset was off');
     input.dispose();
 });
+
+test('A or X calls the menu when it is let go, and held it leaves the headset view, once', () => {
+    const renderer = fakeRenderer();
+    const rig = new THREE.Group();
+    const did = [];
+    const input = createXrInput(THREE, renderer, rig, {camera: new THREE.PerspectiveCamera(), getTargets: () => [],
+        onMenu: () => did.push('menu'), onLeave: () => did.push('leave')});
+    const buttons = Array.from({length: 6}, () => ({pressed: false}));
+    renderer.controllers[0].dispatchEvent({type: 'connected', data: {targetRayMode: 'tracked-pointer', handedness: 'right',
+        gamepad: {axes: [0, 0, 0, 0], buttons: buttons}}});
+    const hold = (seconds) => {
+        buttons[4].pressed = true;
+        for (let i = 0; i < seconds * 30; i++) {
+            input.update(1 / 30);
+        }
+        buttons[4].pressed = false;
+        input.update(1 / 30);
+    };
+    hold(0.2);
+    assert.deepEqual(did, ['menu']);
+    hold(4);
+    assert.deepEqual(did, ['menu', 'leave']);
+});
