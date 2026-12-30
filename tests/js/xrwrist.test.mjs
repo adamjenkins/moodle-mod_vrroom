@@ -166,6 +166,11 @@ test('bug: a visitor with bare hands sees the board too: on the left hand while 
     const wristAt = v.at(hands[0].joints.wrist);
     assert.ok(isSeen(v.wrist.object), 'it is drawn');
     assert.ok(v.at(v.wrist.object).distanceTo(wristAt) < 0.15, 'on the left hand');
+    // However the hand is rolled, it is turned to the eyes.
+    hands[0].joints.wrist.rotation.z = 2;
+    v.frame();
+    const faces = v.wrist.object.getWorldDirection(new THREE.Vector3());
+    assert.ok(faces.dot(v.at(v.camera).sub(v.at(v.wrist.object)).normalize()) > 0.99);
     // The headset loses the hand.
     hands[0].joints.wrist.visible = false;
     for (let i = 0; i < 40; i++) {

@@ -317,7 +317,8 @@ const wristButton = (THREE, look) => {
     texture.colorSpace = THREE.SRGBColorSpace;
     const mesh = new THREE.Mesh(
         new THREE.PlaneGeometry(look.width, 0.026),
-        new THREE.MeshBasicMaterial({map: texture, depthTest: false})
+        // Among the transparent things, or whatever is glass or a label behind it would be drawn over it.
+        new THREE.MeshBasicMaterial({map: texture, transparent: true, depthTest: false})
     );
     mesh.position.set(look.x || 0, look.y, 0.001);
     mesh.renderOrder = 11;

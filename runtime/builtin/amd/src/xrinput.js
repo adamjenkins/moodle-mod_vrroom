@@ -989,12 +989,12 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
          * The controllers and tracked hands that are there now (a tap on a screen or a passing pinch is none).
          *
          * @returns {Object[]} [{handedness, grip (what a board can hang on: the grip, a bare hand's wrist, which has no grip),
-         *     seen (whether the headset sees it now)}]
+         *     bare, seen (whether the headset sees it now)}]
          */
         getHands: () => entries.filter((e) => e.source && e.pointer).map((e) => {
             const wrist = e.source.hand && e.hand.joints ? e.hand.joints.wrist : null;
             const on = wrist || e.grip;
-            return {handedness: e.source.handedness, grip: on, seen: on.visible && (!wrist || e.hand.visible)};
+            return {handedness: e.source.handedness, grip: on, bare: !!wrist, seen: on.visible && (!wrist || e.hand.visible)};
         }),
 
         /** A picture has been drawn from the head: three.js has put the headset's place on the camera for it. */
