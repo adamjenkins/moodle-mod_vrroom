@@ -66,9 +66,10 @@ const CARD_TIME = 2500;
 /** How often the pointer or the gaze is checked for something usable (s). */
 const HOVER_INTERVAL = 0.1;
 
-/** The outline: amber, 3% bigger than the object. */
+/** The outline: amber, 3% bigger than the object, but nowhere further from it than OUTLINE_MOST (m). */
 const OUTLINE_COLOUR = 0xffc107;
 const OUTLINE_SCALE = 1.03;
+const OUTLINE_MOST = 0.03;
 
 /** Most meshes outlined at once (a big model is outlined in its first meshes only). */
 const OUTLINE_MAX = 200;
@@ -116,7 +117,8 @@ const isShown = (object) => {
  * viewOf(record) → {look: [x, y, z]} (guide3d stationView: the content's middle) or null, rangeDwell() →
  * whether dwells count by range from the content (screen and VR), openZones() → ids of the station zones
  * whose visit is still open, inHand(item) → whether the item shows by itself where to take hold of it (a machine
- * whose grips are within reach of a mouse or finger): it has no outline then; opened(item) → whether one works it already, and
+ * whose grips are within reach of a mouse or finger): it has no outline then; idle(item) → whether it does nothing: no outline
+ * and no hand of the mouse; opened(item) → whether one works it already, and
  * sees the part one points at by itself: none either, by keyboard too. keyed() → the item Enter would take, or null, asked
  * while the room is worked by the keyboard; unkeyed(): it is not, now.
  *
@@ -245,7 +247,11 @@ export const createStations = (THREE, env) => {
     const buildOutline = (record) => {
         const centre = new THREE.Vector3();
         const local = new THREE.Matrix4();
-        const scale = new THREE.Matrix4().makeScale(OUTLINE_SCALE, OUTLINE_SCALE, OUTLINE_SCALE);
+        const scale = new THREE.Matrix4();
+        const size = new THREE.Vector3();
+        const worn = new THREE.Vector3();
+        // (Of a wide thing 3% is a hand's breadth or more at its ends.)
+        const grown = (long) => (long > 0 ? Math.min(OUTLINE_SCALE, 1 + 2 * OUTLINE_MOST / long) : OUTLINE_SCALE);
         record.group.traverse((node) => {
             if (hulls.length >= OUTLINE_MAX || !node.isMesh || node.isSkinnedMesh || node.isInstancedMesh ||
                     !node.geometry || !node.geometry.attributes || !node.geometry.attributes.position) {
@@ -261,6 +267,9 @@ export const createStations = (THREE, env) => {
             }
             // Grown about the middle of the mesh, so the outline sits evenly round it.
             node.geometry.boundingBox.getCenter(centre);
+            node.updateWorldMatrix(true, false);
+            node.geometry.boundingBox.getSize(size).multiply(worn.setFromMatrixScale(node.matrixWorld));
+            scale.makeScale(grown(Math.abs(size.x)), grown(Math.abs(size.y)), grown(Math.abs(size.z)));
             local.makeTranslation(centre.x, centre.y, centre.z).multiply(scale)
                 .multiply(new THREE.Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z));
             const hull = new THREE.Mesh(node.geometry, hullmaterial);
@@ -293,7 +302,8 @@ export const createStations = (THREE, env) => {
     };
 
     /**
-     * Whether an item has no outline while one points at it: one works it already (opened()), or stands at its grips.
+     * Whether an item has no outline while one points at it: it does nothing (idle()), one works it already (opened()), or
+     * stands at its grips.
      *
      * @param {Object|null} item
      * @param {boolean} bykey Whether it is pointed at by keyboard.
@@ -301,7 +311,7 @@ export const createStations = (THREE, env) => {
      */
     const isBare = (item, bykey) => {
         const says = (what) => typeof env[what] === 'function' && !!env[what](item);
-        return !!item && (says('opened') || (!bykey && says('inHand')));
+        return !!item && (says('idle') || says('opened') || (!bykey && says('inHand')));
     };
 
     // Point at an item (or nothing): outline it, or grow its marker, and show the pointer cursor.
@@ -364,7 +374,8 @@ export const createStations = (THREE, env) => {
         if (!bykey || gaze) {
             env.unkeyed();
         }
-        setHover(handle, item, !!item && !gaze && !bykey);
+        const idle = !!item && typeof env.idle === 'function' && env.idle(item);
+        setHover(handle, item, !!item && !idle && !gaze && !bykey);
     };
 
     // Each frame: the dwell of every open station zone. With range dwells (on the screen and in VR) a

@@ -64,12 +64,14 @@ const room = async(people, more = {}) => {
     };
     head(0, 0);
     const recorded = [];
+    const r = {talk: null};
     const xr = {on: true};
     const avatar = () => ({group: new THREE.Group(), setPose: noop, update: noop, setTalking: noop, lookAt: noop, dispose: noop,
         gesture: noop, stopPointing: noop, isPointing: () => false});
     const stage = element();
     const c = createCharacters(THREE, {camera: camera, canvas: element('canvas'), stage: stage, announce: noop,
         position: () => [camera.position.x, 0, camera.position.z], record: (id) => recorded.push(id), isXr: () => xr.on,
+        captionWaits: () => !!r.talk && !!r.talk.hidesPassing && r.talk.hidesPassing(),
         facts: () => ({objectives: {}, objective: () => false}), loadModel: () => Promise.resolve({createAvatar: avatar}),
         loadBrain: () => assert.fail('no AI where nobody can type'), ...more});
     const root = new THREE.Group();
@@ -96,6 +98,7 @@ const room = async(people, more = {}) => {
             api.run(0.2);
         },
         actions: () => api.talk.getTargets().map((mesh) => mesh.userData.vrroomPanelAction).filter((action) => action !== 'panel')};
+    r.talk = api.talk;
     return api;
 };
 
@@ -485,4 +488,17 @@ test('bug: a door or a thing the ray really meets goes before somebody it only b
     assert.equal(await met(0.24, false), 'vrroom-raybody', 'scenery');
     assert.equal(await met(0.24, true, true), 'vrroom-raybody', 'the room itself');
     assert.equal(await met(0.24, true, false, true), 'vrroom-raybody', 'a thing behind the wall');
+});
+
+test('Two people say a line while the room says something: in the headset the second line waits and is read too', async() => {
+    const r = await room([person('anna', [-1, 0, -2]), person('bob', [1, 0, -2])]);
+    r.talk.say('The last train leaves in ten minutes, from the platform behind the old station.', 12, {story: true});
+    r.c.warn('anna', 'Look at the clock!', '');
+    r.c.warn('bob', 'I have the tickets.', '');
+    let seen = 0;
+    for (let i = 0; i < 40; i++) {
+        r.run(0.5);
+        seen += r.talk.state().passing.includes('I have the tickets.') ? 0.5 : 0;
+    }
+    assert.ok(seen >= 3, `bob's line stood there for ${seen} s`);
 });

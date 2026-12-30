@@ -97,7 +97,7 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorpatrolpause', 'editorpatrolpick', 'editorpatrolpickadd', 'editorpatrolpicked', 'editorpatrolpickhint',
     'editorpatroltwo', 'storyopeningadd', 'storyopeningfirst', 'storyopeningif', 'storyopeningotherwise',
     'storyopeningremove', 'storyopenings', 'storyopeningshelp', 'storyopeningsays', 'editorcharacterleads',
-    'editorcharacternametag', 'editorcharactertalks', 'editorcharacterpassing',
+    'editorcharacternametag', 'editorcharactersize', 'editorcharactertalks', 'editorcharacterpassing',
     'editorstopdo', 'editorstoplook', 'editorstoplookhint', 'editorstoppause',
     'editorgesture_lead',
     'editortour', 'editortour_own', 'editortour_stay', 'editortour_taken', 'editortouradd', 'editortourauto', 'editortourdown',
@@ -161,7 +161,7 @@ export const COSTUMES = ['groundstaff', 'security', 'cabincrew', 'pilot', 'polic
     'showaschool', 'longcoat', 'borrowedcoat'];
 
 /**
- * Keep the figure of a look that is replaced, and how it rests.
+ * Keep the figure of a look that is replaced, how it rests, and the person's size.
  *
  * @param {Object} c The person (changed).
  * @param {Object} look Their look before.
@@ -172,6 +172,9 @@ const keepFigure = (c, look) => {
             c.look[key] = look[key];
         }
     });
+    if (look.size !== undefined) {
+        c.look.size = look.size;
+    }
 };
 
 /**
@@ -216,6 +219,24 @@ export const setRest = (c, name) => {
     delete c.look.rest;
     if (name) {
         c.look.rest = name;
+    }
+};
+
+/** The sizes somebody can have, in hundredths of a grown-up's (scene_validator::PERSON_SIZES). */
+export const SIZES = Object.freeze([50, 125]);
+
+/**
+ * Make somebody smaller or larger: a child.
+ *
+ * @param {Object} c The person (changed).
+ * @param {string|number} percent Of a grown-up's size, or of their figure's; 100, or no number: as they are.
+ */
+export const setSize = (c, percent) => {
+    const size = Math.round(Math.max(SIZES[0], Math.min(SIZES[1], Number(percent) || 100)));
+    c.look = Object.assign({}, c.look);
+    delete c.look.size;
+    if (size !== 100) {
+        c.look.size = size / 100;
     }
 };
 
@@ -899,6 +920,8 @@ export const init = (region, model, context, deps) => {
                 setFigure(c, value);
             } else if (field === 'rest') {
                 setRest(c, value);
+            } else if (field === 'size') {
+                setSize(c, value);
             } else if (field.startsWith('look:')) {
                 const avatar = context.info && context.info.avatar;
                 if (!avatar) {
@@ -2484,6 +2507,16 @@ export const init = (region, model, context, deps) => {
             line.dataset.key = `${c.id}|line`;
             li.append(field(str.editorcharactername, name));
             addFigure(li, c);
+            const size = document.createElement('input');
+            size.type = 'number';
+            size.className = 'form-control form-control-sm';
+            size.style.width = '5rem';
+            [size.min, size.max] = SIZES.map(String);
+            size.step = '5';
+            size.value = String(Math.round((Number(c.look && c.look.size) || 1) * 100));
+            size.dataset.key = `${c.id}|size`;
+            size.addEventListener('change', () => edit(c.id, 'size', size.value));
+            li.append(field(str.editorcharactersize, size));
             li.append(field(str.editorcharactercostume, costume), field(str.editorcharacterplace, place));
             // Off a spot: where they stand and face, typed (the 3D view's "Here" fills them in too).
             if (!(c.place && c.place.spot)) {

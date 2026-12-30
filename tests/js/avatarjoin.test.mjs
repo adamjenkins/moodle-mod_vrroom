@@ -448,3 +448,28 @@ test('a ghost that is laid out anew: its depth pass draws what it draws, in the 
         assert.ok(c.geometry === o.geometry, 'its own geometry')));
     a.dispose();
 });
+
+test('a work jacket worn far from the room\'s middle: sleeves and trousers stay on the person', () => {
+    // An airfield, 600 m from the middle to the hangar: cloth that hangs is laid in the room's own frame, and the way it comes
+    // nearer to the viewer went by how far off the room's middle was.
+    const a = person(Object.assign({}, LOOKS.holder, {outfit: 'workjacket'}));
+    const [x, z] = [-398.6, 447.4];
+    for (let i = 0; i < 10; i++) {
+        clock += 33;
+        a.setPose({h: [x, 1.6, z, 0, 0, 0, 1], l: null, r: null}, '3d');
+        a.update(clock);
+    }
+    a.group.updateMatrixWorld(true);
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 2000);
+    camera.position.set(x, 1.6, z - 3);
+    camera.updateMatrixWorld(true);
+    drawers(a).forEach((o) => o.onBeforeRender(null, null, camera, o.geometry, o.material, null));
+    drawers(a)[0].skeleton.update();
+    const own = wanted(a);
+    let most = 0;
+    drawn(a).forEach((lines, key) => lines.forEach((line, t) => [0, 11, 22].forEach((k) => {
+        most = Math.max(most, Math.hypot(...[0, 1, 2].map((n) => line[k + n] - own.get(key)[t][k + n])));
+    })));
+    assert.ok(most < 0.01, `a part is drawn ${most.toFixed(2)} m from where it is worn`);
+    a.dispose();
+});

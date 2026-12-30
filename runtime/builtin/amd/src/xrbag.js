@@ -25,6 +25,7 @@
 
 import {XrCard} from 'vrroomruntime_builtin/xrcard';
 import {PANEL, NEAR, FAR, MOVED, LOOK, pagesOf, besideHead, cardHeight, roomFor} from 'vrroomruntime_builtin/xrtalk';
+import {pointsOf} from 'vrroomruntime_builtin/inway';
 
 /** Between two cards (radians). */
 const BETWEEN = 0.1;
@@ -61,7 +62,7 @@ export const openInRoom = (talk, panels, menu = null) => {
  *     under the visitor), taken: null, or what is open {at: [x, y, z], half (its half width in the view, radians), side (1 right
  *     of the speaker's head, -1 left, 0 beside nobody), head: [x, y, z] the speaker's}}
  * @param {Object} size {width, height} of the card (m) at FAR.
- * @param {Function} [clear] (from, to) → whether nothing of the room is between.
+ * @param {Function} [clear] (from, to, points) → whether nothing of the room is between; points: the card's (inway.js).
  * @returns {Object} {at: [x, y, z], scale (of the card, for its distance)}
  */
 export const placeBag = (from, size, clear = () => true) => {
@@ -79,7 +80,8 @@ export const placeBag = (from, size, clear = () => true) => {
     }
     const spot = (d) => [eye[0] - Math.sin(angle) * d, cardHeight(from, size.height, d), eye[2] - Math.cos(angle) * d];
     // Before a wall, not in it.
-    const distance = roomFor(away, (d) => clear(eye, spot(d)));
+    const distance = roomFor(away, (d) => clear(eye, spot(d), pointsOf(spot(d), eye,
+        {width: size.width * d / FAR, height: size.height * d / FAR})));
     return {at: spot(distance), scale: distance / FAR};
 };
 

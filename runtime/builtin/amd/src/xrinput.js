@@ -147,6 +147,21 @@ const isShown = (object) => {
     return true;
 };
 
+/** @var {number} A pane of the room is clear when less than this of what is behind it is covered. */
+const CLEAR = 0.6;
+
+/**
+ * Whether what a ray has met is a clear pane, a window's or a counter's.
+ *
+ * @param {Object} hit A hit of THREE.Raycaster.
+ * @returns {boolean}
+ */
+const isPane = (hit) => {
+    const {material} = hit.object;
+    const met = Array.isArray(material) ? material[hit.face ? hit.face.materialIndex : 0] : material;
+    return !!met && (met.transmission > 0 || (met.transparent === true && met.opacity < CLEAR));
+};
+
 /**
  * Every word in a value: its own, or in its lists and fields, but for the fields left out.
  *
@@ -335,6 +350,12 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             // An exhibit's layer made see-through: what is in it is meant.
             const whole = seen.find((target) => isIn(hits[0].object, target));
             return meant(hits.filter((hit) => isIn(hit.object, whole)));
+        }
+        // One talks through a window, as with a mouse: clear panes of the room before a person do not count.
+        const pastglass = withblockers ? hits.findIndex((hit) => !isPane(hit) || !getBlockers().some((room) =>
+            isIn(hit.object, room))) : 0;
+        if (pastglass > 0 && hits[pastglass].object.userData.vrroomWide) {
+            hits.splice(0, pastglass);
         }
         const solid = hits.findIndex((hit) => !hit.object.userData.vrroomWide);
         const people = solid < 0 ? hits : hits.slice(0, solid);

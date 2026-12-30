@@ -30,6 +30,7 @@
 
 import {MOST, readingMs} from 'vrroomruntime_builtin/notices';
 import {XrCard, STYLES, fontOf, wrapLines} from 'vrroomruntime_builtin/xrcard';
+import {pointsOf} from 'vrroomruntime_builtin/inway';
 
 /**
  * The panel: its width in metres (at FAR; nearer it is drawn smaller, so that it looks the same size) and in pixels, and canvas
@@ -198,7 +199,7 @@ export const roomFor = (away, clear) => [away, ...NEARER].find((distance) => cle
  * @param {Object} from {eye: [x, y, z], yaw (radians: the way the visitor looks, 0 along -z, to the left positive),
  *     head: [x, y, z] the speaker's, floor (y under the visitor), unasked}
  * @param {Object} size {width, height} of the panel (m) at FAR.
- * @param {Function} [clear] (from, to) → whether nothing of the room is between.
+ * @param {Function} [clear] (from, to, points) → whether nothing of the room is between; points: the panel's (inway.js).
  * @param {number} [side] The side it stood on: 1 right, -1 left (0: none yet).
  * @returns {Object} {at: [x, y, z], side, scale (of the panel, for its distance)}
  */
@@ -218,7 +219,10 @@ export const placeTalk = (from, size, clear = () => true, side = 0) => {
     }
     const beside = besideHead(apart, size.width);
     const sides = side ? [side, -side] : [1, -1];
-    const freeAt = (d) => sides.find((one) => clear(eye, spot(toward - one * beside, d)));
+    const freeAt = (d) => sides.find((one) => {
+        const at = spot(toward - one * beside, d);
+        return clear(eye, at, pointsOf(at, eye, {width: size.width * d / FAR, height: size.height * d / FAR}));
+    });
     // No room on either side: nearer to the visitor, before what is in the way.
     const distance = roomFor(away, freeAt);
     const free = freeAt(distance) || sides[0];
@@ -493,6 +497,9 @@ export const createXrTalk = (THREE, env) => {
             }
             wait = 0;
         },
+
+        /** @returns {boolean} Whether the strip shows what the room says, so a line in passing cannot be seen. */
+        hidesPassing: () => notices.length > 0,
 
         /** @returns {Object} {said, buttons: [{action, at: [x, y, z] in the world}], passing (the strip's text)}, for tests. */
         state: () => ({said: said, passing: stripped, buttons: panel.targets.map((mesh) => ({

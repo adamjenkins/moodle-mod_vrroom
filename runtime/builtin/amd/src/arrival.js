@@ -78,6 +78,10 @@ const SWEEP_CLEARANCE = 0.4;
 /** A view eye point this close above the floor below it is a standing spot (m). */
 const STANDING = 0.6;
 
+/** Over a hole in the floor, the floor is looked for this far round it (m), a step at a time. */
+const HOLE_REACH = 3;
+const HOLE_STEP = 0.25;
+
 /** A sweep shorter than this is not worth showing (m). */
 const SWEEP_MIN = 0.75;
 
@@ -524,6 +528,26 @@ export const createDirector = (THREE, options) => {
 };
 
 /**
+ * The floor nearest to a hole one looks down into: without it, one would come in on the storey above.
+ *
+ * @param {Object} walk The room's walk API.
+ * @param {number[]} position [x, y, z] of the eye over the hole.
+ * @returns {number|null} y, or null when there is none below the eye
+ */
+const floorBeside = (walk, position) => {
+    for (let far = HOLE_STEP; far <= HOLE_REACH; far += HOLE_STEP) {
+        for (let i = 0; i < 16; i++) {
+            const a = i * Math.PI / 8;
+            const y = walk.heightBelow(position[0] + Math.sin(a) * far, position[2] + Math.cos(a) * far, position[1] + 0.05);
+            if (y !== null) {
+                return y;
+            }
+        }
+    }
+    return null;
+};
+
+/**
  * Start a room at its opening view: stand on the floor below the view's eye point facing its look
  * point, after the establishing sweep. Without a usable view nothing happens and false is returned
  * (the caller uses the start point as before).
@@ -550,7 +574,11 @@ export const startAtView = (THREE, view, options) => {
     let floor = 0;
     if (walk) {
         const below = walk.heightBelow(position[0], position[2], position[1] + 0.05);
-        const near = below === null ? walk.heightAt(position[0], position[2], position[1] - eye) : below;
+        let near = below === null ? walk.heightAt(position[0], position[2], position[1] - eye) : below;
+        if (below === null && (near === null || near > position[1] + STANDING)) {
+            const beside = floorBeside(walk, position);
+            near = beside === null ? near : beside;
+        }
         floor = near === null ? 0 : near;
     }
     // An eye point near the floor is a standing spot; either way the walker stands on that floor.

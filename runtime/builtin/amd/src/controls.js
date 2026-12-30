@@ -206,6 +206,18 @@ const HEADROOM = 1.8;
 const FACEFREE = 1;
 /** @var {number} How far the facing rays look (m). */
 const FACEREACH = 20;
+/** A material that covers less than this is not seen. */
+const UNSEEN = 0.05;
+
+/**
+ * Whether a material cannot be seen.
+ *
+ * @param {Object} material THREE.Material
+ * @returns {boolean}
+ */
+const isUnseen = (material) => !!material && (material.visible === false || material.colorWrite === false
+    || (material.transparent === true && material.opacity < UNSEEN));
+
 /** @var {number} How close a start spot may be to another person in a live room (m). */
 const PERSONAL = 0.7;
 /** @var {number} Most candidate spots tested in one search pass. */
@@ -1398,12 +1410,14 @@ export const attach = (camera, canvas, options = {}) => {
      * @returns {number} Yaw in degrees.
      */
     const openYaw = (meshes, x, z, yawdeg) => {
+        // What cannot be seen (a panel to touch, laid over a window) is nothing to turn away from.
+        const standing = meshes.filter((mesh) => ![mesh.material].flat().every(isUnseen));
         const chest = STEPHEIGHTS[STEPHEIGHTS.length - 1];
         const openness = (deg) => {
             const rad = deg * Math.PI / 180;
             // Yaw θ looks toward (−sin θ, 0, −cos θ).
             probedir.set(-Math.sin(rad), 0, -Math.cos(rad));
-            const hit = firstHit(meshes, x, chest, z, probedir, FACEREACH);
+            const hit = firstHit(standing, x, chest, z, probedir, FACEREACH);
             return hit ? hit.distance : FACEREACH;
         };
         if (openness(yawdeg) >= FACEFREE) {

@@ -455,6 +455,11 @@ VR room turns the head to whoever it talks to, blinks, moves the jaw with the vo
 visitor asks for less movement, it only turns its head, opens its mouth while it speaks, and takes its steps when it walks. It can't point with an arm,
 dance or wear clothes. If the file can't be loaded, an ordinary avatar stands there, and the editor says so.
 
+**Children, and others who are not as tall as a grown-up.** `"look": {"costume": "showaschool", "size": 0.7}` makes a person or a
+figure that many times as tall: 0.5 to 1.25; left out, they are as tall as ever. A grown-up's eyes are 1.6 m above the floor, so
+0.7 puts them at 1.12 m. In the room editor: "Size (%)". Eyes, name, speech bubble, what a click meets and how they sit go
+with it; the name is as large as everybody's. The build stays a grown-up's, made smaller.
+
 ---
 
 ## 8. Worked examples
@@ -816,6 +821,9 @@ whatever is in between; for a way with bends give the thing a `line`. Whoever co
 whoever has asked their device for less movement, without the journey. In a live room everybody sees it by their own rules, as
 with show and hide. The list view says of a thing with a name that it is somewhere else now. A thing with a `line`, or one that
 is pushed or carried (`physics`), is not moved this way, and people walk (`teleport` with `walk`).
+
+A thing turns about its foot, the point its `position` names, not about its middle. To turn a wheel or a clock's hand about its
+middle, give a new `position` with each `rotation`, in steps of at most about 20 degrees: on a longer way the middle sinks.
 
 **Somebody who walks with the visitor.** A person of a room can come along through all rooms of the activity. In the room
 editor: a person's routine "Walk with the visitor", or a rule that moves them to "With the visitor".

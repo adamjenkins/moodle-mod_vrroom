@@ -293,3 +293,41 @@ test('How one stands is what the headset has drawn, never where the camera was o
     assert.equal(picture(true), null, 'the headset was off');
     input.dispose();
 });
+
+test('a clear pane of the room does not stop the trigger to somebody behind it; a wall does, and a thing behind glass stays there', () => {
+    const triggered = (paneMaterial, behind) => {
+        const renderer = fakeRenderer();
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 0.02), paneMaterial);
+        pane.position.set(0, 1.5, -1);
+        const room = new THREE.Group();
+        room.add(pane);
+        room.updateMatrixWorld(true);
+        const selected = [];
+        const xr = createXrInput(THREE, renderer, new THREE.Group(), {getTargets: () => [behind], getBlockers: () => [room],
+            teleportAllowed: () => false, onSelect: (object) => {
+                selected.push(object);
+                return true;
+            }});
+        const right = renderer.controllers[0];
+        right.position.set(0, 1.2, 0);
+        right.dispatchEvent({type: 'connected', data: {targetRayMode: 'tracked-pointer', handedness: 'right',
+            gamepad: {axes: [0, 0, 0, 0], buttons: []}}});
+        right.dispatchEvent({type: 'select'});
+        xr.dispose();
+        return selected[0] === behind;
+    };
+    const at = (mesh) => {
+        mesh.position.set(0, 1, -2);
+        mesh.updateMatrixWorld(true);
+        return mesh;
+    };
+    const clerk = at(new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 2), new THREE.MeshBasicMaterial()));
+    clerk.userData.vrroomWide = true;
+    const vase = at(new THREE.Mesh(new THREE.BoxGeometry(0.4, 2, 0.4), new THREE.MeshBasicMaterial()));
+    const glass = () => new THREE.MeshBasicMaterial({transparent: true, opacity: 0.2, side: THREE.DoubleSide});
+    assert.equal(triggered(glass(), clerk), true, 'the clerk behind the glass is talked to');
+    assert.equal(triggered(new THREE.MeshPhysicalMaterial({transmission: 1}), clerk), true, 'glass that light goes through');
+    assert.equal(triggered(new THREE.MeshBasicMaterial(), clerk), false, 'a wall');
+    assert.equal(triggered(new THREE.MeshBasicMaterial({transparent: true, opacity: 0.9}), clerk), false, 'a dark pane');
+    assert.equal(triggered(glass(), vase), false, 'a thing in a case');
+});

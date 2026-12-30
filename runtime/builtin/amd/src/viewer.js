@@ -146,6 +146,7 @@ import {prime as primeSound, audioOutput, setMuted, isMuted, onMuted, followMedi
     playAnnouncement}
     from 'vrroomruntime_builtin/sound';
 import {createVoices} from 'vrroomruntime_builtin/voices';
+import {thingBetween} from 'vrroomruntime_builtin/inway';
 import {createAnnouncer, spotOf, chimeFrom, itemChangeTexts} from 'vrroomruntime_builtin/announcer';
 
 /** Distance within which Enter activates the object in the middle of the screen (m). */
@@ -1173,14 +1174,28 @@ const run = (p) => { // eslint-disable-line complexity
     };
 
     /**
-     * Whether nothing of the room model stands between two points (world).
+     * Whether nothing of the room model stands between two points (world); for a panel of the headset, no thing either.
      *
      * @param {number[]} from [x, y, z]
      * @param {number[]} to [x, y, z]
+     * @param {number[][]} [points] The panel's (inway.js).
      * @returns {boolean}
      */
-    const openBetween = (from, to) => {
+    const openBetween = (from, to, points = []) => {
         const env = current.handle.environment;
+        if (points.length) {
+            const own = env && env.group;
+            // What the trigger's ray meets (ensureXrInput()), without the room itself.
+            const things = current.handle.pickTargets().filter((target) => target !== own).filter((target) => {
+                const found = current.handle.findPickable(target);
+                return found && (found.kind === 'prop' || (found.kind === 'interactable' && !sceneryNow().includes(found.id)));
+            });
+            const ray = new THREE.Raycaster();
+            ray.camera = camera;
+            if (thingBetween(THREE, ray, from, points, things)) {
+                return false;
+            }
+        }
         if (!env || env.panorama || !env.group) {
             return true;
         }
@@ -1512,6 +1527,8 @@ const run = (p) => { // eslint-disable-line complexity
         // A machine's grips light up themselves for a mouse or finger that can reach them (exhibit.js).
         inHand: (item) => !xrmode && exhibits.inHand(item.id),
         opened: (item) => item.kind === 'exhibit' && exhibits.opened(item.id),
+        // Only there to be seen; a ride is got on.
+        idle: (item) => !item.line && !isPanorama() && sceneryNow().includes(item.id),
     });
     // A dwell finished outside the zone box: the visit counts as a click from outside the zone does.
     const dwellVisit = (zoneid) => {
@@ -1791,13 +1808,14 @@ const run = (p) => { // eslint-disable-line complexity
     };
     const placeAtSpawn = (spawnid, landing = false) => {
         const inair = !landing && (!xrmode || (xrmode === 'vr' && !!xrinput)) && placeInAir(spawnid);
-        if (inair && xrmode) {
-            xrinput.moveHeadTo(controls.getPosition(), controls.getYaw());
-            markPlaced(controls.getPosition());
-        } else if (inair) {
+        if (inair) {
             // One who chose to fly through walls does.
             if (resumePace && controls.nearestPace(chosenPace()) === 'noclip') {
                 resumePace();
+            }
+            if (xrmode) {
+                xrinput.moveHeadTo(controls.getPosition(), controls.getYaw());
+                markPlaced(controls.getPosition());
             }
         } else if (xrmode === 'vr' && xrinput) {
             const spot = safeSpawn(spawnid);
@@ -3858,6 +3876,8 @@ const run = (p) => { // eslint-disable-line complexity
     const eyepoint = new THREE.Vector3();
     const characters = createCharacters(THREE, {
         passed: passedby.get(session),
+        // In a headset, while the room's own words stand where a line in passing is read (xrtalk.js).
+        captionWaits: () => !!xrtalk && xrtalk.hidesPassing(),
         seesPast: (from, to) => seesPast(from, to),
         // Whether the visitor is in the room and sees it: a line in passing is said once.
         watched: () => !unseen.waits() && isSeen(),

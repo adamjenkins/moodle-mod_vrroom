@@ -368,6 +368,9 @@ JSON
             'a figure in a folder' => ['look', 'figure', '../other/fox'],
             'a figure that is no name' => ['look', 'figure', ['fox']],
             'a resting movement that is no name' => ['look', 'rest', '../hold'],
+            'a person too small' => ['look', 'size', 0.4],
+            'a person too large' => ['look', 'size', 2],
+            'a size in words' => ['look', 'size', '0.7'],
             'bad routine' => ['routine', 'kind', 'fly'],
             'missing start' => ['dialogue', 'start', 'nope'],
         ];
@@ -573,7 +576,8 @@ JSON
     public function test_houserules(): void {
         $scene = self::valid_scene();
         $scene['characters'] = [[
-            'id' => 'c-guard', 'name' => 'Guard', 'look' => ['costume' => 'security', 'figure' => 'stone-folk_2', 'rest' => 'hold'],
+            'id' => 'c-guard', 'name' => 'Guard', 'look' => ['costume' => 'security', 'figure' => 'stone-folk_2', 'rest' => 'hold',
+                'size' => 0.7],
             'place' => ['position' => [0, 0, 5], 'yaw' => 180], 'routine' => ['kind' => 'stand'],
             'dialogue' => ['start' => 'a', 'lines' => ['a' => ['text' => 'This way, please.']]],
         ]];

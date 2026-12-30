@@ -49,7 +49,7 @@ const {createFigure, figureOf, clearFigures} = await import('../../runtime/built
 const {createCharacters, crownOf, headOf} = await import('../../runtime/builtin/amd/src/characters.js');
 const {fadePerson} = await import('../../runtime/builtin/amd/src/personfade.js');
 const {createPeopleLayer, peopleOf} = await import('mod_vrroom/editor_people-lazy');
-const {figuresFor, restsFor, setClothes, setFigure, setLookPart, setRest} = await import('mod_vrroom/editor_characters-lazy');
+const {figuresFor, restsFor, setClothes, setFigure, setLookPart, setRest, setSize} = await import('mod_vrroom/editor_characters-lazy');
 
 const BARKER = {name: 'barker', eye: 0.8, height: 0.9, seat: null, url: '/barker.glb'};
 const WADER = {name: 'wader', eye: 1.9, height: 2.2, seat: 0.7, url: '/wader.glb'};
@@ -476,6 +476,20 @@ test('the editor offers the resting movements the figure names, and one that is 
     setRest(c, 'hold');
     setRest(c, '');
     assert.deepEqual(c.look, {costume: 'pilot', figure: 'wader'});
+});
+
+test('a person\'s size is kept with other clothes and another figure; a grown-up\'s is not stored', () => {
+    const c = {look: {costume: 'suit', figure: 'barker'}};
+    setSize(c, '70');
+    setClothes(c, 'pilot');
+    setFigure(c, '');
+    assert.deepEqual(c.look, {costume: 'pilot', size: 0.7});
+    setLookPart(c, 'hair', 'bob', {});
+    assert.equal(c.look.size, 0.7);
+    setSize(c, 20);
+    assert.equal(c.look.size, 0.5);
+    setSize(c, 100);
+    assert.equal('size' in c.look, false);
 });
 
 test('what a figure cannot do does nothing; a wave is its greeting and a nod its head', async() => {

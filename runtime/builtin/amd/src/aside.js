@@ -30,8 +30,8 @@ const MOST = 20000;
  * @param {HTMLElement|null} stage What the caption is placed in.
  * @param {Function} readingTime (text) → ms.
  * @param {Function} [onSay] (person, gesture): their line shows now.
- * @returns {Object} {element, say(person, text, gesture, to, turns), speaker() (whose caption shows, or null), to(), tick(nowms),
- *     clear(person), remove()}
+ * @returns {Object} {element, say(person, text, gesture, to, turns), speaker() (whose caption shows, or null), to(),
+ *     tick(nowms, waits), clear(person), remove()}
  */
 export const createAside = (stage, readingTime, onSay = () => null) => {
     const element = document.createElement('div');
@@ -51,6 +51,7 @@ export const createAside = (stage, readingTime, onSay = () => null) => {
     }
     let lines = [];
     let until = 0;
+    let before = 0;
 
     const next = () => {
         until = 0;
@@ -78,9 +79,15 @@ export const createAside = (stage, readingTime, onSay = () => null) => {
         to: () => (lines.length ? lines[0].to : ''),
         // Whether one of them has a line here, now or in a moment.
         speaks: (person) => lines.some((one) => one.person === person),
-        tick(nowms) {
+        // (waits: it cannot be seen now, so its time stands still.)
+        tick(nowms, waits = false) {
+            const passed = nowms - before;
+            before = nowms;
             if (!lines.length) {
                 return;
+            }
+            if (until && waits) {
+                until += passed;
             }
             until = until || nowms + Math.min(MOST, readingTime(lines[0].text));
             if (nowms >= until) {

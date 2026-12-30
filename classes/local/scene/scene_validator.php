@@ -82,6 +82,9 @@ final class scene_validator {
     public const ROUTINES = ['stand', 'sit', 'patrol', 'companion'];
     /** @var int Most points a patrolling character walks between. */
     public const MAX_PATROL_POINTS = 6;
+    /** @var float[] The smallest and the largest a character may be (look.size), times a grown-up or their figure. The viewer's
+     * personsize.js and the editor know them too. */
+    public const PERSON_SIZES = [0.5, 1.25];
     /** @var int Most patrolling characters in a room: they and the creatures (MAX_CREATURES) share the live room's 12 actors
      * (codec.js MAX_ACTORS; viewer.js drops any past the 12th). */
     public const MAX_PATROLS = 6;
@@ -1623,6 +1626,12 @@ final class scene_validator {
             $rest = is_array($look) && array_key_exists('rest', $look) ? $look['rest'] : 'rest';
             if (!is_string($rest) || preg_match(room_looks::WORD_PATTERN, $rest) !== 1) {
                 $errors[] = get_string('scenecheck_look_rest', 'mod_vrroom', $where);
+            }
+            // How tall they are, times a grown-up (or their figure): a child.
+            $size = is_array($look) && array_key_exists('size', $look) ? $look['size'] : 1;
+            if (!self::is_number($size) || $size < self::PERSON_SIZES[0] || $size > self::PERSON_SIZES[1]) {
+                $errors[] = get_string('scenecheck_look_size', 'mod_vrroom', (object)['where' => $where,
+                    'min' => self::PERSON_SIZES[0], 'max' => self::PERSON_SIZES[1]]);
             }
             $place = $c['place'] ?? null;
             if (!is_array($place)) {

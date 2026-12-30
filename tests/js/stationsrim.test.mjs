@@ -53,6 +53,7 @@ const room = (how) => {
         stage: {classList: {contains: () => !!how.touch}, appendChild: () => undefined}, getHandle: () => handle, pick: () => at,
         keyed: () => at, unkeyed: () => undefined,
         reach: () => 6, isXr: () => !!how.xr, onComplete: () => undefined, announce: () => undefined, openZones: () => [],
+        idle: (item) => (how.idle || []).includes(item.id),
         inHand: (item) => item.id === 'machine' && how.reachable()});
     const rims = () => {
         stations.update(1, []);
@@ -137,4 +138,29 @@ test('by keyboard the exhibit in the middle has its rim, near too, until the mou
 test('by keyboard whatever Enter would take has its rim, and a finger\'s screen keeps its own', () => {
     assert.equal(room({reachable: () => true}).press('ArrowUp', 'vase', 'model'), 1);
     assert.equal(room({touch: true, reachable: () => true}).press('ArrowUp', 'machine'), 1);
+});
+
+test('scenery that does nothing has neither a rim nor the hand of the mouse', () => {
+    const {point, press, cursor} = room({reachable: () => false, idle: ['vase']});
+    assert.equal(point('vase'), 0, 'a rim on scenery');
+    assert.notEqual(cursor(), 'pointer');
+    assert.equal(press('ArrowUp', 'vase', 'model'), 0);
+    assert.equal(point('machine'), 1);
+    assert.equal(cursor(), 'pointer');
+});
+
+test('the rim of a wide thing stays at its edge; a small one has it as it was', () => {
+    const edge = (size, scale = 1) => {
+        const {point, items, scene3, stations} = room({reachable: () => false});
+        const [mesh] = items.get('vase').group.children;
+        mesh.geometry = new THREE.BoxGeometry(size, 1, 1);
+        mesh.scale.x = scale;
+        point('vase');
+        stations.follow();
+        const [rim] = scene3.getObjectByName('vrroom-outline').children;
+        return new THREE.Vector3(size / 2, 0, 0).applyMatrix4(rim.matrix).x - size * scale / 2;
+    };
+    assert.ok(edge(20) < 0.05, `the rim is ${edge(20).toFixed(2)} m off the end of a counter of 20 m`);
+    assert.ok(edge(1, 20) < 0.05, `${edge(1, 20)}: made wide by its scale`);
+    assert.ok(Math.abs(edge(1) - 0.015) < 1e-6);
 });

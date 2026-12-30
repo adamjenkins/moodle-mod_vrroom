@@ -258,11 +258,14 @@ export const joinParts = (THREE, group, options = {}) => {
     // Each frame as it is drawn: every part's matrix, and a part that lies close over another a little nearer to the viewer
     // (far away, where the depth buffer cannot tell them apart), as its polygon offset does when it draws itself.
     skeleton.update = () => {
+        const o = group.matrixWorld.elements;
         parts.forEach((p, i) => {
             const e = matrix.copy(p.mesh.matrixWorld).elements;
             const level = p.mesh.userData.depthlevel || 0;
             if (near > 0 && level) {
-                spot.set(eye.x - e[12], eye.y - e[13], eye.z - e[14]);
+                // Cloth that hangs is laid in the group's own frame: the person is not where that begins, but where they stand.
+                const from = e[12] === o[12] && e[13] === o[13] && e[14] === o[14] ? middle : spot.set(e[12], e[13], e[14]);
+                spot.subVectors(eye, from);
                 const away = spot.length();
                 const steps = layer(level, away);
                 const out = steps * away / near / 16777216 + (plain ? liftOf(p.mesh.name, level) / Math.max(away, 1) : 0);

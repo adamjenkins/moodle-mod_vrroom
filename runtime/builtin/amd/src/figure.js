@@ -329,9 +329,10 @@ const syllables = (t) => Math.abs(Math.sin(t * 9.3)) * (0.6 + 0.4 * Math.sin(t *
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} model live/avatarmodel-lazy (nameLines(), labelOpacity()).
+ * @param {number} own How much bigger it is made: somebody small has a name as easy to read as everybody's (personsize.js).
  * @returns {Object} {sprite, write(name), dispose()}
  */
-const createTag = (THREE, model) => {
+const createTag = (THREE, model, own) => {
     const canvas = document.createElement('canvas');
     canvas.width = TAG.units[0] * TAG.sharp;
     canvas.height = TAG.units[1] * TAG.sharp;
@@ -342,7 +343,7 @@ const createTag = (THREE, model) => {
     sprite.name = 'label';
     sprite.raycast = () => undefined;
     let tall = TAG.tall;
-    let grown = 1;
+    let grown = own;
     const size = () => {
         sprite.scale.set(TAG.wide * grown, tall * grown, 1);
         // Its foot stays where it is as it grows.
@@ -353,7 +354,7 @@ const createTag = (THREE, model) => {
     sprite.onBeforeRender = (renderer, scene, camera) => {
         const far = sprite.getWorldPosition(at).distanceTo(eye.setFromMatrixPosition(camera.matrixWorld));
         sprite.material.opacity = model.labelOpacity(far);
-        const grow = Math.min(TAG.most, Math.max(1, far / TAG.near));
+        const grow = Math.min(TAG.most, Math.max(1, far / TAG.near)) * own;
         if (Math.abs(grow - grown) >= 0.005) {
             grown = grow;
             size();
@@ -613,7 +614,8 @@ const isCalm = () => {
  *
  * @param {Object} THREE three.js namespace.
  * @param {Object} def {name, eye, height, seat, url, rest} The figure (figureOf()).
- * @param {Object} options {model (live/avatarmodel-lazy), name, seed, ordinary() → an ordinary avatar, loader (a GLTFLoader, or
+ * @param {Object} options {model (live/avatarmodel-lazy), name, seed, tagsize (createTag()'s own), ordinary() → an ordinary
+ *     avatar, loader (a GLTFLoader, or
  *     null), onReady(isFigure): the model stands in the group now, or an ordinary avatar does}
  * @returns {Object} An avatar: {group, shape(), ready (a promise), eyes (what a pose's head is: m above the feet), and METHODS}
  */
@@ -621,7 +623,7 @@ export const createFigure = (THREE, def, options) => {
     const group = new THREE.Group();
     group.name = 'figure';
     const seed = seedOf(options.seed);
-    const tag = createTag(THREE, options.model);
+    const tag = createTag(THREE, options.model, options.tagsize || 1);
     tag.write(String(options.name || ''));
     group.add(tag.sprite);
     const kept = new Map();

@@ -3116,13 +3116,18 @@ export const createAvatar = (THREE, appearance, options) => {
     // speaking ring stays above it. Set just before the label is drawn, for the camera drawing it.
     const labelat = new THREE.Vector3();
     const viewerat = new THREE.Vector3();
-    let labelgrow = 1;
+    // (tagsize: somebody small has a name as easy to read as everybody's, personsize.js.)
+    const tagsize = Number(options.tagsize) || 1;
+    let labelgrow = tagsize;
     // The label's height at its own size: more for a name on two lines. Its foot stays where one line has it.
     let labeltall = LABEL_TALL;
     const sizeLabel = () => {
         label.scale.set(LABEL_WIDTH * labelgrow, labeltall * labelgrow, 1);
         label.center.set(0.5, LABEL_TALL / 2 / (labeltall * labelgrow));
     };
+    if (tagsize !== 1) {
+        sizeLabel();
+    }
     const ringAboveLabel = () => label.position.y + RING_HEIGHT - LABEL_HEIGHT + labeltall * labelgrow - LABEL_TALL;
     label.onBeforeRender = (renderer, scene, camera) => {
         label.getWorldPosition(labelat);
@@ -3130,7 +3135,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const distance = labelat.distanceTo(viewerat);
         // Names fade with distance: full up close, gone across a big hall, so a crowd stays calm.
         labelmaterial.opacity = labelOpacity(distance);
-        const grow = Math.min(LABEL_GROW_MAX, Math.max(1, distance / LABEL_NEAR));
+        const grow = Math.min(LABEL_GROW_MAX, Math.max(1, distance / LABEL_NEAR)) * tagsize;
         if (Math.abs(grow - labelgrow) < 0.005) {
             return;
         }

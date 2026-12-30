@@ -83,6 +83,7 @@
 import {get_string as getString, get_strings as getStrings} from 'core/str';
 import Log from 'core/log';
 import {SEATED_EYE} from 'vrroomruntime_builtin/seats';
+import {atSize, sizeOf} from 'vrroomruntime_builtin/personsize';
 import {isRepeat} from 'vrroomruntime_builtin/poke';
 import {firstHolding} from 'vrroomruntime_builtin/conditions';
 import {offeredReplies, createItemIcon} from 'vrroomruntime_builtin/inventory';
@@ -723,11 +724,14 @@ export const eyeOf = (at, seated) => Number(at[1]) + (seated ? SEATED_EYE : HEAD
 /**
  * The height of somebody's own eyes: a figure's are where the room says (figure.js), everybody else's as eyeOf().
  *
- * @param {Object} person {at, seated, figure (figure.js figureOf(), or null)}
+ * @param {Object} person {at, seated, figure (figure.js figureOf(), or null), size (personsize.js; none: 1)}
  * @returns {number} y
  */
-export const headOf = (person) => (person.figure
-    ? Number(person.at[1]) + (person.seated ? person.figure.seat : person.figure.eye) : eyeOf(person.at, person.seated));
+export const headOf = (person) => {
+    const y = person.figure ? Number(person.at[1]) + (person.seated ? person.figure.seat : person.figure.eye)
+        : eyeOf(person.at, person.seated);
+    return person.size && person.size !== 1 ? Number(person.at[1]) + (y - person.at[1]) * person.size : y;
+};
 
 /**
  * Over which point of the floor somebody's head is: a figure may carry it well in front of its feet.
@@ -741,10 +745,11 @@ export const headOver = (person) => (person.avatar && person.avatar.headOver && 
 /**
  * How high somebody reaches: what a click meets, and what a bubble stands over.
  *
- * @param {Object} person {at, seated, figure}
+ * @param {Object} person {at, seated, figure, size}
  * @returns {number} y
  */
-export const crownOf = (person) => headOf(person) + (person.figure ? person.figure.height - person.figure.eye : 0.2);
+export const crownOf = (person) => headOf(person) + (person.figure ? person.figure.height - person.figure.eye : 0.2)
+    * (person.size || 1);
 
 /**
  * The floor under a character now: a seated one's (placeOf's floor), else where its feet are (a walker's changes on
@@ -1169,7 +1174,8 @@ export const bubbleCovers = (at, size, box) => box.right > box.left && box.botto
  *     drives() (this browser runs the patrols), publish(actors or null), people() → [[x, y, z]] (everyone's feet,
  *     the visitor's first), fades(id) (whether a rule shows or hides that person slowly), compile(group) (builds the shaders of
  *     what a group wears), seatHeld(name) (whether a visitor sits on that seat of the room now), view() (the camera
- *     the room is drawn from now, when not camera: a cut scene's, the follow view's), facts() (optional: the
+ *     the room is drawn from now, when not camera: a cut scene's, the follow view's), captionWaits() (optional: whether a line in
+ *     passing cannot be seen now, so its time stands still), facts() (optional: the
  *     condition facts now, for a conversation that starts by condition), voices (optional: voices.js createVoices(), which
  *     reads the script's lines aloud), thingBefore(ndc, along, at) (optional: whether a click meets something to use nearer than
  *     along (m), where that person stands),
@@ -5156,7 +5162,7 @@ export const createCharacters = (THREE, env) => {
         if (person.bulk === undefined && shape) {
             shape.geometry.computeBoundingBox();
             const {min, max} = shape.geometry.boundingBox;
-            const bulk = {half: Math.max(-min.x, max.x), height: person.figure.height};
+            const bulk = {half: Math.max(-min.x, max.x) * person.size, height: person.figure.height * person.size};
             person.bulk = bulk.half > 0.4 || bulk.height > 1.9 ? bulk : null;
         }
         return person.bulk || null;
@@ -5632,7 +5638,7 @@ export const createCharacters = (THREE, env) => {
             raybody.geometry = shape.geometry;
             raybody.position.fromArray(shape.at);
             raybody.rotation.set(0, shape.yaw, 0);
-            raybody.scale.set(1, 1, 1);
+            raybody.scale.setScalar(shape.size || 1);
         } else {
             const top = crownOf(person);
             const floor = floorOf(person);
@@ -5786,7 +5792,7 @@ export const createCharacters = (THREE, env) => {
         };
         // The speaker's head as seen (a box 0.3 m across round it, a giant's larger): the bubble never covers it. And all of them.
         const eye = headOf(person);
-        const skull = 0.15 * Math.max(1, person.figure ? person.figure.height / 1.9 : 1);
+        const skull = 0.15 * Math.max(1, person.figure ? person.figure.height * (person.size || 1) / 1.9 : 1);
         const face = head.z <= 1 ? seen(skull, eye - skull, eye + skull, [headx, headz]) : null;
         const body = head.z <= 1 ? seen(BODY, floorOf(person), eye + 0.15) : null;
         // "Join the live room" is pressed while somebody talks: on a low screen the bubble may cover the tasks, not this.
@@ -6015,7 +6021,7 @@ export const createCharacters = (THREE, env) => {
         const round = place.seated ? null : roundOf(data.routine);
         return {data: data, name: String(data.name || ''), at: place.position, yaw: place.yaw, facing: place.yaw,
             seated: place.seated, floor: place.floor, seat: place.seated ? place.seat : null, avatar: null, near: 0,
-            key: (home ? 'nc' : 'np') + index, home: home, guest: !!home, along: null, figure: figure,
+            key: (home ? 'nc' : 'np') + index, home: home, guest: !!home, along: null, figure: figure, size: sizeOf(data.look),
             post: {at: place.position.slice(), yaw: place.yaw}, unseen: false,
             mover: null, turn: index % SIGHT.every,
             // (here: the point they stand at, -1 for none; doing: what they do there; passes: until when they give way
@@ -6072,14 +6078,15 @@ export const createCharacters = (THREE, env) => {
                 const look = person.data.look || {};
                 const ordinary = () => {
                     const avatar = model.createAvatar(THREE, look.avatar || null,
-                        {name: person.name, seed: person.data.id, mode: 'npc'});
+                        {name: person.name, seed: person.data.id, mode: 'npc', tagsize: 1 / person.size});
                     if (look.costume && avatar.setLook) {
                         avatar.setLook({costume: look.costume});
                     }
                     return avatar;
                 };
-                person.avatar = person.figure ? createFigure(THREE, person.figure, {model: model, name: person.name,
-                    seed: person.data.id, ordinary: ordinary, onReady: (came) => figureCame(person, came)}) : ordinary();
+                person.avatar = atSize(THREE, person.figure ? createFigure(THREE, person.figure, {model: model, name: person.name,
+                    seed: person.data.id, tagsize: 1 / person.size, ordinary: ordinary,
+                    onReady: (came) => figureCame(person, came)}) : ordinary(), person.size);
                 if (person.avatar.setGround) {
                     // The floor under it: a seated character's feet are on the floor, not on the seat.
                     person.avatar.setGround(floorOf(person));
@@ -6418,7 +6425,7 @@ export const createCharacters = (THREE, env) => {
             }
             const who = id ? people.find((p) => String(p.data.id) === String(id)) : null;
             const person = {name: String(name || ''), at: at.slice(0, 3), seated: false, avatar: null, data: {id: ''},
-                figure: who ? who.figure : null};
+                figure: who ? who.figure : null, size: who ? who.size : 1};
             open = {person: person, said: true, unasked: true, guide: guide, source: {start: () => null, choose: () => null}};
             show({text: String(line), gesture: '', replies: [], ending: ''});
         },
@@ -6724,7 +6731,7 @@ export const createCharacters = (THREE, env) => {
                     right: put.at.left + bubble.offsetWidth / 2, bottom: put.at.top});
                 pointTail(put, open.person);
             }
-            aside.tick(nowms);
+            aside.tick(nowms, !!env.captionWaits && env.captionWaits());
             if (aside.speaker()) {
                 // Beside the talk: over neither its bubble nor the one who is talked to.
                 const low = ['.vrroom-notice', '.vrroom-coach'].flatMap((what) => Array.from(env.stage.querySelectorAll(what)));

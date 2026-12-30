@@ -44,6 +44,7 @@ import {plainText, startScene} from 'vrroomruntime_builtin/util';
 import {mediaItems} from 'vrroomruntime_builtin/media';
 import {XrCard} from 'vrroomruntime_builtin/xrcard';
 import {roomFor} from 'vrroomruntime_builtin/xrtalk';
+import {pointsOf} from 'vrroomruntime_builtin/inway';
 
 /** Panel width in metres, at DISTANCE. */
 const PANEL_WIDTH = 1.35;
@@ -146,8 +147,8 @@ class XrPanels extends XrCard {
      * Constructor.
      *
      * @param {Object} THREE The three.js module.
-     * @param {Object} options {parent: Object3D the panel is added to, camera: the XR camera, session, clear(from, to) → whether
-     *     nothing of the room is between two points (world; left out: nothing is)}.
+     * @param {Object} options {parent: Object3D the panel is added to, camera: the XR camera, session,
+     *     clear(from, to, points) → whether nothing of the room is between two points (world; left out: nothing is)}.
      * @param {Object} strings Loaded strings by key.
      */
     constructor(THREE, options, strings) {
@@ -891,7 +892,12 @@ class XrPanels extends XrCard {
         }
         direction.normalize();
         const spot = (away) => camerapos.clone().addScaledVector(direction, away);
-        const away = roomFor(DISTANCE, (distance) => this.clear(camerapos.toArray(), spot(distance).toArray()));
+        const height = this.panelheight * this.px;
+        const away = roomFor(DISTANCE, (distance) => {
+            const at = spot(distance).toArray();
+            return this.clear(camerapos.toArray(), at, pointsOf(at, camerapos.toArray(),
+                {width: PANEL_WIDTH * distance / DISTANCE, height: height * distance / DISTANCE}));
+        });
         const target = spot(away);
         this.near = away / DISTANCE;
         this.parent.updateWorldMatrix(true, false);
