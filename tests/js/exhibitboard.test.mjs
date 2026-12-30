@@ -28,7 +28,7 @@ import assert from 'node:assert/strict';
 const noop = () => undefined;
 const context = new Proxy({}, {get: (target, key) => (key === 'measureText' ? (text) => ({width: text.length * 16})
     : target[key] || noop), set: () => true});
-globalThis.document = {createElement: () => ({getContext: () => context, width: 0, height: 0}), documentElement: {}};
+globalThis.document = {createElement: () => ({getContext: () => context, width: 0, height: 0}), documentElement: {getAttribute: () => null}};
 globalThis.window = globalThis;
 const THREE = await import('../../runtime/builtin/amd/src/three-lazy.js');
 const {boardOf, BOARDWORDS, createExhibitBoard, moved} = await import('../../runtime/builtin/amd/src/exhibitboard.js');

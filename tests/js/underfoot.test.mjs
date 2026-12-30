@@ -55,6 +55,7 @@ const viewer = (o = {}) => {
     const underfoot = createUnderfoot ? createUnderfoot({say: (title) => view.said.push(title), hush: () => view.hushed.push(true)}) : null;
     const given = {inside, underfoot, enteredrecorded: new Set(), awaiting: new Set(), current: {doc: {}}, session: {record: () => ''},
         zonePoint: () => view.at, zonesOf: () => [FRAME], zoneContains: util.zoneContains, sceneid: () => 's',
+        zoneHidden: () => false,
         stations: {isStationZone: () => !!o.station}, isPanorama: () => !!o.panorama, restarting: false, arriveInZone: (zone) => view.entered.push(zone.id)};
     const names = Object.keys(given);
     const make = (code) => new Function(...names, 'message', code);

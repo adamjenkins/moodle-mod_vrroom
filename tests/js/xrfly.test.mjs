@@ -108,7 +108,8 @@ test('"Fly" stops before a wall, with either controller alone too, and for someb
 test('it slides along the wall', () => {
     const v = flier();
     v.push('right', 0.707, -0.707, 2);
-    near(v.head()[2], -4.6, 'before the wall');
+    // Aslant one comes a little nearer than head-on, as on a screen: 0.3 m are kept the way one flies.
+    assert.ok(v.head()[2] > -4.75 && v.head()[2] < -4.5, `before the wall: ${v.head()[2]}`);
     assert.ok(v.head()[0] > 5, `along it: ${v.head()[0]}`);
 });
 

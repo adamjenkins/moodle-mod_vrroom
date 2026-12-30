@@ -278,5 +278,7 @@ test('the list view counts an exhibit\'s readouts table, once shown, as each of 
     assert.match(src, /readevents: readouts\.map\(\(r\) => eventId\(item\.id, 'readout', r\.id\)\)\.join\(' '\)/);
     assert.equal((tpl.match(/vrroom-list-readouts" data-readouts="\{\{readevents\}\}" data-item="\{\{readitem\}\}"/g)
         || []).length, 2, 'both tables (a station\'s, an item\'s) carry their readouts');
-    assert.equal((src.match(/readTables\(body, /g) || []).length, 2, 'a station opened and an item opened');
+    const drawers = readFileSync(new URL('../../runtime/builtin/amd/src/listdrawer.js', import.meta.url), 'utf8');
+    assert.match(src, /createDrawers\(\{[^}]*readTables: readTables/, 'the drawers count with it');
+    assert.equal((drawers.match(/env\.readTables\(body, /g) || []).length, 2, 'a station opened and an item opened');
 });
