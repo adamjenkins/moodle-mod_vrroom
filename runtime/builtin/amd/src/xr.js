@@ -288,6 +288,17 @@ export const createXr = (renderer, options = {}) => {
     return controller;
 };
 
+/**
+ * Keep the headset's eyes where three.js puts them for each picture. They are in no group: whatever is drawn and asks them for
+ * their place (getWorldPosition(), lookAt()) would take the visitor's own place in the room off them, and the rest of the
+ * picture would be drawn as from the middle of the room, without the visitor's hands and the boards on them.
+ *
+ * @param {Object} xrcamera renderer.xr.getCamera(), with its eyes once the session draws.
+ */
+export const holdEyes = (xrcamera) => [xrcamera, ...(xrcamera.cameras || [])].forEach((camera) => {
+    camera.matrixWorldAutoUpdate = false;
+});
+
 /** The board on the wrist (px): its width, a line's height, the most lines, its edge, the gap beside a bar, a bar's height. */
 const BOARD = {width: 512, row: 58, rows: 7, edge: 18, gap: 18, bar: 20};
 

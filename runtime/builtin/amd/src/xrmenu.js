@@ -54,8 +54,8 @@ const SIGNS = {completed: '✓ ', available: '○ ', locked: '– '};
 /**
  * Draw a controller seen from above, a part of it lit up, and the ways its stick goes.
  *
- * @param {Object} what {hand ('left' or 'right'), part ('stick', 'press', 'trigger', 'grip', 'upper' or ''), ways ('x', 'y',
- *     'xy' or '')}
+ * @param {Object} what {hand ('left' or 'right'), part ('stick', 'press', 'trigger', 'grip', 'upper', 'lower' or ''), ways ('x',
+ *     'y', 'xy' or '')}
  * @returns {Function} draw(ctx, x, y, width, height)
  */
 export const pictureOf = (what) => (ctx, x, y, width, height) => {
@@ -84,7 +84,7 @@ export const pictureOf = (what) => (ctx, x, y, width, height) => {
     dot(middle, y + 28, 20, '#ffffff');
     dot(middle - side * 7, y + 27, 7, colour('stick', 'press'));
     dot(middle + side * 9, y + 21, 4, colour('upper'));
-    dot(middle + side * 8, y + 33, 4, INK.rest);
+    dot(middle + side * 8, y + 33, 4, colour('lower'));
     // Beside it the stick again, large, with the ways it goes.
     const at = [x + width - 32, y + height / 2];
     if (what.part === 'stick' || what.part === 'press') {
@@ -140,6 +140,7 @@ export const guideRows = (now) => {
         {key: now.moves ? 'xrguidetrigger' : 'xrguidetriggeronly', what: {hand: hand, part: 'trigger'}},
         now.moves ? {key: 'xrguidegrip', what: {hand: hand, part: 'grip'}} : null,
         both ? {key: 'xrguidemenu', what: {hand: 'left', part: ''}} : null,
+        {key: 'xrguideleave', what: {hand: hand, part: 'lower'}},
     ]).filter((row) => row);
 };
 
@@ -147,7 +148,7 @@ export const guideRows = (now) => {
 export const WORDS = ['xrmenu', 'xrguidetitle', 'guidedone', 'previewtasks', 'dance', 'dancestop', 'backtostart', 'soundmute',
     'switchtolist', 'exitxr', 'takemethere', 'gethint', 'movewalk', 'moverun', 'movefly', 'movenoclip', 'xrguideturn',
     'xrguiderise', 'xrguidego', 'xrguideoneturn', 'xrguideonego', 'xrguidefaster', 'xrguidefly', 'xrguidetrigger',
-    'xrguidetriggeronly', 'xrguidegrip', 'xrguidemenu', 'actionbar'];
+    'xrguidetriggeronly', 'xrguidegrip', 'xrguidemenu', 'xrguideleave', 'actionbar'];
 
 /** What a pace is called. */
 const PACES = {walk: 'movewalk', run: 'moverun', fly: 'movefly', noclip: 'movenoclip'};

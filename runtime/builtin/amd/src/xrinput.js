@@ -101,6 +101,10 @@ const WALL_REST = 120;
 /** Highest step the rig follows up or down under the head on a walk mesh (m), as controls' WALK_STEP. */
 const STEP = 0.35;
 
+/** The lower face button (A or X) of an xr-standard gamepad: the menu, wherever the hands are; held this long (s), the way out. */
+const MENU_BUTTON = 4;
+const MENU_HOLD = 2.5;
+
 /** Time constant of the rig following the walk-mesh floor (s). */
 const FLOORSMOOTH = 0.12;
 
@@ -218,6 +222,7 @@ export const sceneryOf = (doc, graph) => {
  * onHandleMove(holder, ray, hand), onHandleEnd(holder), onHandlePoint(holder, ray or null) (a controller or hand that holds
  * nothing), inHand() → the Object3D of each handle that is held, isWorked(itemid) → whether a thing has a handle of its own and
  * is never picked up; a holder is xr0 or xr1, one for each hand;
+ * onMenu() (the A or X button was pressed), onLeave() (it was held);
  * onFlyToggle() (the B or Y button was pressed). The sticks do the same on foot and in the air: the right one goes forward, back
  * and to either side, the way the head looks; the left one turns, smoothly, and goes up and down in the air (forward and back on
  * foot). A single controller goes forward and back and turns. Pressed in, a stick is faster.
@@ -654,6 +659,31 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         entry.flypressed = pressed;
     };
 
+    /**
+     * The A / X face button calls the menu when it is let go, and leaves the headset's view when it is held: a way out that needs
+     * nothing to be seen.
+     *
+     * @param {Object} entry Controller entry.
+     * @param {Object} gamepad Its Gamepad.
+     * @param {number} dt Seconds.
+     */
+    const menuButton = (entry, gamepad, dt) => {
+        const button = gamepad.buttons && gamepad.buttons.length > MENU_BUTTON ? gamepad.buttons[MENU_BUTTON] : null;
+        const was = entry.menuheld;
+        if (button && button.pressed) {
+            entry.menuheld = was + Math.min(0.1, dt);
+            if (was < MENU_HOLD && entry.menuheld >= MENU_HOLD && options.onLeave) {
+                api.pulse(entry.holder);
+                options.onLeave();
+            }
+            return;
+        }
+        entry.menuheld = 0;
+        if (was > 0 && was < MENU_HOLD && options.onMenu) {
+            options.onMenu();
+        }
+    };
+
     // The way ahead while a stick is pushed, in the rig's space (radians), or null. It is where the head looked as the stick was
     // pushed and turns with the body only: the head is free to look round on the way.
     let course = null;
@@ -958,9 +988,14 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         /**
          * The controllers and tracked hands that are there now (a tap on a screen or a passing pinch is none).
          *
-         * @returns {Object[]} [{handedness, grip}]
+         * @returns {Object[]} [{handedness, grip (what a board can hang on: the grip, a bare hand's wrist, which has no grip),
+         *     seen (whether the headset sees it now)}]
          */
-        getHands: () => entries.filter((e) => e.source && e.pointer).map((e) => ({handedness: e.source.handedness, grip: e.grip})),
+        getHands: () => entries.filter((e) => e.source && e.pointer).map((e) => {
+            const wrist = e.source.hand && e.hand.joints ? e.hand.joints.wrist : null;
+            const on = wrist || e.grip;
+            return {handedness: e.source.handedness, grip: on, seen: on.visible && (!wrist || e.hand.visible)};
+        }),
 
         /** A picture has been drawn from the head: three.js has put the headset's place on the camera for it. */
         drawn() {
@@ -1027,6 +1062,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         releaseAll() {
             drawnhead = null;
             entries.forEach((entry) => {
+                entry.menuheld = 0;
                 dropHandle(entry);
                 release(entry);
             });
@@ -1052,9 +1088,13 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
                     leadHandle(entry);
                 }
                 if (!entry.source || !entry.pointer) {
+                    entry.menuheld = 0;
                     entry.reticle.visible = false;
                     drawArc(entry, null);
                     return;
+                }
+                if (entry.source.gamepad) {
+                    menuButton(entry, entry.source.gamepad, dt);
                 }
                 if (entry.handling && entry.source.hand) {
                     // The hand is at its handle: no ray, and nowhere to jump to.
@@ -1330,7 +1370,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         anchor.name = 'vrroom-xr-pinch';
         rig.add(anchor);
         const entry = {controller, grip, hand, line, reticle, gripmesh, handmodel, source: null, grabbed: null,
-            holder: `xr${i}`, handling: false,
+            holder: `xr${i}`, handling: false, menuheld: 0,
             pointer: false, arc, arcring, arcpoints, headroom: null, flypressed: false,
             pinch: {anchor: anchor, closed: false, carrying: false, ended: 0}};
         entries.push(entry);

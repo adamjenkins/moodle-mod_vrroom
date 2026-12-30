@@ -48,12 +48,14 @@ import {standsOf} from 'vrroomruntime_builtin/exhibitstand';
 import {createGuide, placeOf as placeOfObjective, stationView, viewNear} from 'vrroomruntime_builtin/guide3d';
 import {restartRoom, startSpot} from 'vrroomruntime_builtin/previewstate';
 import {createPanels, nextObjective, createInventory} from 'vrroomruntime_builtin/panels';
-import {detect, createXr, createWristPanel, eyeNumbers} from 'vrroomruntime_builtin/xr';
+import {detect, createXr, createWristPanel, eyeNumbers, holdEyes} from 'vrroomruntime_builtin/xr';
 import {createXrInput, sceneryOf} from 'vrroomruntime_builtin/xrinput';
 import {createXrPanels, openWhenReady} from 'vrroomruntime_builtin/xrpanel';
 import {createXrTalk} from 'vrroomruntime_builtin/xrtalk';
 import {createXrBag, openInRoom} from 'vrroomruntime_builtin/xrbag';
 import {createWristHolder} from 'vrroomruntime_builtin/xrwrist';
+import {createHeadCarry} from 'vrroomruntime_builtin/xrcarry';
+import {createExhibitBoard} from 'vrroomruntime_builtin/exhibitboard';
 import {WORDS as MENUWORDS, createXrMenu} from 'vrroomruntime_builtin/xrmenu';
 import {createNotes} from 'vrroomruntime_builtin/notes';
 import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
@@ -835,6 +837,10 @@ const run = (p) => { // eslint-disable-line complexity
     let wrist = null;
     let wristclock = 0;
     let wristholder = null;
+    // Whether the menu was called before the visitor (the A or X button); what the exhibit at hand offers, on the right hand.
+    let menucalled = false;
+    let xrtools = null;
+    let toolsholder = null;
     let xr = null;
     const reticle = new THREE.Mesh(
         new THREE.RingGeometry(0.07, 0.09, 32).rotateX(-Math.PI / 2),
@@ -1159,6 +1165,12 @@ const run = (p) => { // eslint-disable-line complexity
         if (xrmenu) {
             xrmenu.dispose();
             xrmenu = null;
+        }
+        menucalled = false;
+        if (xrtools) {
+            xrtools.dispose();
+            xrtools = null;
+            toolsholder = null;
         }
     };
 
@@ -3368,6 +3380,11 @@ const run = (p) => { // eslint-disable-line complexity
      * VR: the B / Y button goes round the flights the activity allows as F does (fly, then fly through walls), then lands.
      */
     const vrFlyToggle = () => {
+        if (headcarry.id() !== null) {
+            // Off what carries one first, in the air or down on the floor, as one moved before.
+            exhibits.letGo();
+            return;
+        }
         const next = controls.nextFlight();
         if (next === 'walk') {
             vrLand();
@@ -3382,6 +3399,7 @@ const run = (p) => { // eslint-disable-line complexity
      * @param {string} pace 'walk', 'run', 'fly' or 'noclip'
      */
     const vrChoosePace = (pace) => {
+        exhibits.letGo();
         if (pace === 'fly' || pace === 'noclip') {
             vrTakeOff(pace);
             return;
@@ -3670,24 +3688,27 @@ const run = (p) => { // eslint-disable-line complexity
     /**
      * An exhibit's follow view carries the visitor (contract C3), once a frame after exhibits.update(): a cut scene
      * wins; on a screen a ride round something orbits it and a view held on a turning body (the orrery's pin) keeps
-     * the eyes on it with the view held to the sky or the body; in a headset the carry starts behind a fade and only
-     * moves the eyes, never turning the view; free flight (or the exhibit gone) hands the controls back.
+     * the eyes on it with the view held to the sky or the body; in a headset xrcarry.js moves the visitor along;
+     * free flight (or the exhibit gone) hands the controls back.
      */
+    const headcarry = createHeadCarry(THREE, {rig: rig, camera: camera, fade: (move) => fadeAround(move), busy: () => !!fade,
+        place: (position, yaw) => xrinput.moveHeadTo(position, yaw),
+        taken: (id) => {
+            followed = id;
+            controls.carry(id === null ? null : [0, 0, 0], null, null, {worn: true});
+            // Let go in the air, one who does not fly comes down.
+            if (id === null && xrmode === 'vr' && !cutscene.playing() && controls.getMovement() === 'walk') {
+                vrLand();
+            }
+        }});
     const followStep = () => {
         const follow = cutscene && cutscene.playing() ? null : exhibits.carry();
-        if (follow && !fade) {
-            if (!xrmode) {
-                followed = follow.id;
-                const how = follow.body ? {body: follow.body} : null;
-                controls.carry(follow.position, follow.look, follow.up, follow.anchor ? {orbit: follow.anchor} : how);
-            } else if (follow.id === followed) {
-                controls.carry(follow.position, null);
-            } else {
-                fadeAround(() => {
-                    followed = follow.id;
-                    controls.carry(follow.position, null);
-                });
-            }
+        if (xrmode && (follow || headcarry.id() !== null)) {
+            headcarry.step(xrmode === 'vr' ? follow : null);
+        } else if (follow && !fade) {
+            followed = follow.id;
+            const how = follow.body ? {body: follow.body} : null;
+            controls.carry(follow.position, follow.look, follow.up, follow.anchor ? {orbit: follow.anchor} : how);
         } else if (!follow && followed) {
             followed = null;
             controls.carry(null);
@@ -5310,7 +5331,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (personview && personview.selectXr(object)) {
             return true;
         }
-        if ([xrpanels, xrtalk, xrbag, xrmenu].some((card) => card && card.select(object))) {
+        if ([xrpanels, xrtalk, xrbag, xrmenu, xrtools].some((card) => card && card.select(object))) {
             return true;
         }
         if (wrist && selectWrist(object)) {
@@ -5362,6 +5383,9 @@ const run = (p) => { // eslint-disable-line complexity
                 if (xrmenu) {
                     targets.push(...xrmenu.getTargets());
                 }
+                if (xrtools) {
+                    targets.push(...xrtools.getTargets());
+                }
                 targets.push(...characters.rayTargets());
                 if (wrist) {
                     targets.push(...wrist.getTargets());
@@ -5392,10 +5416,13 @@ const run = (p) => { // eslint-disable-line complexity
             // What stops the walker ends a jump too, when it is as high as one is: a wall, a shut door.
             getWalls: () => walkMeshes(),
             walk: () => currentWalk(),
-            movement: () => controls.getMovement(),
+            // Carried by an exhibit, the sticks only turn.
+            movement: () => (headcarry.id() === null ? controls.getMovement() : 'walk'),
             flight: () => roomFlight(current.doc.environment),
             reducedMotion: () => reducedMotion(),
             onFlyToggle: () => vrFlyToggle(),
+            onMenu: () => callMenu(),
+            onLeave: () => xr.exit(),
             // On foot with the sticks, as with the keys on a screen.
             walkAllowed: () => !carriedAlong() && !incarriage && !cutscene.playing(),
             walkSpeed: (fast) => controls.footSpeed(fast),
@@ -5404,7 +5431,8 @@ const run = (p) => { // eslint-disable-line complexity
             onWalk: () => ownMoved(),
             onSelect: (object) => onXrSelect(object),
             // A button that is pointed at shows it, and so does the name of somebody.
-            onPoint: (objects) => [xrtalk, xrpanels, xrbag, xrmenu, characters].forEach((shown) => shown && shown.point(objects)),
+            onPoint: (objects) => [xrtalk, xrpanels, xrbag, xrmenu, xrtools, characters].forEach(
+                (shown) => shown && shown.point(objects)),
             // The landing point of the teleport arc: on the walk mesh (any level) or the floor at y = 0.
             onTeleport: (point) => {
                 const chest = walkerChest();
@@ -5419,7 +5447,7 @@ const run = (p) => { // eslint-disable-line complexity
                 return stair ? stairTarget(stair, controls.getPosition(), point).goal : null;
             },
             // A photo room allows turning but no teleport.
-            teleportAllowed: () => xrmode === 'vr' && !switching && !isPanorama(),
+            teleportAllowed: () => xrmode === 'vr' && !switching && !isPanorama() && headcarry.id() === null,
             turnAllowed: () => xrmode === 'vr' && !switching,
             reach: () => (isPanorama() ? PANORAMA_REACH : XR_REACH),
             bounds: () => current.handle.environment.bounds,
@@ -5501,6 +5529,7 @@ const run = (p) => { // eslint-disable-line complexity
         if (!place || carriedAlong() || !characters.tour.stepOff()) {
             return;
         }
+        exhibits.letGo();
         const {target, look} = place;
         const toward = (from) => (look ? Math.atan2(-(look[0] - from[0]), -(look[2] - from[2])) : userYaw()) / DEG;
         const spot = controls.findStart(target, toward(target), {maxradius: 1.5});
@@ -5524,6 +5553,25 @@ const run = (p) => { // eslint-disable-line complexity
         const button = root.querySelector('[data-action="vrroom-hud-mic"]');
         return p.live && p.live.isJoined() && button && !button.disabled ? button : null;
     };
+    /** The menu before the visitor, wherever their hands are, or away again (the A or X button). */
+    const callMenu = () => {
+        if (!xrmenu) {
+            return;
+        }
+        if (menucalled) {
+            xrmenu.close();
+        } else {
+            menucalled = true;
+            xrmenu.open();
+        }
+    };
+    /** What the exhibit at hand offers, on the right hand, for the left to point at. */
+    const openXrTools = () => {
+        xrtools = createExhibitBoard(THREE, {again: () => headcarry.again(),
+            offer: () => (cutscene.playing() ? null : exhibits.board(camera.getWorldPosition(new THREE.Vector3()).toArray()))});
+        toolsholder = createWristHolder(THREE, {rig: rig, camera: camera, board: xrtools.object, side: 'right',
+            hands: () => xrinput.getHands()});
+    };
     /**
      * The hand's menu of this session, and the guide before somebody who has not closed it yet.
      *
@@ -5532,7 +5580,12 @@ const run = (p) => { // eslint-disable-line complexity
     const openXrMenu = (mode) => {
         xrmenu = createXrMenu(THREE, {hand: wrist.object, parent: scene3, camera: camera, floor: () => walkerFeet()[1],
             taken: () => openInRoom(xrtalk, xrpanels), clear: openBetween, words: menuwords,
-            onOpen: (open) => (wrist ? wrist.putAway(open) : undefined),
+            onOpen: (open) => {
+                menucalled = menucalled && open;
+                if (wrist) {
+                    wrist.putAway(open);
+                }
+            },
             controls: () => {
                 const held = xrinput.getHands();
                 return {hands: held.length, left: held.length === 1 && held[0].handedness === 'left',
@@ -5557,7 +5610,10 @@ const run = (p) => { // eslint-disable-line complexity
                 return button ? {label: button.title, on: button.getAttribute('aria-pressed') === 'true'} : null;
             },
             toggleMic: () => micButton() && micButton().click(),
-            home: mode === 'vr' ? () => goHome() : null,
+            home: mode === 'vr' ? () => {
+                exhibits.letGo();
+                goHome();
+            } : null,
             list: () => {
                 tolist = true;
                 xr.exit();
@@ -5669,6 +5725,8 @@ const run = (p) => { // eslint-disable-line complexity
             heldthings.reset();
             shadows.reset();
             xrmode = mode;
+            // What carried the visitor on the screen begins anew.
+            headcarry.forget();
             // The head is somewhere of its own from now on: no step from where the visitor stood on the screen.
             portalwalk.placed();
             characters.tour.headset();
@@ -5701,7 +5759,7 @@ const run = (p) => { // eslint-disable-line complexity
             if (mode === 'vr' || mode === 'mr') {
                 wrist = createWristPanel(THREE, {exitlabel: strings.exitxr, menulabel: menuwords.xrmenu, bag: !!inventory});
                 wristholder = createWristHolder(THREE, {rig: rig, camera: camera, board: wrist.object,
-                    hands: () => xrinput.getHands()});
+                    hands: () => xrinput.getHands(), called: () => menucalled});
                 updateWrist();
             }
             applyLook();
@@ -5717,6 +5775,9 @@ const run = (p) => { // eslint-disable-line complexity
             }
             if (wrist) {
                 openXrMenu(mode);
+            }
+            if (mode === 'vr') {
+                openXrTools();
             }
             ensureXrPanels().then(() => {
                 if (xrmode && !placed) {
@@ -5735,6 +5796,7 @@ const run = (p) => { // eslint-disable-line complexity
             heldthings.reset();
             shadows.reset();
             xrmode = null;
+            headcarry.forget();
             placed = false;
             placement = null;
             lasthit = null;
@@ -6682,13 +6744,11 @@ const run = (p) => { // eslint-disable-line complexity
                 reticle.matrix.fromArray(lasthit.transform.matrix);
             }
         }
+        holdEyes(renderer.xr.getCamera());
         if (xrinput) {
             xrinput.update(dt);
         }
-        [xrtalk, xrpanels, xrbag, xrmenu].forEach((shown) => shown && shown.update(dt));
-        if (wristholder) {
-            wristholder.update();
-        }
+        [xrtalk, xrpanels, xrbag, xrmenu, xrtools, wristholder, toolsholder].forEach((shown) => shown && shown.update(dt));
         wristclock += dt;
         if (wristclock >= WRIST_INTERVAL) {
             wristclock = 0;
@@ -6898,6 +6958,9 @@ const run = (p) => { // eslint-disable-line complexity
         xrBag: () => (xrbag ? xrbag.state() : null),
         // And the hand's menu and the guide to the controllers (xrmenu.js).
         xrMenu: () => (xrmenu ? xrmenu.state() : null),
+        // What an exhibit offers on the right hand, and what carries the visitor (exhibitboard.js, xrcarry.js).
+        xrTools: () => (xrtools ? xrtools.state() : null),
+        xrCarried: () => headcarry.id(),
         // The Menu button on the wrist, where it is in the room.
         xrWrist: () => (wrist ? {menu: wrist.getTargets().filter((mesh) => wrist.isMenu(mesh))
             .map((mesh) => mesh.getWorldPosition(new THREE.Vector3()).toArray())[0]} : null),

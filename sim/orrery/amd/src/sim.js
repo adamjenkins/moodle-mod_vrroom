@@ -1565,6 +1565,24 @@ export const readings = (acc, values, hold = 0) => {
 };
 
 /**
+ * @var {number} How far over the ground the eyes are in a headset in the views from it (m): a head moves, and nearer it would be
+ *     inside the Earth, where nothing of it is seen but its axis.
+ */
+export const HEADROOM = 0.45;
+
+/**
+ * The values with nobody carried: free flight (the hand's board in a headset, "Let go").
+ *
+ * @param {number[]} values The values.
+ * @returns {number[]}
+ */
+export const letGo = (values) => {
+    const next = clampValues(values);
+    next[6] = FOLLOW.free;
+    return next;
+};
+
+/**
  * Where a follow view puts the visitor's eyes, in the exhibit's frame (origin the Sun's centre), and what they look
  * at; null for free flight.
  * - ride with the Earth / the Moon: carried along with it, starting on its sunny side and a little above, looking at
@@ -1588,7 +1606,8 @@ export const readings = (acc, values, hold = 0) => {
  * @param {number} [hold] How far the spin is held (shownSpin(); default 0: the true turn).
  * @returns {Object|null} {kind (the follow choice), position: [x, y, z], look: [x, y, z], anchor (what is ridden, the
  *     centre an orbiting view turns round), orbit, up: [x, y, z] (the pin's view only: the ground's vertical), body:
- *     {centre, turn: [x, y, z, w], lock} (the pin's view only: the Earth to hold the eyes on), marker}
+ *     {centre, turn: [x, y, z, w], lock} (the pin's view only: the Earth to hold the eyes on), marker, headset: [x, y, z]
+ *     (the views from the ground: where the eyes are in a headset, HEADROOM over it)}
  */
 export const viewpointAt = (acc, values, hold = 0) => {
     const v = clampValues(values);
@@ -1616,7 +1635,8 @@ export const viewpointAt = (acc, values, hold = 0) => {
     }
     if (v[6] === FOLLOW.watchMoon) {
         const m = moonAt(d);
-        return {kind: FOLLOW.watchMoon, position: add(e, m, SIZES.earth + 0.12), look: moonCentre.slice(), marker: true};
+        return {kind: FOLLOW.watchMoon, position: add(e, m, SIZES.earth + 0.12), look: moonCentre.slice(), marker: true,
+            headset: add(e, m, SIZES.earth + HEADROOM)};
     }
     const spin = shownSpin(acc, values, hold);
     const n = surfacePoint(v[3], v[5], d, spin);
@@ -1625,6 +1645,7 @@ export const viewpointAt = (acc, values, hold = 0) => {
     const body = {centre: e.slice(), turn: basisQuaternion(earthBasis(d, spin)), lock: v[8]};
     const moon = add(e, moonAt(d), SIZES.moonOrbit);
     const pin = add(e, n, SIZES.earth);
+    const above = add(pin, n, HEADROOM);
     const unit = (w) => {
         const k = Math.hypot(...w);
         return w.map((c) => c / k);
@@ -1645,12 +1666,13 @@ export const viewpointAt = (acc, values, hold = 0) => {
         const position = add(pin, n, 0.08);
         const side = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
         const skyUp = unit(side.map((c, i) => c - height(side) * n[i]));
-        return {kind: FOLLOW.pin, position: position, look: add(position, n, 1), up: skyUp, body: body};
+        return {kind: FOLLOW.pin, position: position, look: add(position, n, 1), up: skyUp, body: body, headset: above};
     }
     // A solar eclipse there: face the Sun, however high it is (its true disc and the Moon's are drawn there).
     if (sunUp && eclipseInView(d, v[3], v[5])) {
         const eyes = add(pin, n, PIN_EYES);
-        return {kind: FOLLOW.pin, position: eyes, look: add(eyes, toward(eyes, [0, 0, 0]), 1), up: n.slice(), body: body};
+        return {kind: FOLLOW.pin, position: eyes, look: add(eyes, toward(eyes, [0, 0, 0]), 1), up: n.slice(), body: body,
+            headset: above};
     }
     let level = faced.map((c, i) => c - height(faced) * n[i]);
     level = Math.hypot(...level) > 1e-9 ? unit(level) : unit([-n[1], n[0], 0]);
@@ -1684,7 +1706,7 @@ export const viewpointAt = (acc, values, hold = 0) => {
         const m = Math.sin(PIN_SPAN) / Math.sin(off);
         gaze = unit(stick.map((c, i) => c * k + gaze[i] * m));
     }
-    return {kind: FOLLOW.pin, position: position, look: add(position, gaze, 1), up: up, body: body};
+    return {kind: FOLLOW.pin, position: position, look: add(position, gaze, 1), up: up, body: body, headset: above};
 };
 
 /**
@@ -1978,6 +2000,17 @@ export const reader = (options = {}) => {
 };
 
 /**
+ * Where the eye is that a picture is being drawn for. Read off the camera, never asked for (getWorldPosition()): a headset's
+ * eyes have their place in the room from three.js for this picture only, and asked for it they forget where the visitor
+ * stands: all that is drawn after that is seen from the middle of the room.
+ *
+ * @param {Object} camera The camera an onBeforeRender() was given, or the headset's.
+ * @param {Object} to THREE.Vector3, set to it.
+ * @returns {Object} to
+ */
+const placeOfEye = (camera, to) => to.setFromMatrixPosition(camera.matrixWorld);
+
+/**
  * Draw the Sun, the Earth and the Moon in an exhibit.
  *
  * @param {Object} THREE three.js namespace.
@@ -2036,7 +2069,7 @@ export const create = (THREE, options) => {
         const sunAt = new THREE.Vector3();
         const eyeAt = new THREE.Vector3();
         corona.onBeforeRender = (renderer, scene, camera) => {
-            camera.getWorldPosition(eyeAt);
+            placeOfEye(camera, eyeAt);
             sun.getWorldPosition(sunAt);
             const scale = new THREE.Vector3();
             sun.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), scale);
@@ -2177,7 +2210,7 @@ export const create = (THREE, options) => {
     const ringEyes = new THREE.Vector3();
     ring.onBeforeRender = (renderer, scene, camera) => {
         const xr = renderer.xr && renderer.xr.isPresenting ? renderer.xr.getCamera() : null;
-        (xr || camera).getWorldPosition(ringEyes);
+        placeOfEye(xr || camera, ringEyes);
         ring.lookAt(ringEyes);
         ring.updateMatrixWorld(true);
     };
@@ -2225,7 +2258,7 @@ export const create = (THREE, options) => {
         const inverse = new THREE.Matrix4();
         edges.onBeforeRender = (renderer, scene, camera) => {
             const xr = renderer.xr && renderer.xr.isPresenting ? renderer.xr.getCamera() : null;
-            (xr || camera).getWorldPosition(eye);
+            placeOfEye(xr || camera, eye);
             eye.applyMatrix4(inverse.copy(holder.matrixWorld).invert());
             const along = part.b.clone().sub(part.a);
             const mid = part.a.clone().add(part.b).multiplyScalar(0.5);
@@ -2377,7 +2410,7 @@ export const create = (THREE, options) => {
     const discSunAt = new THREE.Vector3();
     skySun.onBeforeRender = (renderer, scene, camera) => {
         const xr = renderer.xr && renderer.xr.isPresenting ? renderer.xr.getCamera() : null;
-        (xr || camera).getWorldPosition(discEye);
+        placeOfEye(xr || camera, discEye);
         sun.getWorldPosition(discSunAt);
         const toSun = discSunAt.clone().sub(discEye).normalize();
         const far = SKY_DISTANCE * 0.9;
@@ -2473,7 +2506,7 @@ export const create = (THREE, options) => {
         mesh.onBeforeRender = (renderer, scene, camera) => {
             const xr = renderer.xr && renderer.xr.isPresenting ? renderer.xr.getCamera() : null;
             skyCamera(camera);
-            (xr || camera).getWorldPosition(eyes);
+            placeOfEye(xr || camera, eyes);
             // Upright as the viewer sees it: the screen's up (a ride or the pin turns the view's up away from the
             // room's); in a headset the room's up.
             if (xr) {
@@ -2748,7 +2781,7 @@ export const create = (THREE, options) => {
             room.saved.push({node, onBeforeRender: before});
             node.onBeforeRender = (renderer, scene, camera, ...rest) => {
                 skyCamera(camera);
-                camera.getWorldPosition(skyEye);
+                placeOfEye(camera, skyEye);
                 node.parent.updateWorldMatrix(true, false);
                 node.matrixWorld.multiplyMatrices(node.parent.matrixWorld, node.matrix);
                 // The sky's centre (the room's origin) moved to the eye.
