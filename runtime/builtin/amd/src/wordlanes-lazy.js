@@ -137,7 +137,9 @@ export const createWordLanes = (THREE, env) => {
             }
         }
         const card = cardOf(thing.text || thing.object);
-        return new THREE.Mesh(card.geometry, card.material);
+        const mesh = new THREE.Mesh(card.geometry, card.material);
+        mesh.name = 'vrroom-lane-card';
+        return mesh;
     };
 
     // The board over the lane: its name before it starts, the count while it goes.
