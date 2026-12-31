@@ -92,7 +92,7 @@ final class room_tools {
      */
     public static function validate_item(array $item, string $where, bool $panorama, array &$errors): void {
         $kind = $item['kind'] ?? null;
-        // (A painted thing says with what it is painted: room_paint::TOOLS.)
+        // A painted thing says there with what it is painted: room_paint::TOOLS.
         if (array_key_exists('tool', $item) && $kind !== 'paint') {
             $tool = $item['tool'];
             if ($panorama || !in_array($kind, self::TOOL_ITEMS, true) || !room_checks::is_map($tool)) {
