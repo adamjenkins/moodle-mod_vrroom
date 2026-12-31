@@ -727,7 +727,8 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
-     * How a thing is held, what lies on it, what its button says, that it is reached from afar, the room's gestures and its shadow play are restored unchanged.
+     * How a thing is held, what lies on it, what its button says, that it is reached from afar, the room's gestures and its
+     * shadow play are restored unchanged.
      */
     public function test_backup_restore_held_and_gestures(): void {
         global $DB;
