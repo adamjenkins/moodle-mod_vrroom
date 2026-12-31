@@ -1609,6 +1609,7 @@ $string['erroreditorpanorama'] = 'The 360° photo of the room "{$a->room}" canno
 $string['erroreditorportaltarget'] = 'The portal "{$a->name}" in the room "{$a->room}" leads to a room or start point that no longer exists. Choose where it leads.';
 $string['erroreditorroomgone'] = 'The room file chosen for "{$a}" is no longer on this site. Nothing was saved: choose other surroundings for it.';
 $string['erroreditorroompackmissing'] = 'The room "{$a}" uses a room file this activity cannot use (it belongs to another activity). Choose another room for it.';
+$string['erroreditorruledark'] = 'Rule {$a} makes a room dark or light that is not in this activity. Change or delete the rule.';
 $string['erroreditorruleitem'] = 'Rule {$a} gives or takes back an item that no room has. Add the item to a room, or change or delete the rule.';
 $string['erroreditorrulemedia'] = 'Rule {$a} plays something that is not an audio or video object. Change or delete the rule.';
 $string['erroreditorrulemoveperson'] = 'Rule {$a} moves somebody who is not there, or to a place that is no start point or zone of their room. Change or delete the rule.';

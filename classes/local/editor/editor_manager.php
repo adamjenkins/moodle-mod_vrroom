@@ -1038,6 +1038,16 @@ final class editor_manager {
             }
         }
 
+        // A room made dark or light.
+        foreach ($rules as $k => $rule) {
+            foreach ($rule['actions'] ?? [] as $a => $action) {
+                $id = (string)($action['scene'] ?? '');
+                if (($action['do'] ?? null) === 'dark' && $id !== '' && !isset($sceneids[$id])) {
+                    $add("rules[{$k}].actions[{$a}].scene \"{$id}\" is not a room of this activity", 'erroreditorruledark', $k + 1, $id);
+                }
+            }
+        }
+
         // Media to play.
         foreach ($rules as $k => $rule) {
             foreach ($rule['actions'] ?? [] as $a => $action) {

@@ -7130,6 +7130,7 @@ const run = (p) => { // eslint-disable-line complexity
     const testHooks = () => ({
         // The room as three.js has it.
         scene3: () => scene3,
+        night: () => night,
         // The person menu (personview.js): its state, an action as its button does it, a head's place in the page.
         people: () => (personview ? personview.testState() : null),
         // A headset's talk (xrtalk.js): its buttons, and where a point of the room is for one who holds a controller.

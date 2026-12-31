@@ -119,7 +119,9 @@ vec3 vrShine(vec3 n, float turned) {
         light += vrLampLight[i].rgb * (vrLampBack[i].w * mix(0.6, 0.35 + 0.65 * max(dot(n, back / sqrt(off + 0.001)), 0.0), turned)
             / (1.0 + 1.1 * off));
     }
-    return light;
+    // As an eye gets used to it: much light on a pale thing leaves what is written on it.
+    float most = max(light.r, max(light.g, light.b));
+    return light * (1.1 * (1.0 - exp(-most / 1.1)) / max(most, 0.0001));
 }
 `;
 

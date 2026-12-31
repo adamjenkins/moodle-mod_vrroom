@@ -41,7 +41,7 @@
  * it below GAIT.stop (hysteresis: a drift, a turn of the head or a lean does not step), and the walk
  * blends in and out over GAIT.blend seconds. The stride and the cadence follow the speed; the feet
  * step along the direction of travel in the body's frame (forwards, backwards or sideways), and the
- * hanging arms swing against the legs (armSwing()). Mostly vertical motion (a pole slide, flying,
+ * hanging arms swing against the legs (armStride()). Mostly vertical motion (a pole slide, flying,
  * a lift) does not step: the legs hang still under the body. A jump of the position (a teleport)
  * resets the gait.
  *
@@ -65,7 +65,7 @@
 
 /**
  * Version of this module's interface: 1 the arms and neck, 2 adds createTorso(), 3 adds the idle
- * motion (bodyIdle(), torso.update(now)), 4 adds the legs (createLowerBody(), stepGait(), armSwing()),
+ * motion (bodyIdle(), torso.update(now)), 4 adds the legs (createLowerBody(), stepGait(), armStride()),
  * sitting, the torso with hips (options profile and rings, torsoRadiusAt()) and per-part materials, 5 the
  * swept arms and legs (createSweep(), one mesh per limb: "leftarm", "rightleg"...; the parts' old names are
  * empty objects at the joints) and the wrist bending into the hand (upper body state hands).
