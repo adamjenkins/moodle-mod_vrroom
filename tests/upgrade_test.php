@@ -246,6 +246,56 @@ final class upgrade_test extends \advanced_testcase {
     }
 
     /**
+     * 2026123100 gives attempts the numbers their random orders come from (0 in one of before), and 2026123101 adds the tables of
+     * paintings and strokes: a canvas has one painting in an attempt, and a stroke one place in it.
+     */
+    public function test_random_orders_and_paintings_added(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $vrroom = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_vrroom');
+        $attempt = $generator->create_attempt((int)$vrroom->id, (int)$student->id);
+        // As the tables stood before the steps.
+        $dbman = $DB->get_manager();
+        $table = new \xmldb_table('vrroom_attempts');
+        foreach (['dayseed', 'seed'] as $name) {
+            $dbman->drop_field($table, new \xmldb_field($name));
+        }
+        foreach (['vrroom_strokes', 'vrroom_paintings'] as $name) {
+            $dbman->drop_table(new \xmldb_table($name));
+        }
+        set_config('version', 2026122900, 'mod_vrroom');
+
+        $this->assertTrue(xmldb_vrroom_upgrade(2026122900));
+
+        $this->assertEquals(
+            (object)['seed' => 0, 'dayseed' => 0],
+            $DB->get_record('vrroom_attempts', ['id' => $attempt->id], 'seed, dayseed', MUST_EXIST)
+        );
+        $painting = ['vrroomid' => $vrroom->id, 'attemptid' => $attempt->id, 'userid' => $student->id, 'sceneid' => 'room',
+            'canvasid' => 'easel', 'ground' => '#ffffff', 'surface' => 'paper'];
+        $id = $DB->insert_record('vrroom_paintings', $painting);
+        $this->assertEquals(0, $DB->get_field('vrroom_paintings', 'strokes', ['id' => $id]));
+        $DB->insert_record('vrroom_strokes', ['paintingid' => $id, 'seq' => 0, 'data' => '{}']);
+        // The same schema as a new site gets.
+        $schema = new \xmldb_file(__DIR__ . '/../db/install.xml');
+        $schema->loadXMLStructure();
+        foreach (['vrroom_paintings', 'vrroom_strokes'] as $name) {
+            $table = $schema->getStructure()->getTable($name);
+            $this->assertSame(
+                array_map(fn($field) => $field->getName(), array_values($table->getFields())),
+                array_keys($DB->get_columns($name))
+            );
+            foreach ($table->getIndexes() as $index) {
+                $this->assertTrue($dbman->index_exists($table, $index), $index->getName());
+            }
+        }
+        $this->assertGreaterThanOrEqual(2026123101, (int)get_config('mod_vrroom', 'version'));
+    }
+
+    /**
      * No column of the schema is CHAR NOT NULL with an empty default: XMLDB warns of it on every install (the daylight
      * startmood column did, 2026-12-14: 'XMLDB has detected one CHAR NOT NULL column (startmood) with '' ...'), and the
      * column a room starts at is a nullable one whose null means the room's own first mood.

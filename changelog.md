@@ -6,15 +6,16 @@ All notable changes to this plugin are documented here. The format follows
 ## [0.2.13] - 2026-12-31
 
 Version 2026123101. Database: `vrroom_attempts` has two new columns, `seed` and `dayseed`; the new tables `vrroom_paintings` and
-`vrroom_strokes`. Released with it: `vrroomruntime_builtin` 0.2.13 (2026123002). Changed templates: `editor_logic`, and `listview`
-and `shell` of the runtime.
+`vrroom_strokes`. Released with it: `vrroomruntime_builtin` 0.2.13 (2026123002). Changed templates: `editor_inspector`,
+`editor_logic`, `editor_page`, `report_attempt` and `view_page`, and `listview` and `shell` of the runtime. New ones: `paintings`, and
+`canvasflat` of the runtime.
 
 ### Added
 
 - Random orders (`shuffles` in the graph; `classes/local/graph/shuffles.php` and its twin `shuffles.js`): up to 8 decks of at most 24
   cards. A card holds a task, what appears with it (`shows`) and its own ids, numbers (`things`) and texts (`words`). `take` draws some
   of the cards, `first` and `last` keep their place, `reveal` turns them over one after another or all at once, `clears` takes away
-  what came with a card. Every round draws again and never repeats the order before it.
+  what came with a card. Every round draws again, and avoids the order before it where another is possible.
 - `{card:<order>.next.<name>}`, also `here` and a place from 1, in actions and texts, so that one rule serves every order; the trigger
   `card_done`; the condition `shuffle` in rules, conversations, screens and house rules.
 - Guided tours: `tour.pace` `run` (3.2 m/s, 1.8 on stairs, easing out before a stop; avatars get a running step, a figure its `run`
@@ -28,13 +29,15 @@ and `shell` of the runtime.
 - `dark` of a scene (`level`, `glows`), the rule action `dark` (`level`, `fade`, `scene`), `shadows` of a tool, `beams` of a struck
   thing, and the events `<thing>-lit` and `-lit-by-<n>`. `darkness-lazy.js` changes the last step of every material of the room (own
   light down, light of up to 6 torches added); `torches-lazy.js` has everybody's lamps. A pose carries the torch as `lt` (`codec.js`).
+  Somebody else's lamp fades in and out over 0.4 s, whatever their browser sends, so that nobody can make a room flash.
   Nothing of it is fetched in an activity without `dark`, a `dark` rule or a tool that lights.
 - `lanes` of a scene (`wordlanes-lazy.js`): words or models that come towards the visitor in rounds. Events `<lane>-started`, `-hit`,
   `-wrong`, `-missed`, `-round-<n>`, `-done`.
 - The kind `canvas` (`room_canvases.php`, `canvaspaint-lazy.js` and the other `canvas*-lazy.js`). Paintings are kept as strokes in
   `vrroom_paintings` and `vrroom_strokes`, with `mod_vrroom_open_painting`, `mod_vrroom_save_painting` and `mod_vrroom_get_painting`,
   the events `painting_finished` and `painting_viewed`, privacy, backup and reset. PNG and PDF are made in the browser, without a
-  library. Limits: 3000 strokes, 1500 points a stroke, 300 000 points a painting, 60 strokes and 1 MiB a request.
+  library. Limits: 3000 strokes, 1500 points a stroke, 300 000 points a painting, 60 strokes and 1 MiB a request; and how far a
+  stroke goes, in widths of its brush (`strokes::MAX_WAY`).
 - `far: true` on a thing: Enter and the headset's ray take it past their 6 m and 30 m (`metWithin()`, `isFar` of `createXrInput()`),
   and the help for small targets works for it, also in the middle of the view. What stands before it, however far off, hides it.
 - Fixed: the follow view, the seated view, a dance and cut scenes kept the far plane of 300 m the camera has before the first room is
@@ -85,7 +88,7 @@ and `shell` of the runtime.
 - `with` on a thing without physics (`lieswith.js`): it lies on another and goes along, in that thing's frame.
 - `button` on any thing: what its button says.
 - `gestures` of a room (`bodymoves.js`, `gestures.js`): `ducked`, `leaned-left` and `leaned-right`, with `<id>-over`. The own height is
-  learnt, so standing, sitting and a child need no setting. Nothing of where head and hands are is sent or kept.
+  learnt, so standing, sitting and a child need no setting. Gestures send and keep nothing of where head and hands are.
 - `gestures` of the hands (`handmoves.js`): `arms-up`, `arms-out` and `still`, with `<id>-over`; `arms-down`, `toward` (with `at`, a
   station, thing or person) and `wave`, done in a moment. Told from the height of the eyes, with one hand where there is only one, and
   not while a hand carries something or a panel is open. The story check has a notice for two `toward` less than 15 degrees apart.

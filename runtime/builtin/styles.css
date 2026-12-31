@@ -4121,6 +4121,7 @@ html[data-a11y-colour] .vrroom-keycapture.vrroom-keycapture-faded {
     gap: 1rem;
     min-height: 0;
     padding: 0.75rem;
+    /* stylelint-disable-next-line csstree/validator */
     container-type: size;
 }
 
