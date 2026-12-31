@@ -345,7 +345,7 @@ export const createDarkness = (THREE, env) => {
             throwBack(lamp, now);
             shared.vrLampAt.value[i].set(lamp.at.x, lamp.at.y, lamp.at.z, lamp.far);
             shared.vrLampWay.value[i].set(lamp.way.x, lamp.way.y, lamp.way.z, Math.cos(Math.min(85, lamp.angle * EDGE) * DEG));
-            shared.vrLampLight.value[i].set(3.4, 3.2, 2.75, Math.cos(lamp.angle * DEG));
+            shared.vrLampLight.value[i].set(3.4 * lamp.shine, 3.2 * lamp.shine, 2.75 * lamp.shine, Math.cos(lamp.angle * DEG));
             shared.vrLampBack.value[i].copy(lamp.back);
         });
         return lit;
@@ -428,8 +428,8 @@ export const createDarkness = (THREE, env) => {
          * Before each picture.
          *
          * @param {number} dt Seconds.
-         * @param {Object[]} lamps [{at, way (of length 1), far, angle (degrees), own, shadows}] in the world; each the same object
-         *     from picture to picture.
+         * @param {Object[]} lamps [{at, way (of length 1), far, angle (degrees), shine (0 to 1), own, shadows}]; each the same
+         *     object from picture to picture.
          */
         update(dt, lamps) {
             const now = performance.now() / 1000;

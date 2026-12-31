@@ -29,6 +29,15 @@ const DEG = Math.PI / 180;
 /** @var {number} So long (s) after somebody's last word their lamp is gone. */
 const SILENT = 9;
 
+/**
+ * Somebody else's lamp: what their browser says of it may flicker, but what falls on the walls here never does, for flashes harm
+ * some people. It takes `ease` seconds to come and to go; once it goes it goes out, and is back `again` seconds later at the
+ * earliest; one that is suddenly more than `jump` metres off, or another torch, goes out and comes again there; a beam sweeps no
+ * faster than `turn` (radians a second), and follows within `lag` seconds; and one that is shaken by more than `shaken` (radians
+ * in about a second; a metre counts as half a one) goes out until it is quiet.
+ */
+const GENTLE = {ease: 0.4, again: 1, jump: 1.5, turn: Math.PI, lag: 0.15, shaken: 2 * Math.PI};
+
 /** @var {number} How often (s) it is looked whether a wall is between a beam and a thing. */
 const WALL_EVERY = 0.15;
 
@@ -49,7 +58,7 @@ const ASIDE = 0.86;
  * @returns {Object}
  */
 export const createTorches = (THREE, env) => {
-    const own = {at: new THREE.Vector3(), way: new THREE.Vector3(0, 0, -1), far: 8, angle: 14, own: true, shadows: false,
+    const own = {at: new THREE.Vector3(), way: new THREE.Vector3(0, 0, -1), far: 8, angle: 14, own: true, shine: 1, shadows: false,
         spec: null, on: false, walls: new Map(), look: null};
     const others = new Map();
     const ray = new THREE.Raycaster();
@@ -57,6 +66,7 @@ export const createTorches = (THREE, env) => {
     const second = new THREE.Vector3();
     const third = new THREE.Vector3();
     const turned = new THREE.Quaternion();
+    const still = new THREE.Quaternion();
     const down = new THREE.Vector3(0, -1, 0);
     const pointer = {x: 0, y: 0};
     const aimed = {x: 0, y: 0};
@@ -158,7 +168,8 @@ export const createTorches = (THREE, env) => {
         cone.visible = env.dark() > 0.3;
         // The more it shines into one's own eyes the larger it is.
         env.view().getWorldPosition(third).sub(at).normalize();
-        glass.scale.setScalar(0.07 + 0.4 * Math.max(0, third.dot(lamp.way)) ** 6);
+        glass.scale.setScalar((0.07 + 0.4 * Math.max(0, third.dot(lamp.way)) ** 6) * Math.max(0.01, lamp.shine));
+        cone.material.opacity = 0.03 * lamp.shine;
     };
 
     /**
@@ -184,6 +195,48 @@ export const createTorches = (THREE, env) => {
             lamp.model.position.copy(env.root().worldToLocal(third.copy(lamp.at)))
                 .sub(place.copy(glass).applyQuaternion(lamp.model.quaternion));
         }
+    };
+
+    // Somebody's lamp begins to go out.
+    const goOut = (lamp) => {
+        if (!lamp.going) {
+            lamp.going = true;
+            lamp.since = now();
+        }
+    };
+
+    /**
+     * How brightly somebody's lamp shines now (GENTLE).
+     *
+     * @param {Object} lamp
+     * @param {number} dt
+     */
+    const settle = (lamp, dt) => {
+        lamp.shine = Math.min(1, Math.max(0, lamp.shine + (lamp.going ? -dt : dt) / GENTLE.ease));
+        if (!lamp.going || lamp.shine > 0) {
+            return;
+        }
+        if (lamp.spec && lamp.spec !== lamp.wanted) {
+            dropLook(lamp);
+            lamp.spec = null;
+            env.held(lamp.peerid);
+        }
+        if (now() - lamp.since < GENTLE.again || lamp.shaken > GENTLE.shaken / 2) {
+            return;
+        }
+        if (!lamp.wanted) {
+            others.delete(lamp.peerid);
+            return;
+        }
+        if (!lamp.spec) {
+            lamp.spec = lamp.wanted;
+            lamp.far = lamp.spec.part.far;
+            lamp.angle = lamp.spec.part.angle;
+            lamp.ends = lamp.endsOf(lamp.spec);
+        }
+        lamp.at.copy(lamp.goal).applyMatrix4(env.root().matrixWorld);
+        lamp.way.copy(lamp.toway).transformDirection(env.root().matrixWorld);
+        lamp.going = false;
     };
 
     // Whether a wall stands between a lamp and a thing.
@@ -290,28 +343,28 @@ export const createTorches = (THREE, env) => {
             let lamp = others.get(peerid);
             if (!spec) {
                 if (lamp) {
-                    dropLook(lamp);
-                    others.delete(peerid);
-                    env.held(peerid);
+                    lamp.wanted = null;
+                    goOut(lamp);
                 }
                 return;
             }
-            if (lamp && lamp.spec !== spec) {
-                dropLook(lamp);
-                lamp = null;
-            }
             if (!lamp) {
-                lamp = {peerid: peerid, at: null, way: new THREE.Vector3(), goal: new THREE.Vector3(), toway: new THREE.Vector3(),
-                    far: spec.part.far, angle: spec.part.angle, own: false, spec: spec, on: true, walls: new Map(), look: null};
+                lamp = {peerid: peerid, at: new THREE.Vector3(), way: new THREE.Vector3(), goal: new THREE.Vector3(),
+                    toway: new THREE.Vector3(), far: 0, angle: 0, own: false, spec: null, walls: new Map(), look: null,
+                    shine: 0, going: true, since: -Infinity, shaken: 0};
                 others.set(peerid, lamp);
             }
-            lamp.ends = lamp.ends || endsOf(spec);
+            lamp.wanted = spec;
+            lamp.endsOf = endsOf;
             lamp.heard = now();
-            lamp.goal.fromArray(lt);
-            lamp.toway.fromArray(lt, 3).normalize();
-            if (!lamp.at) {
-                lamp.at = env.root().localToWorld(lamp.goal.clone());
-                lamp.way.copy(lamp.toway).transformDirection(env.root().matrixWorld);
+            place.fromArray(lt);
+            second.fromArray(lt, 3).normalize();
+            lamp.shaken += lamp.spec ? second.angleTo(lamp.toway) + place.distanceTo(lamp.goal) / 2 : 0;
+            lamp.goal.copy(place);
+            lamp.toway.copy(second);
+            if (lamp.spec && (lamp.spec !== spec || lamp.shaken > GENTLE.shaken
+                    || env.root().localToWorld(place.copy(lamp.goal)).distanceTo(lamp.at) > GENTLE.jump)) {
+                goOut(lamp);
             }
         },
 
@@ -324,17 +377,29 @@ export const createTorches = (THREE, env) => {
             if (!own.on && own.look) {
                 own.look.group.visible = false;
             }
-            const share = Math.min(1, dt * 12);
+            const share = Math.min(1, dt / GENTLE.lag);
             const root = env.root();
             others.forEach((lamp, peerid) => {
                 if (now() - lamp.heard > SILENT) {
                     api.told(peerid, null);
+                }
+                lamp.shaken *= Math.exp(-dt);
+                settle(lamp, dt);
+                if (!lamp.spec) {
                     return;
                 }
-                lamp.at.lerp(root.localToWorld(place.copy(lamp.goal)), share);
-                lamp.way.lerp(place.copy(lamp.toway).transformDirection(root.matrixWorld), share).normalize();
+                if (!lamp.going) {
+                    lamp.at.lerp(root.localToWorld(place.copy(lamp.goal)), share);
+                    place.copy(lamp.toway).transformDirection(root.matrixWorld);
+                    const off = lamp.way.angleTo(place);
+                    if (off > 1e-4) {
+                        turned.setFromUnitVectors(lamp.way, place);
+                        still.identity().slerp(turned, Math.min(share, GENTLE.turn * dt / off));
+                        lamp.way.applyQuaternion(still).normalize();
+                    }
+                }
                 carry(lamp);
-                show(lamp, lamp.at, true);
+                show(lamp, lamp.at, lamp.shine > 0);
             });
         },
 
@@ -372,7 +437,7 @@ export const createTorches = (THREE, env) => {
             if (own.on) {
                 lit.push(own);
             }
-            others.forEach((lamp) => lit.push(lamp));
+            others.forEach((lamp) => lamp.shine > 0 && lamp.spec && lit.push(lamp));
             return lit;
         },
 
