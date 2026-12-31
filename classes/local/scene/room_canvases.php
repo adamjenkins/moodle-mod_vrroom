@@ -84,10 +84,9 @@ final class room_canvases {
         }
         if (array_key_exists('brushes', $item)) {
             $brushes = $item['brushes'];
-            if (!is_array($brushes) || !array_is_list($brushes) || !$brushes || array_diff(
-                array_map(fn($brush) => is_string($brush) ? $brush : '', $brushes),
-                self::BRUSHES
-            )) {
+            $known = is_array($brushes) && $brushes && array_is_list($brushes)
+                && !array_filter($brushes, fn($brush) => !is_string($brush) || !in_array($brush, self::BRUSHES, true));
+            if (!$known) {
                 $errors[] = get_string(
                     'scenecheck_canvas_brushes',
                     'mod_vrroom',
