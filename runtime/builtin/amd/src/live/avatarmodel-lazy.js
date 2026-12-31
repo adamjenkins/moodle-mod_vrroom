@@ -115,8 +115,9 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint,
-    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, strideDrop, thighsFolded, armRaise, hipPoint,
+import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armStride, strideArm, shoulderAt,
+    shoulderTurn, walkLean, shoulderPoint,
+    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, strideDrop, thighsFolded, hipPoint,
     kneesTogether, seatedKnee, LEG, neckOuterRadius}
     from 'vrroomruntime_builtin/live/avatarbody-lazy';
 import * as HEAD from 'vrroomruntime_builtin/live/avatarhead-lazy';
@@ -2371,6 +2372,9 @@ const HAND_PULSE = Object.freeze({level: 0.9, duration: 260, radius: 0.018});
 /** Resting hands beside the body: how far out from the body's side and how low (m), sway (rad). */
 const REST = Object.freeze({out: 0.05, drop: 0.2, sway: 0.06, period: 4.2});
 
+/** The hand of an arm that swings: how far its back is turned forwards (walking; a share) and how far it bends to the palm. */
+const SWING_HAND = Object.freeze({turned: 0.35, bent: 0.14});
+
 /** The vertices of one hand shape of a style (live/avatarhands-lazy). */
 export const handShapeData = HANDS.handShapeData;
 
@@ -2415,7 +2419,7 @@ export const showsRay = (code, amount) => code === GESTURE_CODES.point || Number
 
 /**
  * Where a resting hand (a desktop or phone peer) hangs: beside the body, turned with the body's
- * yaw, swaying a little, swinging with the walk, or lying on the lap when seated.
+ * yaw, swaying a little, or lying on the lap when seated.
  *
  * @param {number[]} head Head position [x, y, z].
  * @param {number} yaw Body yaw (radians, as Object3D.rotation.y).
@@ -2423,7 +2427,7 @@ export const showsRay = (code, amount) => code === GESTURE_CODES.point || Number
  * @param {number} side 0 left, 1 right.
  * @param {number} at Time (ms) for the sway; NaN for none.
  * @param {Object} extra {centre ([x, y, z] the body's centre, default below the head), swing (m
- *     forwards, the walk), raised (m, the arms bent: running), lap (0..1, seated), lean (radians), onlap
+ *     forwards), lap (0..1, seated), lean (radians), onlap
  *     ([x, y, z] room: where the seated hand lies, the way of sitting's; optional, default on the thigh)}
  * @returns {Object} {position: [x, y, z], yaw, swing (radians about the body's x axis)}
  */
@@ -2439,8 +2443,7 @@ export const restingHand = (head, yaw, body, side, at, extra = {}) => {
     // Hanging beside the body (the hand just below the wrist), or lying on the thigh, palm down (the middle of the hand
     // over the thigh's top, along it).
     const hip = hipPoint(body);
-    const raised = Number(extra.raised) || 0;
-    const hang = [sign * (Math.abs(sp[0]) + 0.075), sp[1] - armDrop() - 0.05 + raised, -0.02 - forward - raised * 0.5];
+    const hang = [sign * (Math.abs(sp[0]) + 0.075), sp[1] - armDrop() - 0.05, -0.02 - forward];
     const rest = [sign * -hip[0], hip[1] + LEG.thighradius * limbThickness(body.radius) + LAP_HAND.above,
         -LEG.thigh * LAP_HAND.along];
     if (Array.isArray(extra.onlap) && extra.onlap.length === 3) {
@@ -2946,7 +2949,8 @@ export const createAvatar = (THREE, appearance, options) => {
         // Mesh, its shared materials, the morph weights shown, ray opacity, last amount, pulse start.
         return {side: side, holder: holder, phone: phone, watch: pocketwatch ? pocketwatch.watch : null, chain: chain,
             mesh: null, shared: [], style: 'sphere', weights: [0, 0, 0, 0], ray: ray,
-            raymaterial: raymaterial, rayopacity: 0, pulse: pulse, pulsematerial: pulsematerial, amount: 0, pulsestart: null,
+            free: 0, raymaterial: raymaterial,
+            rayopacity: 0, pulse: pulse, pulsematerial: pulsematerial, amount: 0, pulsestart: null,
             immersive: false, last: null, speed: 0, wristfold: 0};
     });
     let handclock = null;
@@ -5289,6 +5293,7 @@ export const createAvatar = (THREE, appearance, options) => {
      */
     function positionHand(hand, immersive, at, pose, visibility) {
         const result = {shown: false, scale: 1, code: 0, amount: 0, rest: null};
+        hand.free = 0;
         const ownhands = !!(outfit && outfit.value && outfit.value.extras && outfit.value.extras.ownhands);
         const floating = !!outfit && outfit.layout === 'device';
         if (ownhands || !hand.mesh) {
@@ -5311,7 +5316,7 @@ export const createAvatar = (THREE, appearance, options) => {
             const onlap = seatweight > 0 && posture ? lapHand(hand.side) : null;
             const rest = restingHand(lastpose.h, bodyyaw, {drop: bodydrop, radius: spec.radius, length: spec.length},
                 hand.side, reducedMotion() ? NaN : idleTime(at), {centre: bodycentre,
-                    swing: armSwing(gait, hand.side) - FLY_ARMS_BACK * flyBlend(), raised: armRaise(gait),
+                    swing: -FLY_ARMS_BACK * flyBlend(),
                     lap: seatweight, lean: bodylean, depth: breathDepth(), sway: reducedMotion() ? 0 : 1,
                     onlap: onlap ? onlap.position : null});
             hand.holder.position.set(rest.position[0], rest.position[1], rest.position[2]);
@@ -5327,9 +5332,71 @@ export const createAvatar = (THREE, appearance, options) => {
             hand.holder.quaternion.copy(handturn);
             result.shown = true;
             result.rest = restFingers(hand, onlap, at);
-            gestureHand(hand, at, result);
+            moveHand(hand, at, result);
         }
         return result;
+    }
+
+    const swingalong = new THREE.Vector3();
+    const swingback = new THREE.Vector3();
+    const swingacross = new THREE.Vector3();
+    const swingwrist = new THREE.Vector3();
+    const swingmatrix = new THREE.Matrix4();
+
+    /**
+     * Take a hand that hangs beside the body along in the swing of the arm of one who walks or runs: at the end of the
+     * forearm, the palm to the thigh, loose in the wrist. Its share is left in hand.free (0..1).
+     *
+     * @param {Object} hand Hand entry (its holder placed at rest; moved).
+     * @param {number} at Now (ms).
+     * @returns {Object|null} {pole (where the elbow points), curl (the fingers)} or null standing, seated or flying.
+     */
+    function swingHand(hand, at) {
+        const stride = armStride(gait, hand.side, motionseed);
+        const share = stride.weight * (1 - Math.min(1, seatweight)) * (1 - flyBlend());
+        hand.free = share;
+        if (!(share > 0)) {
+            return null;
+        }
+        const spec = BODIES[bodyshape] || BODIES.capsule;
+        const body = {radius: spec.radius, length: spec.length};
+        const idle = bodyIdle(idleTime(at), breathDepth(), reducedMotion() ? 0 : 1);
+        const arm = strideArm(stride, hand.side, body, shoulderAt(hand.side, body, {centre: bodycentre, yaw: bodyyaw,
+            lean: bodylean, tilt: idle.tilt + bodyShifts().tilt, rise: idle.rise, turn: shoulderTurn(gait)}), bodyyaw);
+        // The back of the hand outwards and a little forwards; the fingers go on from the forearm, behind it in its swing.
+        const sign = hand.side === 0 ? -1 : 1;
+        swingalong.fromArray(arm.along);
+        swingback.set(sign, 0, -SWING_HAND.turned * (1 - gait.run));
+        swingback.addScaledVector(swingalong, -swingback.dot(swingalong)).normalize();
+        swingacross.crossVectors(swingalong, swingback).multiplyScalar(sign);
+        swingalong.addScaledVector(swingacross, stride.trail).addScaledVector(swingback, -SWING_HAND.bent).normalize();
+        swingback.addScaledVector(swingalong, -swingback.dot(swingalong)).normalize();
+        swingalong.negate();
+        swingacross.crossVectors(swingback, swingalong);
+        handturn.setFromRotationMatrix(swingmatrix.makeBasis(swingacross, swingback, swingalong)).premultiply(yawturn);
+        swingwrist.copy(hand.holder.position).add(handWrist(hand, false)).lerp(swingacross.fromArray(arm.wrist), share);
+        hand.holder.quaternion.slerp(handturn, share);
+        hand.holder.position.copy(swingwrist).sub(handWrist(hand, false));
+        return {pole: arm.pole, curl: stride.curl};
+    }
+
+    /**
+     * Move a hand placed at rest: with the walk, and over that with what else it does (gestureHand()).
+     *
+     * @param {Object} hand Hand entry (its holder placed at rest; moved).
+     * @param {number} at Now (ms).
+     * @param {Object} result {code, amount, rest} the hand's shape (changed).
+     */
+    function moveHand(hand, at, result) {
+        const stride = swingHand(hand, at);
+        gestureHand(hand, at, result);
+        if (stride && hand.free > 0) {
+            // What is left of the walk's own arm after what else the hand does.
+            armpoles[hand.side] = blendPole(armpoles[hand.side] || restPole(hand.side), stride.pole, hand.free);
+            if (!result.rest && result.code === GESTURE_CODES.open) {
+                result.rest = {curl: stride.curl * hand.free, spread: 0};
+            }
+        }
     }
 
     // Scratch: the watch's bow (placeWatchChain()).
@@ -6410,6 +6477,7 @@ export const createAvatar = (THREE, appearance, options) => {
         } else {
             turned.slerp(handturn, weight);
         }
+        hand.free *= 1 - weight;
         const back = handWrist(hand, false);
         const p = hand.holder.position;
         p.set(p.x + (wrist[0] - back.x - p.x) * weight, p.y + (wrist[1] - back.y - p.y) * weight,
@@ -8073,7 +8141,8 @@ export const createAvatar = (THREE, appearance, options) => {
         const shifts = bodyShifts();
         const tilt = shifts.tilt + flybank * flyBlend();
         if (torso) {
-            torso.update(idle, bodylean, tilt, depth, sway, thighsFolded(lowerbody));
+            torso.update(idle, bodylean, tilt, depth, sway, thighsFolded(lowerbody),
+                shoulderTurn(gait) * (1 - Math.min(1, seatweight)));
         }
         upperbody.update({
             head: [h[0], h[1], h[2]],
@@ -8090,7 +8159,8 @@ export const createAvatar = (THREE, appearance, options) => {
             depth: depth,
             sway: sway,
             lean: bodylean,
-            swing: [armSwing(gait, 0), armSwing(gait, 1)],
+            seed: motionseed,
+            loose: hands.map((hand) => hand.free),
             lap: seatweight,
             tilt: tilt,
             poles: armpoles,

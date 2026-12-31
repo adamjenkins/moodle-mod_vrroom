@@ -325,15 +325,28 @@ export const GAIT = Object.freeze({
     twist: 0.07,
     lean: 0.012,
     leanmax: 0.025,
-    armswing: 0.17,
 });
 
 /**
  * One who runs (setRunning(): a guide who hurries ahead), from start (m/s) on: longer and quicker steps, the knees softer (sink:
- * how much lower the body is, m), a little lean, the arms swinging with bent elbows, their hands higher (raised, m).
+ * how much lower the body is, m), a little lean (the arms: ARMS).
  */
 export const RUN = Object.freeze({start: 1.9, blend: 0.35, stepmin: 0.7, stepmax: 1.12, cadencemax: 3.4, sink: 0.045,
-    lean: 0.07, armswing: 0.17, raised: 0.2});
+    lean: 0.07});
+
+/**
+ * What the arms do in a cycle of two steps, walking and running, each [the middle, how far either way] in radians: the upper arm
+ * (forwards of hanging down), the elbow's bend, the upper arm away from the body, and the forearm towards the middle (more in
+ * front). The forearm follows the upper arm by lag (radians of the cycle), the hand hangs back by trail and its fingers are
+ * curled (0..1); turn is how far the chest turns with them, own how much people and their two arms differ (a share).
+ */
+const ARMS = Object.freeze({
+    walk: Object.freeze({upper: [0.02, 0.29], elbow: [0.25, 0.155], out: [0.2, 0], inward: [0, 0.15], lag: 0.6, trail: 0.16,
+        curl: 0.4, turn: 0.07}),
+    run: Object.freeze({upper: [-0.33, 0.5], elbow: [1.6, 0.17], out: [0.26, -0.02], inward: [0.17, 0.23], lag: 0.35, trail: 0.1,
+        curl: 0.62, turn: 0.1}),
+    own: 0.09,
+});
 
 /**
  * What a foot does in a cycle of two steps, walking and running: how long it is down (share of the cycle), how far in front of
@@ -471,9 +484,10 @@ export const torsoRadiusAt = (shape, y, profile = null) => {
  * @param {number} fore Second bone's length (m).
  * @param {number[]} pole Direction the middle joint bends towards (any length).
  * @param {number} maxstretch How far the limb may stretch (1: not at all; then it points at the end).
+ * @param {number} loose 0..1: the end is where the limb's own bend puts it (strideArm()), so it needs no softening near its reach.
  * @returns {Object} {elbow (the middle joint), wrist (where the second bone ends), stretch (1 when not stretched)}
  */
-export const solveArm = (start, end, upper, fore, pole, maxstretch = STRETCH) => {
+export const solveArm = (start, end, upper, fore, pole, maxstretch = STRETCH, loose = 0) => {
     const toward = sub(end, start);
     const distance = length(toward);
     const dir = unit(toward);
@@ -482,7 +496,7 @@ export const solveArm = (start, end, upper, fore, pole, maxstretch = STRETCH) =>
     let stretch = 1;
     let a = upper;
     let b = fore;
-    const soft = SOFT_REACH * reach;
+    const soft = Math.max(1e-4, SOFT_REACH * reach * (1 - loose));
     if (maxstretch > 1 && distance > reach - soft) {
         // Near its full reach the limb bends as for a distance that comes up to its reach only slowly, and stretches by
         // the rest, so its end is still where it is wanted: bent for the very distance, the middle joint went out from
@@ -805,28 +819,97 @@ export const strideDrop = (gait, hips, over = [0, 0]) => {
 };
 
 /**
- * How far a hanging arm swings forwards (m) with the walk: against the leg on its side.
+ * A number from -1 to 1 that is somebody's own: the same each time.
  *
- * @param {Object|null} gait From stepGait().
+ * @param {number} seed Whose (0..1).
  * @param {number} side 0 left, 1 right.
- * @returns {number} Forward offset (m, along the direction the body looks).
+ * @param {number} trait Which of their traits.
+ * @returns {number}
  */
-export const armSwing = (gait, side) => {
-    if (!gait || !gait.weight) {
-        return 0;
-    }
-    const s = gait.phase + (side === 0 ? 0 : Math.PI);
-    return -blend(GAIT.armswing, RUN.armswing, gait.run) * Math.min(1, 0.5 + gait.speed * 0.4) *
-        Math.cos(s) * gait.weight * -gait.dir[2];
+const ownTrait = (seed, side, trait) => {
+    const v = Math.sin(((Number(seed) || 0) * 997 + side * 17.3 + trait * 5.7 + 1) * 12.9898) * 43758.5453;
+    return (v - Math.floor(v)) * 2 - 1;
 };
 
 /**
- * How far the hands are raised by one who runs, the elbows bent.
+ * How the arm of one who walks or runs is bent now: the shoulder leads, the forearm and then the hand follow a little later.
+ * Against the leg on its own side; larger the faster they go, and a little different for each person and each arm.
  *
  * @param {Object|null} gait From stepGait().
- * @returns {number} Metres.
+ * @param {number} side 0 left, 1 right.
+ * @param {number} seed Whose arm it is (0..1).
+ * @returns {Object} {upper (radians: how far the upper arm is in front of hanging down), elbow (how far it is bent), out (the
+ *     upper arm away from the body), inward (the forearm towards the middle), trail (how far the hand hangs back in its
+ *     swing), curl (the fingers, 0..1), weight (0..1: how much of it there is, standing none)}
  */
-export const armRaise = (gait) => (gait ? RUN.raised * gait.run * gait.weight : 0);
+export const armStride = (gait, side, seed = 0) => {
+    if (!gait || !gait.weight) {
+        return {upper: 0, elbow: 0, out: 0, inward: 0, trail: 0, curl: 0, weight: 0};
+    }
+    const of = (name, k) => blend(ARMS.walk[name][k], ARMS.run[name][k], gait.run);
+    const pace = blend(clamp(0.5 + gait.speed * 0.38, 0.5, 1.15), clamp(0.7 + gait.speed * 0.1, 0.8, 1.1), gait.run);
+    // Backwards the arms go the other way round, and sideways they hardly swing.
+    const size = pace * (1 + ARMS.own * ownTrait(seed, side, 0)) * -gait.dir[2];
+    const s = gait.phase + (side === 0 ? 0 : Math.PI);
+    const lag = blend(ARMS.walk.lag, ARMS.run.lag, gait.run) * (1 + 0.25 * ownTrait(seed, side, 1));
+    const fore = -Math.cos(s - lag) * size;
+    return {
+        upper: of('upper', 0) - Math.cos(s) * size * of('upper', 1),
+        elbow: Math.max(0.05, of('elbow', 0) * (1 + ARMS.own * ownTrait(seed, side, 2)) + fore * of('elbow', 1)),
+        out: of('out', 0) + of('out', 1) * -Math.cos(s) * size + 0.015 * ownTrait(seed, side, 3),
+        inward: of('inward', 0) + fore * of('inward', 1),
+        trail: Math.sin(s - 1.6 * lag) * size * blend(ARMS.walk.trail, ARMS.run.trail, gait.run),
+        curl: blend(ARMS.walk.curl, ARMS.run.curl, gait.run) + 0.05 * ownTrait(seed, side, 4),
+        // The arms ease into the walk and out of it.
+        weight: gait.weight * gait.weight * (3 - 2 * gait.weight),
+    };
+};
+
+/**
+ * Where an arm bent like that has its joints.
+ *
+ * @param {Object} stride armStride().
+ * @param {number} side 0 left, 1 right.
+ * @param {Object} body {radius, length} (m).
+ * @param {number[]} shoulder [x, y, z] in the body's frame (or the room's, with the yaw).
+ * @param {number} yaw The body's yaw (radians).
+ * @returns {Object} {elbow, wrist: [x, y, z], pole (where the elbow points), along (unit, the forearm; both in the body's frame)}
+ */
+export const strideArm = (stride, side, body, shoulder, yaw) => {
+    const sign = side === 0 ? -1 : 1;
+    // A broad body stands out further beyond the shoulder joint: the arm goes round it.
+    const out = stride.out + (body.radius * (1 - SHOULDER.out) - 0.02) / ARM.upper;
+    const limb = (angle, aside) => [sign * Math.sin(aside), -Math.cos(aside) * Math.cos(angle), -Math.cos(aside) * Math.sin(angle)];
+    const upper = scale(limb(stride.upper, out), ARM.upper);
+    const along = limb(stride.upper + stride.elbow, -stride.inward);
+    const wrist = add(upper, scale(along, ARM.fore));
+    return {elbow: bodyPoint(shoulder, yaw, upper), wrist: bodyPoint(shoulder, yaw, wrist),
+        pole: unit(sub(upper, scale(wrist, 0.5))), along: along};
+};
+
+/**
+ * Where a shoulder joint is now: on the breathing, tilted, leaning torso, turned with the walk.
+ *
+ * @param {number} side 0 left, 1 right.
+ * @param {Object} body {radius, length} (m).
+ * @param {Object} at {centre, yaw, lean, tilt, rise (bodyIdle()), turn (shoulderTurn())}
+ * @returns {number[]} [x, y, z]
+ */
+export const shoulderAt = (side, body, at) => {
+    const sign = side === 0 ? -1 : 1;
+    const sp = shoulderPoint(body, at.rise);
+    return bodyPoint(at.centre, at.yaw, torsoFrame([sign * -sp[0] * Math.cos(at.turn), sp[1], sign * sp[0] * Math.sin(at.turn)],
+        at.tilt, at.lean));
+};
+
+/**
+ * How far the chest turns against the hips as the arms swing (radians about the vertical).
+ *
+ * @param {Object|null} gait From stepGait().
+ * @returns {number} Radians (positive: the right shoulder forwards).
+ */
+export const shoulderTurn = (gait) => (gait && gait.weight ?
+    blend(ARMS.walk.turn, ARMS.run.turn, gait.run) * Math.cos(gait.phase) * gait.weight * -gait.dir[2] : 0);
 
 /**
  * How far the shoulders turn with the walk (radians about the vertical; the hips turn the other
@@ -1983,8 +2066,9 @@ export const createUpperBody = (THREE, materials) => {
          *     upright; the neck bends with it), yaw (radians),
          *     body: {radius, length} (m), centre: [x, y, z] the body's centre, wrists: [left, right]
          *     each [x, y, z] or null, now (ms, NaN for no idle motion), lean (radians, into the walk),
-         *     swing: [left, right] forward offsets of hanging arms (m), lap (0..1: hanging hands go
-         *     to the lap, seated), tilt (radians, a move's sideways tilt added to the idle one), poles:
+         *     gait (stepGait(): arms without a hand swing with it), seed (0..1, whose arms they are), loose: [left, right] 0..1,
+         *     how far that hand is where the walk puts it (solveArm()), lap (0..1: hanging hands go to the lap, seated),
+         *     tilt (radians, a move's sideways tilt added to the idle one), poles:
          *     [left, right] each [x, y, z] in the body's frame (where the elbow points) or null, hands: [left,
          *     right] each {centre (where the wrist ends inside the palm), along (unit, into the hand), across (unit,
          *     across the palm), rx, ry (m), material (the hand's)} or null: the wrist bends into that hand (optional),
@@ -2015,22 +2099,26 @@ export const createUpperBody = (THREE, materials) => {
             arms.forEach((arm) => {
                 const sign = arm.side === 0 ? -1 : 1;
                 const sp = shoulderPoint(body, idle.rise);
-                const turn = walkTwist(state.gait || null) * (1 - lap);
-                let shoulder = frame([sign * -sp[0] * Math.cos(turn), sp[1], sign * sp[0] * Math.sin(turn)]);
+                let shoulder = shoulderAt(arm.side, body, {centre: centre, yaw: yaw, lean: lean, tilt: tilt, rise: idle.rise,
+                    turn: shoulderTurn(state.gait || null) * (1 - lap)});
                 const given = state.poles ? state.poles[arm.side] : null;
-                const local = Array.isArray(given) && given.length === 3 ? given : restPole(arm.side);
-                const pole = sub(bodyPoint([0, 0, 0], yaw, local), [0, 0, 0]);
+                let local = Array.isArray(given) && given.length === 3 ? given : restPole(arm.side);
+                let loose = state.loose ? Number(state.loose[arm.side]) || 0 : 0;
                 let wrist = state.wrists ? state.wrists[arm.side] : null;
                 if (!Array.isArray(wrist) || wrist.length !== 3 || !wrist.every((v) => Number.isFinite(v))) {
                     // No hand: the arm hangs beside the body, the elbow a little bent, swinging with the
                     // walk; seated, the hand lies on the lap.
-                    const forward = state.swing ? Number(state.swing[arm.side]) || 0 : 0;
                     const lp = lapPoint(body);
-                    wrist = frame(mix([sign * (Math.abs(sp[0]) + 0.075), sp[1] - armDrop(), -0.02 - forward],
-                        [sign * -lp[0], lp[1] + 0.04, lp[2] + 0.06], lap));
+                    const stride = armStride(state.gait || null, arm.side, state.seed);
+                    const own = strideArm(stride, arm.side, body, shoulder, yaw);
+                    loose = stride.weight * (1 - lap);
+                    wrist = mix(frame(mix([sign * (Math.abs(sp[0]) + 0.075), sp[1] - armDrop(), -0.02],
+                        [sign * -lp[0], lp[1] + 0.04, lp[2] + 0.06], lap)), own.wrist, loose);
+                    local = mix(unit(local), own.pole, loose);
                 }
+                const pole = bodyPoint([0, 0, 0], yaw, local);
                 // A raised upper arm lifts its shoulder up and in (the collar bone), so the arm still rises from the torso.
-                let solved = solveArm(shoulder, wrist, ARM.upper, ARM.fore, pole);
+                let solved = solveArm(shoulder, wrist, ARM.upper, ARM.fore, pole, STRETCH, loose);
                 const bodyup = sub(frame([0, 1, 0]), frame([0, 0, 0]));
                 const inward = sub(frame([0, sp[1], 0]), shoulder);
                 const lift = shoulderLift(shoulder, solved.elbow, bodyup);
@@ -2038,7 +2126,7 @@ export const createUpperBody = (THREE, materials) => {
                     const across = length(inward);
                     shoulder = add(shoulder, add(scale(sub(frame([0, 1, 0]), frame([0, 0, 0])), ARM_SHAPE.lift[0] * thick * lift),
                         across > 1e-6 ? scale(inward, ARM_SHAPE.lift[1] * thick * lift / across) : [0, 0, 0]));
-                    solved = solveArm(shoulder, wrist, ARM.upper, ARM.fore, pole);
+                    solved = solveArm(shoulder, wrist, ARM.upper, ARM.fore, pole, STRETCH, loose);
                 }
                 const stretch = solved.stretch;
                 let hand = state.hands ? state.hands[arm.side] || null : null;
@@ -2632,11 +2720,12 @@ export const createTorso = (THREE, shape, materials, options = {}) => {
      * @param {number} depth How deep the breathing is (bodyIdle()).
      * @param {number} sway How much of the weight shift (bodyIdle()).
      * @param {number} folded How far both thighs are in front (thighsFolded()).
+     * @param {number} turn How far the chest turns with the arms (shoulderTurn()).
      */
-    api.update = (now, lean = 0, tilt = 0, depth = 1, sway = 1, folded = 0) => {
+    api.update = (now, lean = 0, tilt = 0, depth = 1, sway = 1, folded = 0, turn = 0) => {
         tuck(folded);
         const idle = bodyIdle(now, depth, sway);
-        group.rotation.set(-lean, 0, idle.tilt + (Number(tilt) || 0));
+        group.rotation.set(-lean, turn, idle.tilt + (Number(tilt) || 0));
         group.scale.set(1 + idle.chest, 1, 1 + idle.chest);
     };
     api.dispose = () => {
