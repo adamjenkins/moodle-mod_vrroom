@@ -324,6 +324,13 @@ export const GAIT = Object.freeze({
 });
 
 /**
+ * One who runs (setRunning(): a guide who hurries ahead), from start (m/s) on: longer and quicker steps, the foot behind lifted
+ * high, a deeper lean, the arms swinging further, their hands higher (raised, m).
+ */
+export const RUN = Object.freeze({start: 1.9, blend: 0.35, stepmin: 0.7, stepmax: 1.02, cadencemax: 3.4, lift: 0.3,
+    edge: 0.1, lean: 0.2, armswing: 0.34, raised: 0.3});
+
+/**
  * The calm idle motion at a moment, shared by the torso and the limbs so they move together.
  *
  * @param {number} now Time (ms), the avatar's own idle clock (each person's runs at their own pace); NaN for none.
@@ -358,6 +365,15 @@ const unit = (a) => {
     return l > 1e-9 ? scale(a, 1 / l) : [0, -1, 0];
 };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+/**
+ * From one value to another by a share.
+ *
+ * @param {number} a
+ * @param {number} b
+ * @param {number} [share] 0..1; none given is 0: a gait made elsewhere walks.
+ * @returns {number}
+ */
+const blend = (a, b, share) => (share ? a + (b - a) * share : a);
 
 /**
  * A point given in the body's frame (x right of the avatar's left, z behind it), in room
@@ -484,7 +500,7 @@ export const solveArm = (start, end, upper, fore, pole, maxstretch = STRETCH) =>
  */
 export const newGait = () => ({
     at: null, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, speed: 0, walking: false, weight: 0, phase: 0,
-    dir: [0, 0, -1], step: GAIT.stepmin,
+    dir: [0, 0, -1], step: GAIT.stepmin, runs: false, run: 0,
 });
 
 /**
@@ -519,7 +535,7 @@ export const stepGait = (gait, head, yaw, at, still = false) => {
     [gait.x, gait.y, gait.z] = head;
     if (Math.hypot(raw[0], raw[1], raw[2]) > GAIT.teleport || dt > 1) {
         // A teleport, or a long gap: start again standing.
-        Object.assign(gait, newGait(), {at: at, x: head[0], y: head[1], z: head[2]});
+        Object.assign(gait, newGait(), {runs: gait.runs, at: at, x: head[0], y: head[1], z: head[2]});
         return gait;
     }
     const k = 1 - Math.exp(-dt / GAIT.smooth);
@@ -534,6 +550,8 @@ export const stepGait = (gait, head, yaw, at, still = false) => {
     const target = gait.walking ? 1 : 0;
     const rate = dt / GAIT.blend;
     gait.weight = target > gait.weight ? Math.min(target, gait.weight + rate) : Math.max(target, gait.weight - rate);
+    const runs = gait.runs && gait.walking && flat > RUN.start ? 1 : 0;
+    gait.run = runs > gait.run ? Math.min(runs, gait.run + dt / RUN.blend) : Math.max(runs, gait.run - dt / RUN.blend);
     if (flat > 0.05) {
         // The direction of travel in the body's frame (the body looks along -Z).
         const c = Math.cos(yaw);
@@ -542,9 +560,10 @@ export const stepGait = (gait, head, yaw, at, still = false) => {
     }
     if (gait.walking || gait.weight > 0) {
         const speed = Math.max(flat, GAIT.start);
-        gait.step = clamp(GAIT.stepmin + GAIT.stepgrow * speed, GAIT.stepmin, GAIT.stepmax);
+        const walked = clamp(GAIT.stepmin + GAIT.stepgrow * speed, GAIT.stepmin, GAIT.stepmax);
+        gait.step = blend(walked, clamp(GAIT.stepmin + GAIT.stepgrow * speed, RUN.stepmin, RUN.stepmax), gait.run);
         // One cycle is two steps.
-        const cadence = Math.min(GAIT.cadencemax / 2, speed / (2 * gait.step));
+        const cadence = Math.min(blend(GAIT.cadencemax, RUN.cadencemax, gait.run) / 2, speed / (2 * gait.step));
         gait.phase = (gait.phase + dt * cadence * Math.PI * 2) % (Math.PI * 2);
     } else {
         // Standing: the next walk starts with a step from the left foot.
@@ -593,7 +612,9 @@ export const footStep = (gait, side) => {
         forward: (gait.step / 2) * Math.cos(s) * w,
         // The swing lifts the foot; at the ends of the stride the heel (in front) or the toe (behind)
         // stays down while the ankle rises, so the legs reach without crouching.
-        lift: (GAIT.lift * Math.min(1, 0.6 + gait.speed * 0.3) * swing + 0.045 * roundAbs(Math.cos(s))) * w,
+        // Running, the foot that comes from behind is lifted highest, and both leave the ground at the ends of the stride.
+        lift: (blend(GAIT.lift * Math.min(1, 0.6 + gait.speed * 0.3), RUN.lift * (1 - 0.35 * Math.cos(s)), gait.run) * swing
+            + blend(0.045, RUN.edge, gait.run) * roundAbs(Math.cos(s))) * w,
         // Its pitch grows as it leaves the ground (it flipped by 0.17 rad there in a single frame, on every step).
         pitch: 0.28 * Math.cos(s) * w * (0.4 + 0.6 * smoothstep(-GAIT.lifting / 2, GAIT.lifting, -Math.sin(s))),
     };
@@ -611,8 +632,17 @@ export const armSwing = (gait, side) => {
         return 0;
     }
     const s = gait.phase + (side === 0 ? 0 : Math.PI);
-    return -GAIT.armswing * Math.min(1, 0.5 + gait.speed * 0.4) * Math.cos(s) * gait.weight * -gait.dir[2];
+    return -blend(GAIT.armswing, RUN.armswing, gait.run) * Math.min(1, 0.5 + gait.speed * 0.4) *
+        Math.cos(s) * gait.weight * -gait.dir[2];
 };
+
+/**
+ * How far the hands are raised by one who runs, the elbows bent.
+ *
+ * @param {Object|null} gait From stepGait().
+ * @returns {number} Metres.
+ */
+export const armRaise = (gait) => (gait ? RUN.raised * gait.run * gait.weight : 0);
 
 /**
  * How far the shoulders turn with the walk (radians about the vertical; the hips turn the other
@@ -644,7 +674,7 @@ export const walkLean = (gait) => {
     if (!gait || !gait.weight) {
         return 0;
     }
-    return Math.min(GAIT.leanmax, GAIT.lean * gait.speed) * gait.weight * -gait.dir[2];
+    return blend(Math.min(GAIT.leanmax, GAIT.lean * gait.speed), RUN.lean, gait.run) * gait.weight * -gait.dir[2];
 };
 
 /**

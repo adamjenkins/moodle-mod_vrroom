@@ -25,6 +25,10 @@ namespace mod_vrroom\local\scene;
  * ("Yes, a suitcase!"), and from the last stop ends the conversation. Where the guide stands is `at`, or, without it, near
  * what the line points at.
  *
+ * Instead of `stops` a tour may have `ways`, 2 to MAX_WAYS of {"stops": [...]}: the reply that leads to the first stop of a way
+ * starts that one (a tour in two languages). A line is of one way at most. `pace`: "run", a guide who takes the visitors along
+ * runs; `begins`: "arrival", the guide opens the conversation once a visitor is in the room.
+ *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -32,7 +36,13 @@ namespace mod_vrroom\local\scene;
 final class tours {
     /** @var string[] How the visitors go along: on their own, taken along, must stay with the guide. */
     public const ALONG = ['own', 'taken', 'stay'];
-    /** @var int Most stops of a tour. */
+    /** @var string[] How fast a guide goes who takes the visitors along. */
+    public const PACES = ['walk', 'run'];
+    /** @var string[] When a tour begins by itself. */
+    public const BEGINS = ['arrival'];
+    /** @var int Most ways of a tour that has several. */
+    public const MAX_WAYS = 4;
+    /** @var int Most stops of a tour, or of one of its ways. */
     public const MAX_STOPS = 12;
     /** @var int Most lines between two stops. */
     public const MAX_BETWEEN = 3;
@@ -56,13 +66,95 @@ final class tours {
         if (!in_array($tour['along'] ?? null, self::ALONG, true)) {
             $errors[] = get_string('scenecheck_tour_along', 'mod_vrroom', $a(['list' => implode(', ', self::ALONG)]));
         }
-        $stops = $tour['stops'] ?? null;
-        if (!is_array($stops) || !array_is_list($stops) || !$stops || count($stops) > self::MAX_STOPS) {
-            $errors[] = get_string('scenecheck_tour_stops', 'mod_vrroom', $a(['max' => self::MAX_STOPS]));
+        foreach (['pace' => self::PACES, 'begins' => self::BEGINS] as $key => $known) {
+            if (array_key_exists($key, $tour) && !in_array($tour[$key], $known, true)) {
+                $errors[] = get_string('scenecheck_tour_' . $key, 'mod_vrroom', $a(['list' => implode(', ', $known)]));
+            }
+        }
+        if (!array_key_exists('ways', $tour)) {
+            return array_merge($errors, self::check_stops($tour['stops'] ?? null, $lines, $where, self::stop_lines($tour)));
+        }
+        $ways = $tour['ways'];
+        if (
+            array_key_exists('stops', $tour) || !is_array($ways) || !array_is_list($ways) || count($ways) < 2
+            || count($ways) > self::MAX_WAYS
+        ) {
+            $errors[] = get_string('scenecheck_tour_ways', 'mod_vrroom', $a(['max' => self::MAX_WAYS]));
             return $errors;
         }
+        $owner = [];
+        foreach ($ways as $n => $way) {
+            $stops = is_array($way) ? ($way['stops'] ?? null) : null;
+            $found = self::check_stops($stops, $lines, $where, self::stop_lines($tour));
+            // The words for a tour's stops, about this way's.
+            array_push($errors, ...str_replace("{$where}.tour.stops", "{$where}.tour.ways[{$n}].stops", $found));
+            foreach ($found ? [] : self::lines_of($stops, $lines) as $line) {
+                if (isset($owner[$line])) {
+                    $errors[] = get_string('scenecheck_tour_ways_line', 'mod_vrroom', $a(['line' => $line]));
+                }
+                $owner[$line] = true;
+            }
+        }
+        return $errors;
+    }
+
+    /**
+     * The stops of a tour, way by way: one way for a tour that has only stops.
+     *
+     * @param mixed $tour The character's `tour`.
+     * @return array[] For each way its stops, as they are written.
+     */
+    public static function ways($tour): array {
+        $ways = is_array($tour) && is_array($tour['ways'] ?? null) ? $tour['ways'] : [$tour];
+        return array_values(array_map(
+            fn($way) => is_array($way) && is_array($way['stops'] ?? null) ? array_values($way['stops']) : [],
+            $ways
+        ));
+    }
+
+    /**
+     * The lines that are stops of a tour, of any of its ways.
+     *
+     * @param array $tour The tour.
+     * @return array
+     */
+    private static function stop_lines(array $tour): array {
+        return array_column(array_filter(array_merge(...self::ways($tour)), 'is_array'), 'line');
+    }
+
+    /**
+     * The lines said on a way that holds together: its stops', and those between them and after the last.
+     *
+     * @param array $stops Its stops.
+     * @param array $lines The dialogue lines.
+     * @return string[]
+     */
+    private static function lines_of(array $stops, array $lines): array {
+        $said = [];
+        $line = $stops[0]['line'];
+        while (is_string($line) && !isset($said[$line])) {
+            $said[$line] = true;
+            $line = $lines[$line]['replies'][0]['next'] ?? null;
+        }
+        return array_map('strval', array_keys($said));
+    }
+
+    /**
+     * Check a row of stops.
+     *
+     * @param mixed $stops The stops.
+     * @param array $lines The character's dialogue lines.
+     * @param string $where The character, for the messages.
+     * @param array $stoplines The lines that are stops, of every way.
+     * @return string[] Errors
+     */
+    private static function check_stops($stops, array $lines, string $where, array $stoplines): array {
+        $a = fn(array $more = []): \stdClass => (object)(['where' => $where] + $more);
+        if (!is_array($stops) || !array_is_list($stops) || !$stops || count($stops) > self::MAX_STOPS) {
+            return [get_string('scenecheck_tour_stops', 'mod_vrroom', $a(['max' => self::MAX_STOPS]))];
+        }
+        $errors = [];
         $used = [];
-        $stoplines = array_column(array_filter($stops, 'is_array'), 'line');
         foreach ($stops as $n => $stop) {
             $line = is_array($stop) ? ($stop['line'] ?? null) : null;
             if (!is_string($line) || !is_array($lines[$line] ?? null) || isset($used[$line])) {

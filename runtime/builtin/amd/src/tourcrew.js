@@ -32,7 +32,7 @@ const ON_FOOT = 1.3;
 /**
  * The guide's half.
  *
- * @param {Object} env {guide(id) → its walker (characters.js guideOf()) or null, tour(id) → {data, tour (tourOf())} or
+ * @param {Object} env {guide(id) → its walker (characters.js guideOf()) or null, tour(id, way) → {data, tour (tourOf())} or
  *     null, people() → [{id, teacher, feet}], reading(line) → ms, showing (tourride.js createShowing()) or null}
  * @returns {Object} {asked(id, who, word), takeOver(shared, home) → boolean, update(dt, ms), shared() → {id, state, starter} or
  *     null, saw(run) (the number of a run seen in the room), drop(), leave()}
@@ -45,13 +45,14 @@ export const createTourCrew = (env) => {
     let runs = 0;
     const walker = createTourWalk({showing: env.showing, changed: () => null});
 
-    const begin = (id, from) => {
-        const found = env.tour(id);
+    const begin = (id, from, way) => {
+        const found = env.tour(id, way);
         const guide = found ? env.guide(id) : null;
         if (!guide) {
             return false;
         }
-        crew = {id: id, data: found.data, tour: found.tour, guide: guide, group: createGroup(found.tour.stops.length, from, runs),
+        crew = {id: id, data: found.data, tour: found.tour, guide: guide,
+            group: createGroup(found.tour.stops.length, from, runs, way),
             waited: 0};
         return true;
     };
@@ -102,7 +103,9 @@ export const createTourCrew = (env) => {
     return {
         asked(id, who, word) {
             const people = env.people();
-            if (word === 'start' && !crew && begin(id, null)) {
+            const [, way] = /^start(?:-([1-9]))?$/.exec(String(word)) || [null, null];
+            const starts = way !== null;
+            if (starts && !crew && begin(id, null, Number(way || 0))) {
                 if (crew.group.ask(who, word, people) !== 'go') {
                     crew = null;
                     return;
@@ -111,7 +114,7 @@ export const createTourCrew = (env) => {
                 crew.guide.start(null, true);
                 walker.prepare(crew, 0);
                 act('go');
-            } else if (crew && crew.id === id && word !== 'start') {
+            } else if (crew && crew.id === id && !starts) {
                 act(crew.group.ask(who, word, people));
             }
         },
@@ -124,7 +127,7 @@ export const createTourCrew = (env) => {
          * @returns {boolean}
          */
         takeOver(shared, home) {
-            if (!begin(shared.id, shared)) {
+            if (!begin(shared.id, shared, shared.state.way || 0)) {
                 return false;
             }
             crew.guide.start(home, true);

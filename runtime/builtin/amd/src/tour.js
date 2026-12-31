@@ -30,6 +30,9 @@
  * their part of that: the line and its asides, the ride, the question, their own finish. Someone who comes in late is with the
  * group where it is.
  *
+ * A tour has one row of stops, or several ways ("ways": [{stops}], instead of "stops"): the reply that leads to the first stop
+ * of a way starts that one. pace: "run": a guide who carries the visitors runs. begins: "arrival": tourgreet.js.
+ *
  * nextTourStep() and what stands before it are pure; createTour() runs them with the room (env).
  *
  * @module     vrroomruntime_builtin/tour
@@ -39,6 +42,7 @@
 
 import {createTourCrew} from 'vrroomruntime_builtin/tourcrew';
 import {missingFor, taskIn} from 'vrroomruntime_builtin/tourfinish';
+import {createTourGreet, greeterOf} from 'vrroomruntime_builtin/tourgreet';
 import {lineOfStep, packTour, tourPeople, unpackTour} from 'vrroomruntime_builtin/tourgroup';
 import {createTourWalk, stopLines} from 'vrroomruntime_builtin/tourwalk';
 import {POINT_OUT, lengthOf} from 'vrroomruntime_builtin/actions';
@@ -65,17 +69,43 @@ const listOf = (value) => (Array.isArray(value) ? value : []);
  * A character's tour, checked: null for none, or for one this version cannot run (it is then a plain conversation).
  *
  * @param {Object} data The character.
- * @returns {Object|null} {along, stops: [{line, at (or null)}]}
+ * @param {number} [way] Which of its ways, of a tour that has several.
+ * @returns {Object|null} {along, stops: [{line, at (or null)}]} of that way; with pace, begins, and ways (the stops of each) and
+ *     way, where it has them
  */
-export const tourOf = (data) => {
+export const tourOf = (data, way = 0) => {
     const tour = data && data.tour;
     const lines = (data && data.dialogue && data.dialogue.lines) || {};
-    const stops = listOf(tour && tour.stops).map((stop) => ({line: String((stop || {}).line),
+    const read = (list) => listOf(list).map((stop) => ({line: String((stop || {}).line),
         at: Array.isArray((stop || {}).at) && stop.at.length === 3 ? stop.at.map(Number) : null}));
-    if (!stops.length || stops.some((stop) => !lines[stop.line])) {
+    const several = !!tour && Array.isArray(tour.ways);
+    const ways = several ? tour.ways.map((one) => read((one || {}).stops)) : [read(tour && tour.stops)];
+    if (!ways[way] || ways.some((stops) => !stops.length || stops.some((stop) => !lines[stop.line]))) {
         return null;
     }
-    return {along: ['taken', 'stay'].includes(tour.along) ? tour.along : 'own', stops: stops};
+    return {along: ['taken', 'stay'].includes(tour.along) ? tour.along : 'own', stops: ways[way],
+        ...(tour.pace === 'run' ? {pace: 'run'} : {}), ...(tour.begins === 'arrival' ? {begins: 'arrival'} : {}),
+        ...(several ? {ways: ways, way: way} : {})};
+};
+
+/**
+ * The stops of each way of a tour.
+ *
+ * @param {Object} tour tourOf()
+ * @returns {Object[][]}
+ */
+const waysOf = (tour) => tour.ways || [tour.stops];
+
+/**
+ * Which way of a character's tour a line is a stop of.
+ *
+ * @param {Object} data The character.
+ * @param {string} line
+ * @returns {number} -1 for none
+ */
+const wayWith = (data, line) => {
+    const tour = tourOf(data);
+    return tour ? waysOf(tour).findIndex((stops) => stops.some((stop) => stop.line === line)) : -1;
 };
 
 /**
@@ -119,7 +149,8 @@ export const endingFrom = (lines, from) => {
 };
 
 /**
- * Whether a reply starts the tour: it leads to the first stop from the opening of the conversation, not from a stop or an
+ * Whether a reply starts the tour: it leads to the first stop (of one of its ways) from the opening of the conversation, not
+ * from a stop or an
  * aside of one ("Back").
  *
  * @param {Object} data The character.
@@ -129,8 +160,8 @@ export const endingFrom = (lines, from) => {
  */
 export const startsTour = (data, to, from) => {
     const tour = tourOf(data);
-    return !!tour && to === tour.stops[0].line
-        && !linesFrom(data.dialogue.lines, tour.stops.map((stop) => stop.line)).has(from);
+    return !!tour && waysOf(tour).some((stops) => stops[0].line === to)
+        && !linesFrom(data.dialogue.lines, waysOf(tour).flat().map((stop) => stop.line)).has(from);
 };
 
 /**
@@ -184,6 +215,9 @@ export const nextTourStep = (state, now) => {
  *     question), ask(objective) (open it), title(objective) → its task's words, scene() → the room's id,
  *     finish(ending's object id, scene) (record it), onChange(state or null)
  *     (the bar), announce(text), data(id) → the character,
+ *     greet (optional, for a tour that begins by itself: {people() → the room's characters, recorded(object id),
+ *     may() (whether it
+ *     runs here, a headset included), closed() (nothing counts any more), open(id), talking(id), hold(on)}, as tourgreet.js),
  *     group (optional: {active() → whether a tour is for the whole live room now, drives(), self() → this visitor's id,
  *     people() → [{id, teacher, feet}] with this visitor, send(id, word) (to the driver), now() (ms), wearing() → whether they
  *     have a headset on})}
@@ -191,7 +225,8 @@ export const nextTourStep = (state, now) => {
  *     running() → character id or '', update(dt), pause(), goOn(), leave(), back() (on again), reply(index), show() (its
  *     line again), headset() (one is put on), holds() (whether the visitor may not go off by themselves), stepOff(),
  *     changed(), answer() and dismiss() (the bar's line of what is
- *     still to answer for the finish), end(), state(), asked(id, who, word), keys(), apply(state), goesOn(id), takeOver(id, home)}
+ *     still to answer for the finish), end(), state(), asks(id), ended(id), free() (tourgreet.js), runs(id),
+ *     asked(id, who, word), keys(), apply(state), goesOn(id), takeOver(id, home)}
  */
 export const createTour = (env) => {
     // {id, data, tour, guide, stop, step, read, line, way, paused, aboard, handed (went on past a condition), closed}
@@ -405,7 +440,7 @@ export const createTour = (env) => {
         }
         run.ride = env.ride;
         run.barred = null;
-        run.aboard = run.ride.board({at: () => run.guide.at(), stays: run.tour.along === 'stay',
+        run.aboard = run.ride.board({at: () => run.guide.at(), stays: run.tour.along === 'stay', runs: run.tour.pace === 'run',
             off: (why, point) => {
                 if (run) {
                     run.aboard = false;
@@ -465,9 +500,10 @@ export const createTour = (env) => {
      *
      * @param {Object} data The character.
      * @param {number} stop The stop it begins at.
+     * @param {number} way Which of its ways.
      * @returns {boolean} false when it cannot now
      */
-    const start = (data, stop) => {
+    const start = (data, stop, way) => {
         if (inGroup()) {
             return false;
         }
@@ -475,7 +511,7 @@ export const createTour = (env) => {
         if (!guide) {
             return false;
         }
-        run = {id: String(data.id), data: data, tour: tourOf(data), guide: guide, paused: false, aboard: false, ride: null};
+        run = {id: String(data.id), data: data, tour: tourOf(data, way), guide: guide, paused: false, aboard: false, ride: null};
         // This one has its own finish.
         owes.delete(run.id);
         guide.start(null, false);
@@ -487,9 +523,9 @@ export const createTour = (env) => {
 
     const crew = createTourCrew({guide: env.guide, showing: env.showing, people: () => env.group.people(),
         reading: (line) => readingTime(line.text, line.gesture === 'point'),
-        tour: (id) => {
+        tour: (id, way) => {
             const data = env.data(id);
-            const tour = data ? tourOf(data) : null;
+            const tour = data ? tourOf(data, way) : null;
             return tour ? {data: data, tour: tour} : null;
         }});
 
@@ -548,18 +584,19 @@ export const createTour = (env) => {
      * Ask for a tour of the whole room. A student with a teacher there does not: the conversation goes on as one.
      *
      * @param {Object} data The character.
+     * @param {number} way Which of its ways.
      * @returns {boolean} Whether it was asked.
      */
-    const askStart = (data) => {
+    const askStart = (data, way) => {
         const people = env.group.people();
         const me = people.find((one) => one.id === env.group.self());
         if (shared || !me || (!me.teacher && people.some((one) => one.teacher)) || !tourOf(data)
                 || !env.guide(String(data.id), true)) {
             return false;
         }
-        starting = {id: String(data.id), line: tourOf(data).stops[0].line, since: env.group.now(),
-            last: env.group.now()};
-        say('start', starting.id);
+        starting = {id: String(data.id), line: tourOf(data, way).stops[0].line, since: env.group.now(),
+            last: env.group.now(), word: way ? 'start-' + way : 'start'};
+        say(starting.word, starting.id);
         return true;
     };
 
@@ -571,7 +608,7 @@ export const createTour = (env) => {
         }
         const {state} = shared;
         const data = env.data(shared.id);
-        const tour = tourOf(data);
+        const tour = tourOf(data, state.way);
         // A student's own tour stays theirs to go on with, when they paused it and a teacher came in.
         const held = leads || (state.paused && shared.starter === env.group.self());
         const gone = !run && left === state.run;
@@ -595,7 +632,8 @@ export const createTour = (env) => {
         }
         guide.hushTalk();
         const late = shared.state.step !== 'go';
-        run = {id: shared.id, data: data, tour: tourOf(data), guide: guide, paused: false, aboard: false, ride: null, shared: true,
+        run = {id: shared.id, data: data, tour: tourOf(data, shared.state.way), guide: guide, paused: false, aboard: false,
+            ride: null, shared: true,
             number: shared.state.run, stop: -1, step: '', line: '', leads: false, stands: false, late: late, barred: null};
         board();
         return true;
@@ -772,7 +810,7 @@ export const createTour = (env) => {
             starting = null;
         } else if (now - starting.last > ASK_AGAIN) {
             starting.last = now;
-            say('start', starting.id);
+            say(starting.word, starting.id);
         }
     };
 
@@ -863,12 +901,40 @@ export const createTour = (env) => {
         if (guide && now) {
             const data = env.data(id);
             const {lines} = data.dialogue;
-            guide.point(lines[stopLines(lines, tourOf(data), state.stop)[lineOfStep(state.step)]] || {});
+            guide.point(lines[stopLines(lines, tourOf(data, state.way), state.stop)[lineOfStep(state.step)]] || {});
+        }
+    };
+
+    const endingsOf = (data) => waysOf(tourOf(data)).map((stops) => endingFrom(data.dialogue.lines, stops[stops.length - 1].line));
+    const greet = env.greet ? createTourGreet({...env.greet, running: () => !!run, busy: () => env.busy(),
+        may: () => (env.greet.may || env.may)() && !inGroup() && !env.greet.closed(),
+        who: () => (wanted ? null : greeterOf(env.greet.people(), tourOf, endingsOf, env.greet.recorded))}) : null;
+
+    /**
+     * The tours that begin without a reply: the one a preview asks for, and one that begins on arrival.
+     *
+     * @param {number} dt Seconds.
+     */
+    const beginnings = (dt) => {
+        if (wanted && start(wanted.data, tourOf(wanted.data, wanted.way).stops.findIndex((stop) => stop.line === wanted.line),
+            wanted.way)) {
+            wanted = null;
+        }
+        if (greet) {
+            greet.update(dt);
         }
     };
 
     const api = {
-        takes: (data, to, from) => startsTour(data, to, from) && (inGroup() ? askStart(data) : start(data, 0)),
+        takes(data, to, from) {
+            const way = startsTour(data, to, from) ? wayWith(data, to) : -1;
+            const takes = way >= 0 && (inGroup() ? askStart(data, way) : start(data, 0, way));
+            if (way >= 0) {
+                // Answered: the ride has the visitor now, or no tour comes of it here (a headset) and they are free.
+                api.ended(String(data.id));
+            }
+            return takes;
+        },
 
         /**
          * Begin a tour at one of its stops ("Try the tour" in the room editor).
@@ -878,8 +944,11 @@ export const createTour = (env) => {
          * @returns {boolean} false when it has no such stop
          */
         begin(data, line) {
-            const tour = tourOf(data);
-            wanted = tour && tour.stops.some((stop) => stop.line === line) ? {data: data, line: line} : null;
+            const way = wayWith(data, line);
+            wanted = way >= 0 ? {data: data, line: line, way: way} : null;
+            if (wanted && greet) {
+                greet.free();
+            }
             return !!wanted;
         },
 
@@ -892,9 +961,7 @@ export const createTour = (env) => {
             if (env.group && groupTurn(dt)) {
                 return;
             }
-            if (wanted && start(wanted.data, tourOf(wanted.data).stops.findIndex((stop) => stop.line === wanted.line))) {
-                wanted = null;
-            }
+            beginnings(dt);
             if (!run) {
                 return;
             }
@@ -1132,7 +1199,36 @@ export const createTour = (env) => {
         /** Whether the visitor follows the guide on foot has changed. */
         changed: tell,
 
-        holds: () => !!run && run.aboard && run.tour.along === 'stay',
+        holds: () => (!!run && run.aboard && run.tour.along === 'stay') || (!!greet && greet.holds()),
+
+        /**
+         * Whether a guide's opening question stays until it is answered.
+         *
+         * @param {string} [id] The guide; any of the room without it.
+         * @returns {boolean}
+         */
+        asks: (id) => !!greet && (id === undefined ? greet.holds() : greet.asks(id)),
+
+        /**
+         * A talk came to an ending.
+         *
+         * @param {string} id Whose.
+         */
+        ended: (id) => greet && greet.ended(id),
+
+        /** Nobody is held and no tour begins by itself: a preview that starts somewhere in the story. */
+        free: () => greet && greet.free(),
+
+        /**
+         * Whether a character is running a tour now.
+         *
+         * @param {string} id
+         * @returns {boolean}
+         */
+        runs(id) {
+            const tour = api.isOn(id) ? tourOf(env.data(id)) : null;
+            return !!tour && tour.pace === 'run' && tour.along !== 'own';
+        },
 
         /** Answer what the finish waits for. */
         answer() {
@@ -1154,6 +1250,9 @@ export const createTour = (env) => {
         /** The room is left. */
         end() {
             wanted = null;
+            if (greet) {
+                greet.leave();
+            }
             took(null);
             starting = null;
             crew.drop();
@@ -1200,7 +1299,7 @@ export const createTour = (env) => {
             const id = key ? key.slice(5, -2) : '';
             const data = id ? env.data(id) : null;
             const tour = data ? tourOf(data) : null;
-            const now = tour ? unpackTour(state[key], tour.stops.length) : null;
+            const now = tour ? unpackTour(state[key], waysOf(tour).map((stops) => stops.length)) : null;
             took(now ? {id: id, state: now, starter: String(state['tour:' + id + '#1'] || ''), stuck: false} : null);
         },
 

@@ -92,7 +92,7 @@ import {asksOf, saidOf} from 'vrroomruntime_builtin/talkquestion';
 import {brainTalks, createFreeTalk, cleanLine, goalText, hintText, loadGoalWords, percentOf, MAX_SAY}
     from 'vrroomruntime_builtin/freetalk';
 import {entryOf, needsTarget} from 'vrroomruntime_builtin/actions';
-import {createTour, readingTime} from 'vrroomruntime_builtin/tour';
+import {createTour, readingTime, tourOf} from 'vrroomruntime_builtin/tour';
 import {createAside} from 'vrroomruntime_builtin/aside';
 import {createTalkLog, isSmall, logHeight} from 'vrroomruntime_builtin/talklog';
 import {createTalkMic} from 'vrroomruntime_builtin/talkmic';
@@ -2984,7 +2984,8 @@ export const createCharacters = (THREE, env) => {
             }
             lead.path = pathTo(person.at, lead.home.at);
         }
-        if (walkOn(person, dt, LEAD.slow) && !lastStep(person, dt) && turnTowards(person, lead.home.facing, dt)) {
+        if (walkOn(person, dt, lead.runs ? LEAD.fast : LEAD.slow) && !lastStep(person, dt)
+                && turnTowards(person, lead.home.facing, dt)) {
             person.lead = null;
         }
     };
@@ -3089,12 +3090,14 @@ export const createCharacters = (THREE, env) => {
             },
             stand(dt, to = null) {
                 person.tour.walks = false;
+                pace = Math.min(pace, LEAD.fast);
                 if (!turnToPoint(person, dt)) {
                     faceVisitor(person, dt, to || feet());
                 }
             },
             rest(dt) {
                 person.tour.walks = false;
+                pace = Math.min(pace, LEAD.fast);
                 turnToPoint(person, dt);
             },
             point(line) {
@@ -3145,6 +3148,8 @@ export const createCharacters = (THREE, env) => {
                     return;
                 }
                 const home = person.tour.home;
+                // A long way home is run too.
+                const ran = tourOf(person.data).pace === 'run' && person.data.tour.along !== 'own';
                 person.avatar.lookAt(null);
                 stopPointing(person);
                 person.tour = null;
@@ -3152,6 +3157,7 @@ export const createCharacters = (THREE, env) => {
                     Object.assign(person.patrol, {path: null, resume: true});
                 } else {
                     person.lead = homeward(person, home);
+                    person.lead.runs = ran;
                 }
             },
         };
@@ -3197,6 +3203,22 @@ export const createCharacters = (THREE, env) => {
         turnTowards(person, bearingTo(person, p), Math.min(LEAD_STEP, dt));
     };
 
+    /**
+     * A guide opens the talk by themselves (tourgreet.js): by their script, and with the keyboard on its replies.
+     *
+     * @param {string} id
+     * @returns {boolean} false while they cannot: they or the room's picture are not there yet, or the visitor talks to somebody
+     */
+    const greetBy = (id) => {
+        const person = people.find((q) => String(q.data.id) === id);
+        if (!person || !person.avatar || !isThere(person) || (open && !open.line)
+                || (typeof env.watched === 'function' && !env.watched())) {
+            return false;
+        }
+        talk(person, true);
+        return !!open && open.person === person;
+    };
+
     const tour = createTour(Object.assign({guide: guideOf, feet: feet,
         data: (id) => (people.find((q) => String(q.data.id) === id) || {}).data || null,
         ride: null, busy: () => false, follows: () => false,
@@ -3204,7 +3226,9 @@ export const createCharacters = (THREE, env) => {
         scene: () => scene.id, finish: (id, sceneid) => (env.record ? env.record(id, sceneid) : null),
         facts: () => (typeof env.facts === 'function' ? env.facts() || {} : {}), may: () => false,
         offered: (list) => offeredReplies(list, typeof env.facts === 'function' ? env.facts() || {} : {}).map((e) => e.reply)},
-    env.tour || {}));
+    env.tour || {}, {greet: Object.assign({recorded: () => false, closed: () => false, hold: () => null}, (env.tour || {}).greet, {
+        people: () => people.map((q) => q.data), open: greetBy,
+        talking: (id) => !!open && !open.line && String(open.person.data.id) === id})}));
 
     /**
      * Whether a person (or the visitor) stands in front of a character, within a distance.
@@ -4267,6 +4291,7 @@ export const createCharacters = (THREE, env) => {
      * @param {string} said What the engine says of the answer that led to it.
      */
     const endTalk = (person, ending, said) => {
+        tour.ended(String(person.data.id));
         closeBubble();
         if (said) {
             env.announce(said);
@@ -4325,6 +4350,7 @@ export const createCharacters = (THREE, env) => {
         clearGlitch();
         heading.textContent = person.name;
         text.textContent = turn.text;
+        close.classList.toggle('d-none', tour.asks(String(person.data.id)));
         // The keyboard was on a reply of the line before: it goes to the new one's, or it would be nowhere.
         const held = !!open.tour && holdsFocus();
         replies.replaceChildren();
@@ -4743,13 +4769,14 @@ export const createCharacters = (THREE, env) => {
      * The line a character's script opens with now, when its brain is to talk now (freetalk.js brainTalks()).
      *
      * @param {Object} person The character.
+     * @param {boolean} [scripted] Whether the script is to talk in any case.
      * @returns {string|null} Null: the script talks.
      */
-    const brainOpening = (person) => {
+    const brainOpening = (person, scripted) => {
         const brain = person.data.brain;
         // In a headset nobody can type: whoever cannot be heard there either (speakready.js) has the script, as where the AI
         // doesn't answer.
-        if (!brain || typeof brain.module !== 'string' || typeof env.loadBrain !== 'function'
+        if (scripted || !brain || typeof brain.module !== 'string' || typeof env.loadBrain !== 'function'
                 || (inHeadset() && !(env.isHeard && env.isHeard(brain.module)))) {
             return null;
         }
@@ -4757,7 +4784,23 @@ export const createCharacters = (THREE, env) => {
         return brainTalks(person.data.dialogue, opening) ? opening : null;
     };
 
-    const talk = (person) => {
+    /**
+     * Whether a talk with somebody has to wait for a tour.
+     *
+     * @param {Object} person
+     * @returns {boolean}
+     */
+    const tourComesFirst = (person) => {
+        if (tour.isOn(String(person.data.id))) {
+            // On a tour, one's own or the room's: its line again.
+            tour.show();
+            return true;
+        }
+        // A guide's opening question first (tourgreet.js).
+        return !!open && tour.asks(String(open.person.data.id));
+    };
+
+    const talk = (person, scripted) => {
         if (isSilent(person.data)) {
             return;
         }
@@ -4768,9 +4811,7 @@ export const createCharacters = (THREE, env) => {
         if (open && open.person === person && !open.line) {
             return;
         }
-        if (tour.isOn(String(person.data.id))) {
-            // On a tour, one's own or the room's: its line again.
-            tour.show();
+        if (tourComesFirst(person)) {
             return;
         }
         const guide = open ? open.guide || (open.tour && open.tour.closed) : null;
@@ -4811,7 +4852,7 @@ export const createCharacters = (THREE, env) => {
             // Talking to them set off somebody's line: that one stands.
             return;
         }
-        const opening = brainOpening(person);
+        const opening = brainOpening(person, scripted);
         if (opening !== null) {
             showWaiting();
             talkFreely(person, person.data.brain, opening);
@@ -4956,7 +4997,7 @@ export const createCharacters = (THREE, env) => {
         }
     };
 
-    close.addEventListener('click', () => closeBubble());
+    close.addEventListener('click', () => (open && tour.asks(String(open.person.data.id)) ? null : closeBubble()));
     // "Come here a second.": the line of somebody nobody asked may stand over a face, their own or another's (a small window, a
     // phone), so a click or tap on it is one on whoever stands behind it near enough to talk to, else on the one who says it.
     // The replies of an open talk are its buttons: there its words do nothing.
@@ -4975,6 +5016,10 @@ export const createCharacters = (THREE, env) => {
     });
     const onKey = (e) => {
         if (!open) {
+            return;
+        }
+        if (e.key === 'Escape' && tour.asks(String(open.person.data.id))) {
+            // It stays until it is answered; the way out of the room is the page's.
             return;
         }
         if (e.key === 'Escape') {
@@ -6224,7 +6269,7 @@ export const createCharacters = (THREE, env) => {
             const [headx, headz] = headOver(open.person);
             const root = ring.mesh.parent;
             root.updateWorldMatrix(true, false);
-            return {bubble: bubble, unasked: !!open.unasked, hint: hint,
+            return {bubble: bubble, unasked: !!open.unasked || tour.asks(String(open.person.data.id)), hint: hint,
                 head: root.localToWorld(new THREE.Vector3(headx, headOf(open.person), headz)).toArray()};
         },
 
@@ -6637,6 +6682,11 @@ export const createCharacters = (THREE, env) => {
             const driving = typeof env.drives !== 'function' || env.drives();
             handOver(driving);
             tour.update(dt);
+            people.forEach((person) => {
+                if (person.avatar && person.avatar.setRunning) {
+                    person.avatar.setRunning(tour.runs(String(person.data.id)) || (!!person.lead && person.lead.runs === true));
+                }
+            });
             keepAsking(nowms);
             pairUp(listenerNow());
             const guides = people.filter((person) => person.lead && !person.scripted && person.avatar);
@@ -6723,7 +6773,8 @@ export const createCharacters = (THREE, env) => {
             });
             sayPassing();
             if (open) {
-                if (!open.said && gapTo(open.person) > AWAY && !(open.tour && open.tour.stays())) {
+                if (!open.said && gapTo(open.person) > AWAY && !(open.tour && open.tour.stays())
+                        && !tour.asks(String(open.person.data.id))) {
                     closeBubble('far');
                     return;
                 }

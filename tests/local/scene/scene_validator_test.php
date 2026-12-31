@@ -1274,6 +1274,64 @@ JSON
     }
 
     /**
+     * A tour with several ways (a choice of language), a guide who runs, and one who begins on arrival.
+     */
+    public function test_a_guided_tour_with_ways(): void {
+        $scene = self::valid_scene();
+        $ways = self::guide();
+        $ways['tour'] = ['along' => 'stay', 'pace' => 'run', 'begins' => 'arrival',
+            'ways' => [['stops' => $ways['tour']['stops']], ['stops' => [['line' => 'j1'], ['line' => 'j2']]]]];
+        $ways['dialogue']['lines']['hello']['replies'][] = ['text' => '日本語', 'next' => 'j1'];
+        $ways['dialogue']['lines'] += [
+            'j1' => ['text' => 'これは？', 'replies' => [['text' => 'かばん', 'next' => 'jyes']]],
+            'jyes' => ['text' => 'はい！', 'replies' => [['text' => 'つぎ', 'next' => 'j2']]],
+            'j2' => ['text' => 'おわり。', 'replies' => [['text' => 'ありがとう', 'end' => 'Tour_done']]],
+        ];
+        $error = fn(string $key, array $a): string => get_string(
+            'scenecheck_tour_' . $key,
+            'mod_vrroom',
+            (object)(['where' => 'characters[0]'] + $a)
+        );
+        $way = fn(string $text, int $n): string => str_replace('tour.stops', "tour.ways[{$n}].stops", $text);
+        $shape = $error('ways', ['max' => 4]);
+        $cases = [
+            'as it is' => [fn(&$c) => null, []],
+            'walking' => [fn(&$c) => $c['tour']['pace'] = 'walk', []],
+            'an unknown pace' => [fn(&$c) => $c['tour']['pace'] = 'gallop', [$error('pace', ['list' => 'walk, run'])]],
+            'an unknown beginning' => [fn(&$c) => $c['tour']['begins'] = true, [$error('begins', ['list' => 'arrival'])]],
+            'stops of its own too' => [fn(&$c) => $c['tour']['stops'] = [['line' => 's1']], [$shape]],
+            'one way' => [fn(&$c) => array_pop($c['tour']['ways']), [$shape]],
+            'five ways' => [fn(&$c) => $c['tour']['ways'] = array_fill(0, 5, ['stops' => [['line' => 's1']]]), [$shape]],
+            'a way without stops' => [
+                fn(&$c) => $c['tour']['ways'][1] = [],
+                [$way($error('stops', ['max' => 12]), 1)],
+            ],
+            'a line that is not there' => [
+                fn(&$c) => $c['tour']['ways'][1]['stops'][1]['line'] = 'gone',
+                [$way($error('stop_line', ['stop' => 1]), 1)],
+            ],
+            'one way leads into the other' => [
+                fn(&$c) => $c['dialogue']['lines']['jyes']['replies'][0]['next'] = 's2',
+                [$error('stop_next', ['line' => 'j1', 'next' => 'j2', 'max' => 3])],
+            ],
+            'a line on both ways' => [function (&$c) {
+                $c['tour']['ways'][0]['stops'] = [['line' => 's2']];
+                $c['tour']['ways'][1]['stops'] = [['line' => 'j2']];
+                foreach (['s2', 'j2'] as $line) {
+                    $c['dialogue']['lines'][$line]['replies'] = [['text' => 'Next', 'next' => 'last']];
+                }
+                $c['dialogue']['lines']['last'] = ['text' => 'Bye.', 'replies' => [['text' => 'Bye', 'end' => 'Tour_done']]];
+            }, [$error('ways_line', ['line' => 'last'])]],
+        ];
+        foreach ($cases as $case => [$change, $expected]) {
+            $guide = $ways;
+            $change($guide);
+            $scene['characters'] = [$guide];
+            $this->assertSame($expected, scene_validator::validate($scene), $case);
+        }
+    }
+
+    /**
      * Another person's line is no stop: a tour runs through the guide's own conversation only.
      */
     public function test_a_tour_of_another_persons_line(): void {

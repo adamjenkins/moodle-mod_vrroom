@@ -34,10 +34,11 @@
 /** An avatar's methods a room, a cut scene or a poke calls. */
 const METHODS = ['setPose', 'setGround', 'setAttention', 'sit', 'stand', 'isSeated', 'setLook', 'gesture', 'isPointing',
     'stopPointing', 'stopGesture', 'poke', 'pokeLocal', 'move', 'stopMove', 'act', 'actTravel', 'stopAct', 'acting', 'setMood',
-    'setTalking', 'setSpeaking', 'setFull', 'lookAt', 'setName', 'headWorldPosition', 'headTopWorldPosition', 'update'];
+    'setTalking', 'setRunning', 'setSpeaking', 'setFull', 'lookAt', 'setName', 'headWorldPosition', 'headTopWorldPosition',
+    'update'];
 
 /** Those whose last call an ordinary avatar is told when it takes over. */
-const KEPT = ['setAttention', 'setGround', 'setName', 'setMood', 'setTalking', 'setFull', 'sit', 'lookAt', 'setPose'];
+const KEPT = ['setAttention', 'setGround', 'setName', 'setMood', 'setTalking', 'setRunning', 'setFull', 'sit', 'lookAt', 'setPose'];
 
 /** Movements of the model that stand for a gesture it has none of its own for. */
 const INSTEAD = Object.freeze({wave: 'hello', beckon: 'hello'});
@@ -53,6 +54,8 @@ const NECK = Object.freeze({aside: 0.96, up: 0.52});
 
 /** From this speed on it walks (m/s), and a step longer than this is no step but a new place (m). */
 const WALKS = 0.12;
+/** One who runs (setRunning()) runs from this speed on (m/s), if the model has a movement for it. */
+const RUNS = 2;
 const JUMP = 1.2;
 
 /**
@@ -632,6 +635,7 @@ export const createFigure = (THREE, def, options) => {
     let gone = false;
     let pose = null;
     let seated = false;
+    let running = false;
     let talking = false;
     let level = null;
     let target = null;
@@ -681,7 +685,7 @@ export const createFigure = (THREE, def, options) => {
             return 'sit';
         }
         if (speed > WALKS) {
-            return 'walk';
+            return running && speed > RUNS && body.has('run') ? 'run' : 'walk';
         }
         if (body.stands !== 'rest') {
             // Both arms at a beam: they stay there while it talks and greets.
@@ -711,6 +715,9 @@ export const createFigure = (THREE, def, options) => {
         isSeated: () => seated,
         lookAt(point) {
             target = Array.isArray(point) ? point.slice() : null;
+        },
+        setRunning(value) {
+            running = !!value;
         },
         setTalking(value) {
             talking = !!value;

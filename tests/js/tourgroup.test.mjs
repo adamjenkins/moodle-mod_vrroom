@@ -211,6 +211,13 @@ test('what travels fits the room\'s shared state, and nonsense is refused', () =
     assert.deepEqual(unpackTour(sent.s['tour:anna#0'], 12), state);
     ['', null, 'x', '1.1.fly.0.0-0', '1.3.go.0.0-0', '1.1.go.2.0-0', '1.1.go.0.0', '1.1.go.0.0-0; x'].forEach((text) =>
         assert.equal(unpackTour(text, 3), null, String(text)));
+    // Another way of the tour travels last; without it, the first.
+    const second = {...state, stop: 1, way: 1};
+    const other = decode('state', encode('state', {t: 'w', sc: 'hall', n: 1, s: {'tour:anna#0': packTour(second)}}));
+    assert.deepEqual(unpackTour(other.s['tour:anna#0'], [1, 2]), second);
+    assert.equal(unpackTour(packTour(second), [2, 1]), null, 'that way has no second stop');
+    assert.equal(unpackTour(packTour(second), 3), null, 'nor has the tour a second way');
+    assert.equal(createGroup(2, null, 0, 1).state(), null);
     const r = tour(CLASS);
     r.ask('tea', 'start');
     ['constructor', 'toString', 'next', 'next-99', '', null, 'start-0'].forEach((word) =>

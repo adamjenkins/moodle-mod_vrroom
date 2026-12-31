@@ -16,6 +16,10 @@ and `shell` of the runtime.
   what came with a card. Every round draws again and never repeats the order before it.
 - `{card:<order>.next.<name>}`, also `here` and a place from 1, in actions and texts, so that one rule serves every order; the trigger
   `card_done`; the condition `shuffle` in rules, conversations, screens and house rules.
+- Guided tours: `tour.pace` `run` (3.2 m/s, 1.8 on stairs, easing out before a stop; avatars get a running step, a figure its `run`
+  movement if it has one), `tour.begins` `arrival` (`tourgreet.js`: the guide opens the talk; with `stay` the visitor stands until
+  the question is answered, in VR without teleport and stick walking; not in a live room or the list view) and `tour.ways`, 2 to 4
+  rows of stops instead of `stops`, started by the reply that leads to the first stop of one.
 - The order comes from `vrroom_attempts.seed`, set by the server as the attempt begins; with `same` from `dayseed`, one for all who
   start the activity on one day. Page, list view, marks and reports draw the same. Backups, the privacy export and world files have it;
   a world added to an activity gets its orders renamed where the id is taken. A preview draws anew at every start.

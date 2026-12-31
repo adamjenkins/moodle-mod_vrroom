@@ -13,6 +13,12 @@ controls for VR headsets. The upgrade adds two columns to the table of attempts.
   order; if you want a race against each other, everybody who starts on the same day can have the same one.
 - **Rules, conversations, screens and texts can ask for the card** that comes next, so one rule can give the clue whatever the order is.
   The story check says when an order could get stuck.
+- **A guided tour can begin by itself.** In the room editor "Begins on arrival": the guide speaks to each visitor who comes in. On a
+  tour where visitors must stay with the guide, they answer the first question before they walk off, in a headset too.
+- **A guide who runs.** With the pace "Run" a guide who takes visitors along runs from stop to stop, and slows down on stairs and
+  before each stop.
+- **A tour in two languages.** The first answer can choose between up to four ways, each with its own stops and words. A room's file
+  sets this up; the room editor shows the ways and keeps them.
 - **A menu on your hand in a headset.** Press Menu on the back of the left hand: one button for walk, run and fly, the tasks
   with their hints and "Take me there", dance, the things you carry, the sound, the microphone in a live room, back to the start, the list view, and the
   way out.

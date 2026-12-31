@@ -114,7 +114,7 @@ const isShown = (element, bubble) => {
  *
  * @param {HTMLElement|null} bubble The bubble.
  * @returns {Object|null} {name, text, goals ("2 of 5 goals", or ''), status, heard (what was understood, not sent
- *     yet), waits, glitch, replies: [{label, press}]},
+ *     yet), waits, glitch, stays (it cannot be closed), replies: [{label, press}]},
  *     or null while it is closed
  */
 export const readBubble = (bubble) => {
@@ -130,6 +130,7 @@ export const readBubble = (bubble) => {
         return element ? element.textContent.trim() : '';
     };
     const box = part('saybox');
+    const cross = bubble.querySelector('.vrroom-npc-close');
     const heard = box ? String(box.value || '').trim() : '';
     const buttons = Array.from(bubble.querySelectorAll('.vrroom-npc-reply'));
     // Send without anything to send is of no use: there is no typing here.
@@ -138,7 +139,8 @@ export const readBubble = (bubble) => {
         name: words('name'),
         text: [words('note'), words('text')].filter((said) => said).join('\n'),
         goals: words('goalcount'), status: words('status'), heard: heard,
-        waits: !!part('waitsign'), glitch: bubble.classList.contains('vrroom-npc-glitching'),
+        stays: !!cross && !isShown(cross, bubble), waits: !!part('waitsign'),
+        glitch: bubble.classList.contains('vrroom-npc-glitching'),
         replies: buttons.filter((button) => button && !button.disabled && isShown(button, bubble)).map((button) => ({
             // Its number is its key on a keyboard.
             label: button.textContent.trim().replace(/^\d+\. /, ''),
@@ -316,7 +318,7 @@ export const createXrTalk = (THREE, env) => {
         panel.colours = coloursOf(bubble);
         panel.build({
             title: said.name + (said.waits ? ' ⏳' : ''),
-            corner: {action: 'close', label: '×', look: 'secondary'},
+            corner: said.stays ? null : {action: 'close', label: '×', look: 'secondary'},
             // The hint last, away from what the speaker says.
             paragraphs: [{text: pages[page], style: 'line'}, {text: said.goals, style: 'line'},
                 {text: said.status, style: 'note'}, {text: heard, style: 'note'}, {text: said.hint, style: 'aside'}],

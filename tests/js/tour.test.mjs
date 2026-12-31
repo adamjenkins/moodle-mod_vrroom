@@ -36,8 +36,10 @@ const {attach} = await import('../../runtime/builtin/amd/src/controls.js');
 const {createWalk} = await import('../../runtime/builtin/amd/src/environment.js');
 const {createCharacters, offThing} = await import('../../runtime/builtin/amd/src/characters.js');
 const {createOpenBetween} = await import('../../runtime/builtin/amd/src/portals.js');
-const {createShowing, createTourRide, createRail} = await import('../../runtime/builtin/amd/src/tourride.js');
+const {createShowing, createStand, createTourRide, createRail} = await import('../../runtime/builtin/amd/src/tourride.js');
 const {barButtons} = await import('../../runtime/builtin/amd/src/tourbar.js');
+const {runningPace, WALK} = await import('../../runtime/builtin/amd/src/tourwalk.js');
+const {newGait, stepGait, footStep, walkLean} = await import('../../runtime/builtin/amd/src/live/avatarbody-lazy.js');
 const {passes} = await import('../../runtime/builtin/amd/src/tourplaces.js');
 const {nextTourStep, readingTime, startsTour, tourOf} = await import('../../runtime/builtin/amd/src/tour.js');
 
@@ -140,7 +142,8 @@ const room = async(change = {}) => {
             }
         },
         guidance: () => ({scenes: [], graph: {}, done: () => false, gone: () => false}),
-        tour: {may: () => true, busy: () => busy.on, ride: ride, showing: showing, question: change.question || (() => null), ask: change.ask || noop,
+        tour: {may: change.may || (() => true), busy: () => busy.on, ride: ride, showing: showing, question: change.question || (() => null), ask: change.ask || noop,
+            ...(change.greet ? {greet: change.greet(controls, recorded)} : {}),
             onChange: (state) => {
                 bar = state;
             }}});
@@ -148,7 +151,8 @@ const room = async(change = {}) => {
     const lines = {...LINES, ...change.lines};
     c.setRoom(new THREE.Group(), {id: 'gallery', zones: [], interactables: PICTURES, ...change.scene,
         characters: [{...GUIDE, dialogue: {start: 'hello', lines: lines},
-            tour: {along: change.along || 'taken', stops: change.stops || GUIDE.tour.stops}}].concat(change.others || [])});
+            tour: {along: change.along || 'taken', ...(change.ways ? {ways: change.ways} : {stops: change.stops || GUIDE.tour.stops}),
+                ...change.how}}].concat(change.others || [])});
     await new Promise((resolve) => setTimeout(resolve, 0));
     const api = {c, lost, controls, did, ride, recorded, facts, busy, canvas, bar: () => bar, fades: () => fades,
         guide: () => c.state()[0], tour: () => c.tour.state(),
@@ -596,3 +600,155 @@ test('The bar says what one can do', () => {
     const [me, shown] = [r.controls.getPosition(), PICTURES[0].position];
     assert.ok(Math.hypot(me[0] - shown[0], me[2] - shown[2]) < 5, 'before the picture');
 }));
+
+// Two languages: the first reply starts one way, the second the other.
+const TWO = {
+    hello: {text: 'English or Japanese?', replies: [{text: 'English', next: 's1'}, {text: 'Japanese', next: 'j1'},
+        {text: 'Not now', end: 'Later'}]},
+    j1: {text: 'Hotel (ja).', gesture: 'point', point: 'hotel', replies: [{text: 'Next (ja)', next: 'j2'}]},
+    j2: {text: 'Kitchen (ja).', gesture: 'point', point: 'kitchen', replies: [{text: 'Thanks (ja)', end: 'Tour_done'}]},
+};
+const WAYS = [{stops: GUIDE.tour.stops}, {stops: [{line: 'j1'}, {line: 'j2'}]}];
+const holding = (controls, recorded) => {
+    const stand = createStand(controls, (x, y, z) => new THREE.Vector3(x, y, z));
+    return {recorded: (id) => recorded.includes(id), hold: (on) => stand.hold(on)};
+};
+
+test('A tour with two ways: the reply chosen starts its own, with its own stops, to its end', async() => {
+    const data = {...GUIDE, dialogue: {start: 'hello', lines: {...LINES, ...TWO}}, tour: {along: 'taken', ways: WAYS}};
+    assert.deepEqual([tourOf(data).stops.length, tourOf(data, 1).stops.length, tourOf(data, 2)], [4, 2, null]);
+    assert.deepEqual(['s1', 'j1', 'j2'].map((to) => startsTour(data, to, 'hello')), [true, true, false]);
+    assert.equal(startsTour(data, 'j1', 's2'), false, 'from the other way');
+    const r = await room({lines: TWO, ways: WAYS});
+    r.c.activate();
+    r.choose('Japanese');
+    assert.equal(r.bar().of, 2);
+    assert.ok(r.run(900, () => (r.tour() || {}).step === 'say'));
+    assert.equal(r.tour().line, 'j1');
+    assert.ok(r.run(900, () => !r.tour()));
+    assert.deepEqual(r.recorded.filter((id) => id !== 'anna'), ['anna-Tour_done']);
+});
+
+test('A guide who runs is much sooner there, slower on the stairs, and the visitor is never far behind nor jerked', async() => {
+    const times = [];
+    for (const how of [{}, {pace: 'run'}]) {
+        const r = await room({how: how});
+        r.start();
+        let clock = 0;
+        let most = 0;
+        let climbing = 0;
+        let gap = 0;
+        let me = r.controls.getPosition();
+        let her = r.guide().at;
+        assert.ok(r.run(900, () => {
+            clock += 1 / 30;
+            const [now, at] = [r.controls.getPosition(), r.guide().at];
+            const speed = Math.hypot(at[0] - her[0], at[2] - her[2]) * 30;
+            most = Math.max(most, speed);
+            if (Math.abs(at[1] - her[1]) * 30 > 0.8) {
+                climbing = Math.max(climbing, speed);
+            }
+            assert.ok(away(now, me) * 30 < 6.5, 'the ride: ' + away(now, me) * 30);
+            gap = Math.max(gap, away(now, at));
+            [me, her] = [now, at];
+            if ((r.tour() || {}).line === 's2' && r.tour().step === 'say' && r.labels().includes('A suitcase.')) {
+                r.choose('A suitcase.');
+            }
+            return (r.tour() || {}).step === 'say' && r.tour().line === 's4';
+        }));
+        times.push(clock);
+        if (how.pace) {
+            assert.ok(most > 2.4 && most < 3.7, 'she runs: ' + most);
+            assert.ok(climbing < 2.4, 'on the stairs: ' + climbing);
+            assert.ok(gap < 6, 'behind her: ' + gap);
+        } else {
+            assert.ok(most < 2, 'she walks: ' + most);
+        }
+    }
+    assert.ok(times[1] < times[0], times.join(' and '));
+    assert.equal(runningPace([0, 0, 0], [[20, 0, 0]]), WALK.run);
+    assert.ok(runningPace([0, 0, 0], [[0.5, 0, 0]]) < 2, 'the last steps');
+    assert.equal(runningPace([0, 0, 0], [[4, 2, 0], [20, 2, 0]]), WALK.stairs);
+});
+
+test('One who runs steps longer, lifts the feet higher and leans further; nobody else does', () => {
+    const at = (runs, speed) => {
+        const gait = Object.assign(newGait(), {runs: runs});
+        let lift = 0;
+        for (let i = 0; i < 180; i++) {
+            stepGait(gait, [0, 1.6, -speed * i / 60], 0, i * 1000 / 60);
+            lift = i > 90 ? Math.max(lift, footStep(gait, 0).lift) : 0;
+        }
+        return {step: gait.step, lift: lift, lean: walkLean(gait), run: gait.run};
+    };
+    const [walks, runs, slow] = [at(false, 3.2), at(true, 3.2), at(true, 1.2)];
+    assert.deepEqual([walks.run, runs.run, slow.run], [0, 1, 0]);
+    assert.ok(runs.step > walks.step && runs.lift > walks.lift * 1.8 && runs.lean > walks.lean * 2);
+    assert.deepEqual(slow, at(false, 1.2));
+});
+
+test('It begins by itself: the question stays until it is answered, and the visitor stands but looks round', async() => {
+    const r = await room({lines: TWO, ways: WAYS, along: 'stay', how: {begins: 'arrival'}, greet: holding});
+    const from = r.controls.getPosition();
+    r.run(1);
+    assert.deepEqual(r.labels(), ['English', 'Japanese', 'Not now'], 'nobody clicked');
+    assert.equal(r.c.tour.asks(), true);
+    r.key('KeyW');
+    r.run(1);
+    r.key('KeyW', false);
+    assert.ok(away(from, r.controls.getPosition()) < 0.01, 'no step');
+    assert.equal(r.c.tour.stepOff(), false, 'nor Home');
+    const yaw = r.controls.getYaw();
+    r.key('ArrowLeft');
+    r.run(0.5);
+    r.key('ArrowLeft', false);
+    assert.notEqual(r.controls.getYaw(), yaw, 'looking round');
+    page.bubble().close.click();
+    r.run(0.2);
+    assert.equal(r.labels().length, 3, 'the cross does not close it');
+    r.controls.teleport([-6.4, 0, 2.7], 90);
+    r.run(0.2);
+    assert.equal(r.controls.isMounted(), true, 'moved by the room, held again');
+    r.choose('Japanese');
+    assert.equal(r.c.tour.asks(), false);
+    assert.equal(r.bar().aboard, true, 'the ride has the visitor now');
+    assert.ok(r.run(900, () => !r.tour()));
+    r.run(5);
+    assert.equal(r.controls.isMounted(), false);
+    assert.equal(r.c.tour.asks(), false, 'once');
+});
+
+test('An answer without a tour lets the visitor go; a finished tour, or a closed attempt, asks nobody', async() => {
+    const how = {lines: TWO, ways: WAYS, along: 'stay', how: {begins: 'arrival'}};
+    const r = await room({...how, greet: holding});
+    r.run(1);
+    r.choose('Not now');
+    r.run(1);
+    assert.deepEqual([r.c.tour.asks(), r.controls.isMounted()], [false, false]);
+    for (const more of [{recorded: (id) => id === 'anna-Tour_done'}, {closed: () => true}]) {
+        const quiet = await room({...how, greet: (...env) => ({...holding(...env), ...more})});
+        quiet.run(2);
+        assert.deepEqual([quiet.c.tour.asks(), quiet.controls.isMounted(), quiet.c.isTalking()], [false, false, false]);
+    }
+});
+
+test('Where no tour can run (a headset) the question is asked all the same, and any answer lets the visitor go', async() => {
+    const r = await room({lines: TWO, ways: WAYS, along: 'stay', how: {begins: 'arrival'}, may: () => false,
+        greet: (...env) => ({...holding(...env), may: () => true})});
+    r.run(1);
+    assert.equal(r.c.tour.asks(), true);
+    assert.equal(r.c.speaking().unasked, true, 'its panel comes into the view, wherever the guide stands');
+    r.choose('Japanese');
+    assert.equal(r.tour(), null);
+    r.run(0.2);
+    assert.deepEqual([r.c.tour.asks(), r.controls.isMounted(), r.labels()[0]], [false, false, 'Next (ja)']);
+});
+
+test('A tour one may leave only opens the talk, once: it can be closed, and nobody is held', async() => {
+    const r = await room({how: {begins: 'arrival'}, greet: holding});
+    r.run(1);
+    assert.deepEqual([r.c.isTalking(), r.c.tour.asks(), r.controls.isMounted()], [true, false, false]);
+    page.bubble().close.click();
+    r.run(2);
+    assert.equal(r.c.isTalking(), false);
+});

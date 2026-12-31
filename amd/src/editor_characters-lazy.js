@@ -49,8 +49,8 @@ import {findScene} from 'mod_vrroom/editor_model-lazy';
 import {normalise, order, lineTitle, endingId, endingName, addLine, removeLine, unreachable, problems, forgetPlaces, MAX_REPLIES,
     GLITCHES, STRATEGIES, MAX_LINES, saved, openingsOf, setOpenings, MAX_OPENINGS,
     OPENING_ATOMS, setAsks, clearAsks, isSilent, putStops} from 'mod_vrroom/editor_dialogue-lazy';
-import {ALONG, MAX_STOPS, addStop, dropTask, endingOf, moveStop, passBy, questionsOf, removeStop, renameEnding, retour, rowsOf,
-    standAt, stopsOf, taskOf, waitFor} from 'mod_vrroom/editor_tour-lazy';
+import {ALONG, MAX_STOPS, PACES, addStop, dropTask, endingOf, isStop, moveStop, passBy, questionsOf, removeStop, renameEnding,
+    retour, rowsOf, standAt, stopsOf, taskOf, tidyWays, waitFor, waysOf} from 'mod_vrroom/editor_tour-lazy';
 import {conditionPicker, registerAtom} from 'mod_vrroom/editor_conditions-lazy';
 import {forgetEndings, forgetPerson} from 'mod_vrroom/editor_houserules-lazy';
 import {talkReferences} from 'mod_vrroom/editor_layout-lazy';
@@ -102,6 +102,7 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorstopdo', 'editorstoplook', 'editorstoplookhint', 'editorstoppause',
     'editorgesture_lead',
     'editortour', 'editortour_own', 'editortour_stay', 'editortour_taken', 'editortouradd', 'editortourauto', 'editortourdown',
+    'editortourbegins', 'editortourpace', 'editortourpace_run', 'editortourpace_walk', 'editortourway',
     'editortourending', 'editortourfull', 'editortournext', 'editortourpick', 'editortourplace', 'editortourremove',
     'editortoursays', 'editortourstands', 'editortourstart', 'editortourstop', 'editortourtask', 'editortourtasktitle',
     'editortourthanks', 'editortourtry', 'editortourtryfrom', 'editortourup', 'editortourvisitors', 'editortourwait',
@@ -1079,6 +1080,9 @@ export const init = (region, model, context, deps) => {
                 renameEnding(draft.graph, c.id, had, endingOf(c));
                 // The tour writes ordinary replies: a line that asks keeps only its two ways on.
                 c.dialogue = saved(normalise(c.dialogue));
+            } else {
+                tidyWays(c);
+                renameEnding(draft.graph, c.id, had, endingOf(c));
             }
             return true;
         });
@@ -1491,7 +1495,7 @@ export const init = (region, model, context, deps) => {
             idsOf('gesture').forEach((g) => gesture.add(new Option(str[`editorgesture_${g}`] || g, g, false,
                 line.gesture === g && !line.lead)));
             // "Lead the way" is a point at a place with lead: true, so a site without it still points. Not on a tour's stop.
-            const leadsto = stopsOf(c).some((stop) => stop.line === lineid) ? [] : placesFor(c);
+            const leadsto = isStop(c, lineid) ? [] : placesFor(c);
             if (line.lead || leadsto.length) {
                 gesture.add(new Option(str.editorgesture_lead, 'lead', false, line.lead === true));
             }
@@ -1510,7 +1514,7 @@ export const init = (region, model, context, deps) => {
                 } else {
                     delete x.lines[lineid].gesture;
                 }
-                if (!needsTarget(gesture.value) && !stopsOf(c).some((stop) => stop.line === lineid)) {
+                if (!needsTarget(gesture.value) && !isStop(c, lineid)) {
                     // (A stop of a tour keeps its place whatever the guide does there.)
                     delete x.lines[lineid].point;
                 }
@@ -1529,7 +1533,7 @@ export const init = (region, model, context, deps) => {
             }
             const asks = line.asks !== undefined;
             // A stop of a tour waits for a question in the tour's own form: its replies are the tour's.
-            if (asks || !stopsOf(c).some((stop) => stop.line === lineid)) {
+            if (asks || !isStop(c, lineid)) {
                 fieldset.append(asksField(c, lineid, line));
             }
             if (!asks) {
@@ -2130,6 +2134,76 @@ export const init = (region, model, context, deps) => {
     };
 
     /**
+     * How fast the guide of a tour goes who takes the visitors along.
+     *
+     * @param {Object} c The person.
+     * @returns {HTMLElement}
+     */
+    const tourPace = (c) => {
+        const pace = document.createElement('select');
+        pace.className = 'form-select form-select-sm w-auto';
+        pace.dataset.key = `${c.id}|tour|pace`;
+        PACES.forEach((name) => pace.add(new Option(str[`editortourpace_${name}`], name, false,
+            (c.tour.pace || PACES[0]) === name)));
+        pace.addEventListener('change', () => tour(c.id, (x) => {
+            if (pace.value === PACES[0]) {
+                delete x.tour.pace;
+            } else {
+                x.tour.pace = pace.value;
+            }
+        }));
+        return field(str.editortourpace, pace);
+    };
+
+    /**
+     * Whether a tour begins as soon as a visitor is in the room.
+     *
+     * @param {Object} c The person.
+     * @returns {HTMLElement}
+     */
+    const tourBegins = (c) => {
+        const begins = document.createElement('input');
+        begins.type = 'checkbox';
+        begins.className = 'form-check-input';
+        begins.checked = c.tour.begins === 'arrival';
+        begins.dataset.key = `${c.id}|tour|begins`;
+        begins.addEventListener('change', () => tour(c.id, (x) => {
+            if (begins.checked) {
+                x.tour.begins = 'arrival';
+            } else {
+                delete x.tour.begins;
+            }
+        }));
+        return field(str.editortourbegins, begins);
+    };
+
+    /**
+     * The ways of a tour that has several: how many stops each has, and trying it. Their lines are in the conversation.
+     *
+     * @param {Object} c The person.
+     * @param {Object[][]} ways The stops of each.
+     * @returns {HTMLElement}
+     */
+    const waysList = (c, ways) => {
+        const list = document.createElement('ol');
+        list.className = 'list-unstyled mb-1';
+        ways.forEach((stops, i) => {
+            const li = document.createElement('li');
+            li.className = 'd-flex flex-wrap align-items-center gap-2 mb-1';
+            const name = document.createElement('span');
+            name.textContent = `${str.editortourway.replace('{$a}', String(i + 1))} (${stops.length})`;
+            li.append(name);
+            if (deps.tryTour && stops.length) {
+                const button = tourButton(str.editortourtry, `${c.id}|tour|try|${i}`, () => deps.tryTour(c.id, stops[0].line));
+                button.setAttribute('aria-label', `${str.editortourtry}: ${name.textContent}`);
+                li.append(button);
+            }
+            list.append(li);
+        });
+        return list;
+    };
+
+    /**
      * A person's tour: how the visitors go along, the stops, whether it counts as a task, and a way to try it. Closed until
      * it is opened; a person with no tour has only "Add a stop" in it.
      *
@@ -2139,7 +2213,9 @@ export const init = (region, model, context, deps) => {
     const tourOf = (c) => {
         const places = placesFor(c);
         const rows = rowsOf(c);
-        if (!places.length && !rows.length) {
+        const ways = waysOf(c);
+        const count = rows.length + ways.flat().length;
+        if (!places.length && !count) {
             return null;
         }
         const box = document.createElement('details');
@@ -2149,9 +2225,9 @@ export const init = (region, model, context, deps) => {
         const summary = document.createElement('summary');
         summary.className = 'small';
         summary.dataset.key = `${c.id}|tour`;
-        summary.textContent = rows.length ? `${str.editortour} (${rows.length})` : str.editortour;
+        summary.textContent = count ? `${str.editortour} (${count})` : str.editortour;
         box.append(summary);
-        if (rows.length) {
+        if (count) {
             const along = document.createElement('select');
             along.className = 'form-select form-select-sm w-auto';
             along.dataset.key = `${c.id}|tour|along`;
@@ -2162,14 +2238,15 @@ export const init = (region, model, context, deps) => {
             const list = document.createElement('ol');
             list.className = 'list-unstyled mb-1';
             rows.forEach((row, i) => list.append(stopOf(c, i, rows)));
-            box.append(field(str.editortourvisitors, along));
+            box.append(field(str.editortourvisitors, along), ...(c.tour.along === 'own' ? [] : [tourPace(c)]), tourBegins(c));
             const d = normalise(c.dialogue);
             if ((d.lines[d.start].replies || []).length > MAX_REPLIES) {
                 box.append(tooMany());
             }
-            box.append(list);
+            box.append(rows.length ? list : waysList(c, ways));
         }
-        if (places.length && rows.length < MAX_STOPS && Object.keys(normalise(c.dialogue).lines).length < MAX_LINES) {
+        if (places.length && !ways.length && rows.length < MAX_STOPS
+                && Object.keys(normalise(c.dialogue).lines).length < MAX_LINES) {
             const row = document.createElement('div');
             row.className = 'd-flex flex-wrap align-items-end gap-1 mb-2';
             const place = document.createElement('select');
@@ -2184,7 +2261,7 @@ export const init = (region, model, context, deps) => {
                 addStop(x, places.find((p) => p.id === place.value), tourWords())), 'btn-outline-primary'));
             box.append(row);
         }
-        if (rows.length) {
+        if (count) {
             const counts = document.createElement('input');
             counts.type = 'checkbox';
             counts.className = 'form-check-input';
@@ -2202,7 +2279,7 @@ export const init = (region, model, context, deps) => {
                 }
             }));
             box.append(field(str.editortourtask, counts));
-            if (deps.tryTour) {
+            if (deps.tryTour && rows.length) {
                 box.append(tourButton(str.editortourtry, `${c.id}|tour|try`, () => deps.tryTour(c.id, rows[0].line)));
             }
         }

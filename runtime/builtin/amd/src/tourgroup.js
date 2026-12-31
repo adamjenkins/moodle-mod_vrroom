@@ -54,25 +54,28 @@ const RUNS = 1000;
 /**
  * A group's state as one short text.
  *
- * @param {Object} state {run, stop, step, paused, have, of}
- * @returns {string} '3.2.wait.0.5-7'
+ * @param {Object} state {run, stop, step, paused, have, of, way (which way it goes, none for the first)}
+ * @returns {string} '3.2.wait.0.5-7'; '3.2.wait.0.5-7.1' on the second way
  */
-export const packTour = (state) => [state.run, state.stop, state.step, state.paused ? 1 : 0, state.have + '-' + state.of].join('.');
+export const packTour = (state) => [state.run, state.stop, state.step, state.paused ? 1 : 0, state.have + '-' + state.of]
+    .concat(state.way ? [state.way] : []).join('.');
 
 /**
  * The state in such a text.
  *
  * @param {*} text
- * @param {number} stops How many stops the tour has.
- * @returns {Object|null} {run, stop, step, paused, have, of}, or null: not one of this tour
+ * @param {number|number[]} stops How many stops the tour has, on each of its ways.
+ * @returns {Object|null} {run, stop, step, paused, have, of, way (only on another than the first)}, or null: not one of this tour
  */
 export const unpackTour = (text, stops) => {
-    const found = /^([0-9]{1,3})\.([0-9]{1,2})\.([a-z]+[1-3]?)\.([01])\.([0-9]{1,3})-([0-9]{1,3})$/.exec(String(text));
-    if (!found || Number(found[2]) >= stops || !GROUP_STEPS.includes(found[3])) {
+    const found = /^([0-9]{1,3})\.([0-9]{1,2})\.([a-z]+[1-3]?)\.([01])\.([0-9]{1,3})-([0-9]{1,3})(?:\.([1-9]))?$/
+        .exec(String(text));
+    const way = found ? Number(found[7] || 0) : 0;
+    if (!found || !(Number(found[2]) < [].concat(stops)[way]) || !GROUP_STEPS.includes(found[3])) {
         return null;
     }
     return {run: Number(found[1]), stop: Number(found[2]), step: found[3], paused: found[4] === '1', have: Number(found[5]),
-        of: Number(found[6])};
+        of: Number(found[6]), ...(way ? {way: way} : {})};
 };
 
 /**
@@ -96,9 +99,10 @@ export const tourPeople = (people, starter) => {
  * @param {Object} [from] The state another browser had: {state (unpackTour()), starter}; a new driver goes on from it, and the
  *     riders say again what they have answered, and those who left that they did.
  * @param {number} [before] The number of the last run in this room: the next one has another.
+ * @param {number} [way] Which of the tour's ways it goes.
  * @returns {Object} {ask(who, word, people), tick(now), riders(people), state(), starter()}
  */
-export const createGroup = (stops, from = null, before = 0) => {
+export const createGroup = (stops, from = null, before = 0, way = 0) => {
     // {run, stop, step, paused, answered: Set of ids, off: Set of ids who left it, since (ms this step has lasted), alone (ms)}
     const begun = (run, stop, step, paused) => ({run: run, stop: stop, step: step, paused: paused, answered: new Set(),
         off: new Set(), lasted: 0, alone: 0, gone: 0, skip: false});
@@ -232,7 +236,8 @@ export const createGroup = (stops, from = null, before = 0) => {
          * Someone asks for something. What they may not ask, or what is over already, changes nothing.
          *
          * @param {string} who
-         * @param {string} word start, pause, resume, end, next-<stop>, on-<stop> (its next line), answered-<stop>, off, back
+         * @param {string} word start (start-<way>), pause, resume, end, next-<stop>, on-<stop> (its next line),
+         *     answered-<stop>, off, back
          * @param {Object[]} people As tourPeople().
          * @returns {string} What happens now: 'go' (on to the state's stop), 'pause', 'resume', 'end', or ''
          */
@@ -307,10 +312,10 @@ export const createGroup = (stops, from = null, before = 0) => {
         /**
          * The group now.
          *
-         * @returns {Object|null} {run, stop, step, paused, have, of}, or null: no tour
+         * @returns {Object|null} {run, stop, step, paused, have, of, way (none for the first)}, or null: no tour
          */
-        state: () => (run ? {run: run.run, stop: run.stop, step: run.step, paused: run.paused, have: counted.have, of: counted.of}
-            : null),
+        state: () => (run ? {run: run.run, stop: run.stop, step: run.step, paused: run.paused, have: counted.have, of: counted.of,
+            ...(way ? {way: way} : {})} : null),
 
         /**
          * Who is on it now: taken along, or coming on foot, and has not left it.

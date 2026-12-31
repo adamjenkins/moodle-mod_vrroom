@@ -87,7 +87,7 @@ import {isShown} from 'vrroomruntime_builtin/exhibittools';
 import {createLeadFollow} from 'vrroomruntime_builtin/lead';
 import {waysOf} from 'vrroomruntime_builtin/onfoot';
 import {leastSize, nearSmall} from 'vrroomruntime_builtin/leastsize';
-import {createRail, createShowing, createTourRide} from 'vrroomruntime_builtin/tourride';
+import {createRail, createShowing, createStand, createTourRide} from 'vrroomruntime_builtin/tourride';
 import {createActionBar} from 'vrroomruntime_builtin/actionbar';
 import {createGestures} from 'vrroomruntime_builtin/gestures';
 import {createHeldThings} from 'vrroomruntime_builtin/heldthings';
@@ -2345,6 +2345,10 @@ const run = (p) => { // eslint-disable-line complexity
         if (!item || switching || restarting) {
             return;
         }
+        if (item.kind === 'portal' && characters.tour.asks()) {
+            // A guide's opening question first.
+            return;
+        }
         if (item.kind === 'portal' && !sure && leavesForGood(item)) {
             askPortal(item, null);
             return;
@@ -2732,6 +2736,9 @@ const run = (p) => { // eslint-disable-line complexity
             Math.abs(position[1] - pad.from[1]) < 1) || null;
     };
     const usePad = (pad) => {
+        if (characters.tour.asks()) {
+            return;
+        }
         // The far end in a zone closed to the visitor now: refused with the rule's words (houserules.js refuses()).
         if (houserules.refuses(pad.to.slice())) {
             return;
@@ -3383,6 +3390,9 @@ const run = (p) => { // eslint-disable-line complexity
      * VR: the B / Y button goes round the flights the activity allows as F does (fly, then fly through walls), then lands.
      */
     const vrFlyToggle = () => {
+        if (characters.tour.asks()) {
+            return;
+        }
         if (headcarry.id() !== null) {
             // Off what carries one first, in the air or down on the floor, as one moved before.
             exhibits.letGo();
@@ -3867,8 +3877,10 @@ const run = (p) => { // eslint-disable-line complexity
                 showLocked();
             }
         }});
-    // Carried by a guide or by a ride along a line: no walking, no seats, no pads meanwhile.
-    const carriedAlong = () => tourride.riding() || !!linerides.riding();
+    // Before a guide's opening question (tourgreet.js).
+    const standing = createStand(controls, (x, y, z) => new THREE.Vector3(x, y, z));
+    // Carried by a guide or by a ride along a line, or held before a guide's question: no walking, no seats, no pads meanwhile.
+    const carriedAlong = () => tourride.riding() || !!linerides.riding() || standing.on();
     const tourwords = {bar: '', stop: '', pause: '', goon: '', follow: '', leave: '', next: '', end: '', answers: '', owes: '',
         answer: '', close: ''};
     getStrings([['tourbar'], ['tourstop', {n: '{n}', of: '{of}'}], ['tourpause'], ['tourgoon'], ['personfollow', '{name}'],
@@ -3934,6 +3946,13 @@ const run = (p) => { // eslint-disable-line complexity
                 || !!document.querySelector('.modal.show'),
             ride: tourride,
             showing: showing,
+            greet: {
+                // In a headset too: its panel has the question (xrtalk.js).
+                may: () => (!p.live || !p.live.isJoined()) && !isPanorama() && (!xrmode || xrmode === 'vr'),
+                recorded: (id) => session.allEvents().some((e) => e.verb === 'interacted' && String(e.id) === id),
+                closed: () => !!session.closed,
+                hold: (on) => standing.hold(on),
+            },
             group: {
                 active: () => !!p.live && p.live.isJoined() && worldsync.isShared() && p.live.sharesActors() && !isPanorama(),
                 drives: () => worldsync.isAuthority(),
@@ -5346,8 +5365,8 @@ const run = (p) => { // eslint-disable-line complexity
         if (wrist && selectWrist(object)) {
             return true;
         }
-        return xrmode === 'vr' && (slides.select(object) || seats.select(object) || screens.select(object)
-            || exhibits.select(object));
+        return xrmode === 'vr' && !characters.tour.asks() && (slides.select(object) || seats.select(object)
+            || screens.select(object) || exhibits.select(object));
     };
 
     /**
@@ -5456,7 +5475,8 @@ const run = (p) => { // eslint-disable-line complexity
                 return stair ? stairTarget(stair, controls.getPosition(), point).goal : null;
             },
             // A photo room allows turning but no teleport.
-            teleportAllowed: () => xrmode === 'vr' && !switching && !isPanorama() && headcarry.id() === null,
+            teleportAllowed: () => xrmode === 'vr' && !switching && !isPanorama() && headcarry.id() === null
+                && !characters.tour.asks(),
             turnAllowed: () => xrmode === 'vr' && !switching,
             reach: () => (isPanorama() ? PANORAMA_REACH : XR_REACH),
             bounds: () => current.handle.environment.bounds,
@@ -7281,6 +7301,9 @@ const run = (p) => { // eslint-disable-line complexity
          * @returns {Promise<boolean>} whether the visitor was put there
          */
         previewStartAt: (place) => new Promise((resolve) => {
+            if (place) {
+                characters.tour.free();
+            }
             const settle = (left) => {
                 if (roomloaded || stopped || left <= 0) {
                     resolve();

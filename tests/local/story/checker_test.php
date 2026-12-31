@@ -830,6 +830,11 @@ final class checker_test extends \basic_testcase {
         // The first stop waited for the question that opens it.
         $first = ['when' => ['objective' => 'q1']];
         $this->assertSame([], self::found($story(['objective' => 'q2'], 'stand', $first)));
+        // Each way of a tour is looked at by itself: what the first waited for does not open the second's question.
+        $ways = $story(['objective' => 'q2'], 'stand', $first);
+        $ways['scenes'][0]['characters'][0]['tour'] = ['along' => 'taken',
+            'ways' => [['stops' => [['line' => 's1']]], ['stops' => [['line' => 's2']]]]];
+        $this->assertContains("warning tour_wait_locked objective:q2,{$refs}", self::found($ways));
         $message = self::problem($story(['objective' => 'q2']), 'tour_wait_locked')['message'];
         $this->assertStringContainsString('Question 1', $message);
     }

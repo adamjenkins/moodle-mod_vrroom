@@ -462,6 +462,46 @@ with it; the name is as large as everybody's. The build stays a grown-up's, made
 
 ---
 
+### 7.2 tour: a guide who shows visitors round
+
+A character with a conversation (`dialogue`) can give a tour. Each stop is one of the character's own lines:
+
+```json
+"tour": {
+  "along": "stay",
+  "pace": "run",
+  "begins": "arrival",
+  "stops": [{"line": "hall"}, {"line": "library", "at": [4, 0, -2.5]}]
+}
+```
+
+| Key | Values | Meaning |
+|---|---|---|
+| `along` | `own`, `taken`, `stay` | Visitors walk by themselves, are taken along, or must stay with the guide. |
+| `pace` | `walk`, `run` | How fast a guide goes who takes visitors along. Without it: `walk`. |
+| `begins` | `arrival` | The guide opens the conversation when the visitor comes in. With `stay` the visitor answers before walking off. Leave it out for a guide who waits to be spoken to. |
+| `stops` | 1 to 12 | The stops in order. `at` is where the guide stands; without it, near what the line points at. |
+| `ways` | 2 to 4 | Instead of `stops`: several tours, each `{"stops": [...]}`. |
+
+The first reply of a stop leads to the next stop, with at most 3 other lines between them. The first reply of the last stop ends the
+conversation. The tour starts with a reply that leads to the first stop.
+
+With `ways`, the reply chooses the tour. This guide asks for the language first:
+
+```json
+"dialogue": {"start": "hello", "lines": {
+  "hello": {"text": "English or Japanese?", "replies": [
+    {"text": "English", "next": "en-hall"}, {"text": "日本語", "next": "ja-hall"}]},
+  "en-hall": {"text": "This is the hall.", "replies": [{"text": "Thank you", "end": "Tour_done"}]},
+  "ja-hall": {"text": "ここがホールです。", "replies": [{"text": "ありがとう", "end": "Tour_done"}]}
+}},
+"tour": {"along": "stay", "ways": [{"stops": [{"line": "en-hall"}]}, {"stops": [{"line": "ja-hall"}]}]}
+```
+
+A line belongs to one way only. Ways may share an ending, so that one task counts for all of them. A conversation has at most 30 lines.
+A tour with `begins` starts again on each visit to the room until its ending is reached. In a live room and in the list view it does
+not begin by itself. In a headset the guide asks the first question, and the rest is a conversation without the walk.
+
 ## 8. Worked examples
 
 These three packages come with VR room in `tests/fixtures/`, made by short scripts. Unzip them to see every file.

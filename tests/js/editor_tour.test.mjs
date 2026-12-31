@@ -25,8 +25,9 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {addStop, dropTask, endingOf, forgetTask, moveStop, passBy, questionsOf, removeStop, renameEnding, retour, rowsOf,
-    standAt, stopsOf, taskOf, waitFor, waitOf} from '../../amd/src/editor_tour-lazy.js';
+import {readFileSync} from 'node:fs';
+import {PACES, addStop, dropTask, endingOf, forgetTask, isStop, moveStop, passBy, questionsOf, removeStop, renameEnding, retour, rowsOf,
+    standAt, stopsOf, taskOf, tidyWays, waitFor, waitOf, waysOf} from '../../amd/src/editor_tour-lazy.js';
 
 const WORDS = {start: 'Show me round', next: 'Next', thanks: 'Thank you', ending: 'Tour done'};
 
@@ -312,4 +313,52 @@ test('a reply that counts and comes to end the talk counts no more: the server t
     holds(c);
     assert.equal(first.counts, 'slower');
     assert.ok(second.end !== undefined && second.counts === undefined);
+});
+
+/**
+ * Akiko, who asks for the language first: two ways to one ending.
+ *
+ * @returns {Object}
+ */
+const akiko = () => ({id: 'akiko', name: 'Akiko', dialogue: {start: 'hello', lines: {
+    hello: {text: 'English or Japanese?', replies: [{text: 'English', next: 'en1'}, {text: 'Japanese', next: 'ja1'}]},
+    en1: {text: 'The hall.', replies: [{text: 'Next', next: 'en2', when: {objective: 'q1'}}]},
+    en2: {text: 'The gate.', replies: [{text: 'Thank you', end: 'Tour_done'}]},
+    ja1: {text: 'Hall (ja).', replies: [{text: 'Next (ja)', next: 'ja2'}]},
+    ja2: {text: 'Gate (ja).', replies: [{text: 'Thanks (ja)', end: 'Tour_done'}]},
+}}, tour: {along: 'stay', pace: 'run', begins: 'arrival',
+    ways: [{stops: [{line: 'en1', at: [1, 0, 2]}, {line: 'en2'}]}, {stops: [{line: 'ja1'}, {line: 'ja2'}]}]}});
+
+test('a tour with two ways is left as it is; its ending, its task and the questions it waits for are known', () => {
+    const c = akiko();
+    tidyWays(c);
+    assert.deepEqual(c, akiko());
+    assert.deepEqual([stopsOf(c).length, waysOf(c).length, isStop(c, 'ja2'), isStop(c, 'hello')], [0, 2, true, false]);
+    assert.equal(endingOf(c), 'Tour_done');
+    const task = {id: 'o1', type: 'interact', target: 'akiko-Tour_done'};
+    assert.equal(taskOf({objectives: [task]}, c), task);
+    assert.equal(dropTask({objectives: [task]}, c, 'Tour_done'), '');
+    forgetTask([{characters: [c]}], 'q1');
+    assert.equal(c.dialogue.lines.en1.replies[0].when, undefined);
+});
+
+test('a line removed under a tour with two ways: its stop goes, what led to it goes on, and one way left is an ordinary tour', () => {
+    const c = akiko();
+    const remove = (id) => {
+        passBy(c, id);
+        delete c.dialogue.lines[id];
+        tidyWays(c);
+    };
+    remove('ja1');
+    assert.equal(c.dialogue.lines.hello.replies[1].next, 'ja2');
+    assert.deepEqual(waysOf(c)[1], [{line: 'ja2'}]);
+    remove('ja2');
+    assert.equal(c.dialogue.lines.hello.replies[1].end, 'Tour_done');
+    assert.deepEqual(c.tour, {along: 'stay', pace: 'run', begins: 'arrival', stops: [{line: 'en1', at: [1, 0, 2]}, {line: 'en2'}]});
+    holds(c);
+});
+
+test('the paces are the server\'s', () => {
+    const php = readFileSync(new URL('../../classes/local/scene/tours.php', import.meta.url), 'utf8');
+    assert.deepEqual(Array.from(/const PACES = \[([^\]]*)\]/.exec(php)[1].matchAll(/'([a-z]+)'/g), (m) => m[1]), [...PACES]);
 });

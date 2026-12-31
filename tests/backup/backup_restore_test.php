@@ -989,5 +989,15 @@ final class backup_restore_test extends \advanced_testcase {
             $this->assertSame($expected, $after['characters'][0]['tour'] ?? null, $line);
             $this->assertSame($guide['dialogue'], $after['characters'][0]['dialogue'], $line);
         }
+
+        // A guide who runs, begins on arrival and has two ways.
+        $guide['tour'] = ['along' => 'stay', 'pace' => 'run', 'begins' => 'arrival', 'ways' => [
+            ['stops' => [['line' => 's1', 'at' => [1, 0, 1]]]], ['stops' => [['line' => 'ja1']]]]];
+        $guide['dialogue']['lines']['a']['replies'][] = ['text' => '日本語', 'next' => 'ja1'];
+        $guide['dialogue']['lines']['ja1'] = ['text' => 'ここです。', 'replies' => [['text' => 'はい', 'end' => 'Tour_done']]];
+        $scene['characters'] = [$guide];
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+        [$restored] = $this->get_restored($this->backup_and_restore($course, $cm, false));
+        $this->assertSame($guide['tour'], instance_manager::get_scenes((int)$restored->id)[0]['characters'][0]['tour']);
     }
 }

@@ -113,7 +113,8 @@ export const page = {
     /**
      * The speech bubble's parts, of the elements made since reset().
      *
-     * @returns {Object} {replies}
+     * @returns {Object} {replies, close (the cross)}
      */
-    bubble: () => ({replies: made.find((one) => /replies/.test(one.className || ''))}),
+    bubble: () => ({replies: made.find((one) => /replies/.test(one.className || '')),
+        close: made.find((one) => /vrroom-npc-close/.test(one.className || ''))}),
 };

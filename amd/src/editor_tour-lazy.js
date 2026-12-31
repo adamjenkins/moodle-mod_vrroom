@@ -21,6 +21,9 @@
  * question a stop waits for is the condition of the stop's own first reply. Any reply outside the tour that leads to the
  * first stop starts it.
  *
+ * A tour may have several ways instead ({ways: [{stops}]}, a tour in two languages): those are kept as they are written, and
+ * only follow a line that is removed (tidyWays()).
+ *
  * Nobody writes those replies by hand: retour() puts them right after every change, inside the same undo step.
  *
  * @module     mod_vrroom/editor_tour-lazy
@@ -32,6 +35,9 @@ import {endingId, MAX_LINES, MAX_REPLIES} from 'mod_vrroom/editor_dialogue-lazy'
 
 /** @var {string[]} How the visitors go along (tours::ALONG): on their own, taken along, must stay with the guide. */
 export const ALONG = Object.freeze(['own', 'taken', 'stay']);
+
+/** @var {string[]} How fast a guide goes who takes the visitors along (tours::PACES). */
+export const PACES = Object.freeze(['walk', 'run']);
 
 /** @var {number} Most stops of a tour (tours::MAX_STOPS). */
 export const MAX_STOPS = 12;
@@ -56,6 +62,57 @@ const linesOf = (c) => ((c && c.dialogue && c.dialogue.lines) || {});
  * @returns {Object[]} [{line, at?}]
  */
 export const stopsOf = (c) => (c && c.tour && Array.isArray(c.tour.stops) ? c.tour.stops.filter((s) => s && s.line) : []);
+
+/**
+ * The stops of each way of a tour that has several.
+ *
+ * @param {Object} c The person.
+ * @returns {Object[][]} [] for a tour with one row of stops, or none
+ */
+export const waysOf = (c) => (c && c.tour && Array.isArray(c.tour.ways) ? c.tour.ways : [])
+    .map((way) => (way && Array.isArray(way.stops) ? way.stops.filter((s) => s && s.line) : []));
+
+/**
+ * The lines that are stops, of every way.
+ *
+ * @param {Object} c The person.
+ * @returns {string[]}
+ */
+const stopLines = (c) => stopsOf(c).concat(...waysOf(c)).map((s) => s.line);
+
+/**
+ * Whether a line is a stop of the person's tour.
+ *
+ * @param {Object} c The person.
+ * @param {string} line
+ * @returns {boolean}
+ */
+export const isStop = (c, line) => stopLines(c).includes(line);
+
+/**
+ * After a change of the conversation under a tour with several ways: a stop whose line is gone is taken out, and a way
+ * without stops; one way left is a tour with one row of stops again.
+ *
+ * @param {Object} c The person (changed).
+ */
+export const tidyWays = (c) => {
+    if (!waysOf(c).length) {
+        return;
+    }
+    const lines = linesOf(c);
+    const ways = waysOf(c).map((stops, i) => Object.assign({}, c.tour.ways[i], {stops: stops.filter((s) => lines[s.line])}))
+        .filter((way) => way.stops.length);
+    if (ways.length > 1) {
+        c.tour.ways = ways;
+        return;
+    }
+    delete c.tour.ways;
+    if (ways.length) {
+        c.tour.stops = ways[0].stops;
+    } else {
+        delete c.tour;
+    }
+};
 
 /**
  * The lines the conversation may open on, the one it opens on when no condition holds first.
@@ -163,15 +220,15 @@ const reaches = (c, reply, stops) => {
 };
 
 /**
- * The name of the ending a tour finishes with, or '' without one.
+ * The name of the ending a tour finishes with (its first way, where it has several), or '' without one.
  *
  * @param {Object} c The person.
  * @returns {string}
  */
 export const endingOf = (c) => {
-    const stops = stopsOf(c).map((s) => s.line);
-    const last = linesOf(c)[stops[stops.length - 1]];
-    const end = last ? reaches(c, (last.replies || [])[0], stops) : '';
+    const row = waysOf(c)[0] || stopsOf(c);
+    const last = linesOf(c)[(row[row.length - 1] || {}).line];
+    const end = last ? reaches(c, (last.replies || [])[0], stopLines(c)) : '';
     return end.startsWith('end:') ? end.slice(4) : '';
 };
 
@@ -357,13 +414,14 @@ export const retour = (c, was, words, ending = '', renamed = '') => {
  * Before a line said on the tour is removed: the replies that led to it go where it led, so the tour still goes on.
  *
  * @param {Object} c The person (changed).
- * @param {string} id The line (no stop's).
+ * @param {string} id The line (a stop's only in a tour with several ways).
  */
 export const passBy = (c, id) => {
     const lines = linesOf(c);
-    const stops = stopsOf(c).map((s) => s.line);
+    const stops = stopLines(c);
     const way = ((lines[id] || {}).replies || [])[0];
-    if (!way || way.next === id || stops.includes(id) || !stops.some((stop) => ownLines(c, stop, stops).includes(id))) {
+    if (!way || way.next === id || stopsOf(c).some((s) => s.line === id)
+            || !stops.some((stop) => ownLines(c, stop, stops).includes(id))) {
         return;
     }
     Object.values(lines).forEach((line) => (line.replies || []).filter((r) => r.next === id).forEach((r) => {
@@ -515,9 +573,10 @@ export const waitFor = (c, i, objective) => {
  * @param {string} objective The task's id.
  */
 export const forgetTask = (scenes, objective) => (Array.isArray(scenes) ? scenes : []).forEach((scene) =>
-    (scene && Array.isArray(scene.characters) ? scene.characters : []).forEach((c) => stopsOf(c).forEach((stop, i) => {
-        if (waitOf(c, i) === objective) {
-            waitFor(c, i, '');
+    (scene && Array.isArray(scene.characters) ? scene.characters : []).forEach((c) => stopLines(c).forEach((id) => {
+        const first = ((linesOf(c)[id] || {}).replies || [])[0];
+        if (first && first.when && first.when.objective === objective) {
+            delete first.when;
         }
     })));
 
@@ -560,7 +619,7 @@ export const renameEnding = (graph, person, from, to) => {
  * @returns {string} The task's id, or '' when none was removed.
  */
 export const dropTask = (graph, c, ending) => {
-    if (!ending || stopsOf(c).length
+    if (!ending || stopLines(c).length
             || Object.values(linesOf(c)).some((line) => (line.replies || []).some((r) => r.end === ending))) {
         return '';
     }

@@ -30,16 +30,50 @@
 import {tourPlaces} from 'vrroomruntime_builtin/tourplaces';
 
 /**
- * How it goes. behind: how far along the way behind the guide (m); most: the fastest it goes (m/s), and hurry when it is
+ * How it goes. behind: how far along the way behind the guide (m); most: the fastest it goes (m/s; runs: behind a guide who
+ * runs, a little faster than she, so that it never drops back and catches up in jerks), and hurry when it is
  * more than far (m) behind that; push: how long (s) a push of the keys or the stick must last to step off; turn: how
  * fast the view eases round, never faster than spin (radians a second); before: how far (m) before a place closed to the
  * visitor they are let down.
  */
-export const RIDE = Object.freeze({behind: 2, most: 3, far: 4, hurry: 6, push: 0.3, turn: 1.8, spin: 0.9,
+export const RIDE = Object.freeze({behind: 2, most: 3, runs: 4, far: 4, hurry: 6, push: 0.3, turn: 1.8, spin: 0.9,
     before: 0.5});
 
 // So many places more are looked for, for one whose own is closed to them.
 const ELSEWHERE = 6;
+
+/**
+ * The visitor stands where they are, and looks round as they like (tourgreet.js): a passenger of the controls who goes nowhere.
+ *
+ * @param {Object} controls The walker (controls.js).
+ * @param {Function} vector (x, y, z) → a THREE.Vector3
+ * @returns {Object} {hold(on), on() → whether they stand so}
+ */
+export const createStand = (controls, vector) => {
+    let on = false;
+    const passenger = {
+        passenger: true,
+        drive() {
+            const [x, y, z] = controls.getPosition();
+            return {eye: vector(x, y + EYE, z), turned: 0};
+        },
+        onLeave() {
+            on = false;
+        },
+        onFloor: () => false,
+    };
+    return {
+        hold(wanted) {
+            if (wanted && !on) {
+                on = controls.mount(passenger);
+            } else if (!wanted && on) {
+                on = false;
+                controls.unmount(null);
+            }
+        },
+        on: () => on,
+    };
+};
 
 /** The most of one frame's time that counts (s). */
 const FRAME = 0.1;
@@ -251,7 +285,7 @@ export const createShowing = (room) => {
  *     refused(point) (say why), fade(move) → whether it
  *     began (fades to black, moves,
  *     fades in), now() (ms)}
- * @returns {Object} {board({at() (the guide's feet), stays, off()}) → whether they are carried now, leave() (the guide sets
+ * @returns {Object} {board({at() (the guide's feet), stays, runs, off()}) → whether they are carried now, leave() (the guide sets
  *     off), arrive(guide, shows, place) (it is at a stop: the place-th viewing place), hold(on), setDown(), riding()}
  */
 export const createTourRide = (env) => {
@@ -387,7 +421,7 @@ export const createTourRide = (env) => {
         }
         const goal = Math.max(ride.gone, ride.rail.length() - (ride.behind ? RIDE.behind : 0));
         const left = goal - ride.gone;
-        const want = Math.min(left > RIDE.far ? RIDE.hurry : RIDE.most, left * 1.8);
+        const want = Math.min(left > RIDE.far ? RIDE.hurry : ride.most, left * 1.8);
         ride.speed += (want - ride.speed) * Math.min(1, seconds * 4);
         const on = Math.min(goal, ride.gone + ride.speed * seconds);
         if (shut(ride.rail.smooth(on)) || shut(ride.rail.smooth(Math.min(goal, on + RIDE.before)))) {
@@ -488,11 +522,11 @@ export const createTourRide = (env) => {
     };
 
     return {
-        board({at, stays, off}) {
+        board({at, stays, runs = false, off}) {
             const feet = feetNow();
             ride = {guide: at, stays: !!stays, off: off, feet: feet, good: feet.slice(), rail: createRail([feet]), gone: 0,
-                speed: 0, behind: true, look: null, held: false, jump: null, fades: env.reduced(), theirs: false,
-                yaw: null, pushed: 0, clock: env.now()};
+                speed: 0, most: runs ? RIDE.runs : RIDE.most, behind: true, look: null, held: false, jump: null,
+                fades: env.reduced(), theirs: false, yaw: null, pushed: 0, clock: env.now()};
             if (!env.controls.mount(passenger)) {
                 ride = null;
                 return false;

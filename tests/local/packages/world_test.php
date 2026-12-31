@@ -1216,20 +1216,20 @@ final class world_test extends \advanced_testcase {
     public function test_a_guided_tour_comes_in(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
-        $annex = fn(array $tour): \Closure => function (array $scene) use ($tour): array {
+        $annex = fn(array $tour, ?array $on): \Closure => function (array $scene) use ($tour, $on): array {
             $scene['characters'] = [['id' => 'guide', 'name' => 'Anna', 'place' => ['position' => self::start(), 'yaw' => 0],
                 'tour' => $tour, 'dialogue' => ['start' => 'a', 'lines' => [
                     'a' => ['text' => 'Welcome.', 'replies' => [['text' => 'Show me round', 'next' => 's1']]],
                     's1' => ['text' => 'The till.', 'gesture' => 'point', 'point' => 'counter', 'replies' => [
-                        ['text' => 'Next', 'next' => 's2']]],
+                        $on ?? ['text' => 'Next', 'next' => 's2']]],
                     's2' => ['text' => 'Goodbye.', 'replies' => [['text' => 'Thank you', 'end' => 'Tour_done']]],
                 ]]]];
             return $scene;
         };
         $stops = [['line' => 's1'], ['line' => 's2', 'at' => [1, 0, 1]]];
-        $guide = function (array $tour) use ($annex): array {
+        $guide = function (array $tour, ?array $on = null) use ($annex): array {
             [$vrroom, $context] = $this->activity();
-            $result = world_importer::import($this->world(null, $annex($tour)), $vrroom, $context, 2, true);
+            $result = world_importer::import($this->world(null, $annex($tour, $on)), $vrroom, $context, 2, true);
             $this->assertTrue($result['ok'], json_encode($result['errors']));
             $warnings = array_filter($result['warnings'], fn($warning) => $warning['file'] === 'scenes/annex.json');
             return [instance_manager::get_scenes((int)$vrroom->id)[1]['characters'][0], array_column($warnings, 'message')];
@@ -1242,6 +1242,18 @@ final class world_test extends \advanced_testcase {
         [$person, $warnings] = $guide(['along' => 'carried', 'stops' => $stops]);
         $this->assertSame(['along' => 'own', 'stops' => $stops], $person['tour']);
         $this->assertSame([get_string('worldread_actionsunknown', 'mod_vrroom', 'carried')], $warnings);
+
+        // Two ways, the guide running and beginning on arrival.
+        $ways = ['along' => 'stay', 'pace' => 'run', 'begins' => 'arrival', 'ways' => [
+            ['stops' => [$stops[0]]], ['stops' => [$stops[1]]]]];
+        [$person, $warnings] = $guide($ways, ['text' => 'Thank you', 'end' => 'Tour_done']);
+        $this->assertSame($ways, $person['tour']);
+        $this->assertSame([], $warnings);
+
+        // A pace and a beginning of a newer version: the ordinary ones.
+        [$person, $warnings] = $guide(['along' => 'stay', 'pace' => 'gallop', 'begins' => 'noon', 'stops' => $stops]);
+        $this->assertSame(['along' => 'stay', 'stops' => $stops], $person['tour']);
+        $this->assertSame([get_string('worldread_actionsunknown', 'mod_vrroom', 'gallop, noon')], $warnings);
 
         [$person, $warnings] = $guide(['along' => 'taken', 'stops' => array_reverse($stops)]);
         $this->assertArrayNotHasKey('tour', $person);

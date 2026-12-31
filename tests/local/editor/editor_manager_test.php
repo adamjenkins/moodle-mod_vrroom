@@ -347,6 +347,31 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
+     * A tour with two ways, a guide who runs and begins on arrival is kept by a save as it is.
+     */
+    public function test_save_keeps_a_tour_with_ways(): void {
+        $fx = $this->setup_activity();
+        $document = $this->load_document($fx);
+        $line = fn(string $text, array ...$replies): array => ['text' => $text, 'replies' => $replies];
+        $tour = ['along' => 'stay', 'pace' => 'run', 'begins' => 'arrival', 'ways' => [
+            ['stops' => [['line' => 'en1', 'at' => [0, 0, 1]]]], ['stops' => [['line' => 'ja1']]]]];
+        $document['scenes'][0]['characters'] = [['id' => 'c-akiko', 'name' => 'Akiko', 'place' => ['position' => [0, 0, 0],
+            'yaw' => 0], 'tour' => $tour, 'dialogue' => ['start' => 'hello', 'lines' => [
+                'hello' => $line(
+                    'English or Japanese?',
+                    ['text' => 'English', 'next' => 'en1'],
+                    ['text' => '日本語', 'next' => 'ja1']
+                ),
+                'en1' => $line('Here.', ['text' => 'Thank you', 'end' => 'Tour_done']),
+                'ja1' => $line('ここです。', ['text' => 'ありがとう', 'end' => 'Tour_done']),
+            ]]]];
+        $this->assertTrue($this->save_document($fx, $document)['scenesupdated']);
+        $document = $this->load_document($fx);
+        $this->assertSame($tour, $document['scenes'][0]['characters'][0]['tour']);
+        $this->assertFalse($this->save_document($fx, $document)['scenesupdated']);
+    }
+
+    /**
      * A physical thing with the standard settings ({}) stays physical after a save: PHP decodes {} as [], and the
      * room editor reads [] as "not physical" (found in the browser, 2026-12-03).
      */

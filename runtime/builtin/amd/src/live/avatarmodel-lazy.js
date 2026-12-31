@@ -116,7 +116,7 @@
  */
 
 import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint,
-    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, hipPoint, kneesTogether, seatedKnee, LEG,
+    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, armRaise, hipPoint, kneesTogether, seatedKnee, LEG,
     neckOuterRadius}
     from 'vrroomruntime_builtin/live/avatarbody-lazy';
 import * as HEAD from 'vrroomruntime_builtin/live/avatarhead-lazy';
@@ -2423,8 +2423,8 @@ export const showsRay = (code, amount) => code === GESTURE_CODES.point || Number
  * @param {number} side 0 left, 1 right.
  * @param {number} at Time (ms) for the sway; NaN for none.
  * @param {Object} extra {centre ([x, y, z] the body's centre, default below the head), swing (m
- *     forwards, the walk), lap (0..1, seated), lean (radians), onlap ([x, y, z] room: where the seated hand lies, the
- *     way of sitting's; optional, default on the thigh)}
+ *     forwards, the walk), raised (m, the arms bent: running), lap (0..1, seated), lean (radians), onlap
+ *     ([x, y, z] room: where the seated hand lies, the way of sitting's; optional, default on the thigh)}
  * @returns {Object} {position: [x, y, z], yaw, swing (radians about the body's x axis)}
  */
 export const restingHand = (head, yaw, body, side, at, extra = {}) => {
@@ -2439,7 +2439,8 @@ export const restingHand = (head, yaw, body, side, at, extra = {}) => {
     // Hanging beside the body (the hand just below the wrist), or lying on the thigh, palm down (the middle of the hand
     // over the thigh's top, along it).
     const hip = hipPoint(body);
-    const hang = [sign * (Math.abs(sp[0]) + 0.075), sp[1] - armDrop() - 0.05, -0.02 - forward];
+    const raised = Number(extra.raised) || 0;
+    const hang = [sign * (Math.abs(sp[0]) + 0.075), sp[1] - armDrop() - 0.05 + raised, -0.02 - forward - raised * 0.7];
     const rest = [sign * -hip[0], hip[1] + LEG.thighradius * limbThickness(body.radius) + LAP_HAND.above,
         -LEG.thigh * LAP_HAND.along];
     if (Array.isArray(extra.onlap) && extra.onlap.length === 3) {
@@ -5308,7 +5309,7 @@ export const createAvatar = (THREE, appearance, options) => {
             const onlap = seatweight > 0 && posture ? lapHand(hand.side) : null;
             const rest = restingHand(lastpose.h, bodyyaw, {drop: bodydrop, radius: spec.radius, length: spec.length},
                 hand.side, reducedMotion() ? NaN : idleTime(at), {centre: bodycentre,
-                    swing: armSwing(gait, hand.side) - FLY_ARMS_BACK * flyBlend(),
+                    swing: armSwing(gait, hand.side) - FLY_ARMS_BACK * flyBlend(), raised: armRaise(gait),
                     lap: seatweight, lean: bodylean, depth: breathDepth(), sway: reducedMotion() ? 0 : 1,
                     onlap: onlap ? onlap.position : null});
             hand.holder.position.set(rest.position[0], rest.position[1], rest.position[2]);
@@ -9027,6 +9028,15 @@ export const createAvatar = (THREE, appearance, options) => {
          */
         isMoving() {
             return !!dance;
+        },
+
+        /**
+         * One who runs does so from about 2 m/s on, instead of walking fast (a guide: characters.js).
+         *
+         * @param {boolean} value
+         */
+        setRunning(value) {
+            gait.runs = !!value;
         },
 
         /**
