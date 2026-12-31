@@ -235,7 +235,8 @@ export const sceneryOf = (doc, graph) => {
  * @param {Object} rig The group holding the camera.
  * @param {Object} options Options.
  * @returns {Object} XrInput {update(dt), isFast(), isRunning(), dispose(), releaseAll(), moveHeadTo(position, yawdeg), turn(deg),
- *     getGrip(handedness), getHands(), drawn(), getPose(), getRays(), pulse(holder)}
+ *     getGrip(handedness), getHands(), drawn(), getPose(), getRays(), pulse(holder, strength, ms),
+ *     hideGrip(holder, hide)}
  */
 export const createXrInput = (THREE, renderer, rig, options = {}) => {
     const raycaster = new THREE.Raycaster();
@@ -1036,6 +1037,9 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
                     grip: entry.source.gripSpace ? entry.grip : entry.controller,
                     joints: entry.source.hand ? entry.hand.joints || null : null,
                     holds: entry.pinch.carrying ? entry.pinch.anchor : entry.controller,
+                    holder: entry.holder,
+                    // (A tracked hand without a pad of buttons presses halfway.)
+                    trigger: triggerOf(entry),
                     busy: !!(entry.grabbed || entry.carrying || entry.pinch.carrying || entry.handling)}))};
         },
 
@@ -1054,16 +1058,32 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         },
 
         /**
+         * Something else takes the place of the controller that is drawn in the hand, or no longer does.
+         *
+         * @param {string} holder xr0 or xr1.
+         * @param {boolean} hide
+         */
+        hideGrip(holder, hide) {
+            const entry = entries.find((e) => e.holder === holder);
+            if (entry) {
+                entry.replaced = hide;
+                entry.gripmesh.visible = !hide && !!entry.source && entry.pointer && !entry.source.hand;
+            }
+        },
+
+        /**
          * A short buzz of the controller that holds a handle: a notch, a stop. (A tracked hand has none.)
          *
          * @param {string} holder xr0 or xr1.
+         * @param {number} [strength] 0 to 1.
+         * @param {number} [ms]
          */
-        pulse(holder) {
+        pulse(holder, strength = PULSE_STRENGTH, ms = PULSE) {
             const entry = entries.find((e) => e.holder === holder);
             const pad = entry && entry.source ? entry.source.gamepad : null;
             const buzzer = pad && Array.isArray(pad.hapticActuators) ? pad.hapticActuators[0] : null;
             if (buzzer && typeof buzzer.pulse === 'function') {
-                Promise.resolve(buzzer.pulse(PULSE_STRENGTH, PULSE)).catch(() => undefined);
+                Promise.resolve(buzzer.pulse(strength, ms)).catch(() => undefined);
             }
         },
 
@@ -1279,11 +1299,32 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         return false;
     };
 
+    // How far a trigger is pressed, 0 to 1. (A tracked hand's pinch is halfway.)
+    const triggerOf = (entry) => {
+        const pad = entry.source.gamepad;
+        const button = pad && !entry.source.hand ? pad.buttons[0] : null;
+        return button ? button.value : (entry.selecting ? 0.5 : 0);
+    };
+
+    // Something of the room that a hand can take, or work: a squeeze there is for that.
+    const isTaken = (object) => {
+        for (let o = object; o; o = o.parent) {
+            if (o.userData.vrroomItem !== undefined) {
+                return isLoose(object) || (typeof options.isWorked === 'function' && options.isWorked(o.userData.vrroomItem));
+            }
+        }
+        return isLoose(object);
+    };
+
     const onGrab = (entry) => {
         if (disposed || !entry.source || entry.grabbed || entry.handling) {
             return;
         }
         const hit = cast(entry, REACH);
+        if (options.onTool && options.onTool({holder: entry.holder, side: entry.source.handedness === 'left' ? 'left' : 'right',
+            controller: entry.controller}, hit ? hit.object : null, !hit || !isTaken(hit.object))) {
+            return;
+        }
         // A handle the hand is at or points at goes before a thing behind it; a thing to pick up before it goes first.
         const loose = hit && isLoose(hit.object);
         if ((!entry.source.hand && takeHandle(entry, loose ? hit.distance : Infinity)) || !hit) {
@@ -1390,7 +1431,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             const pointer = !!source && source.targetRayMode === 'tracked-pointer';
             entry.pointer = pointer;
             line.visible = pointer;
-            gripmesh.visible = pointer && !source.hand;
+            gripmesh.visible = pointer && !source.hand && !entry.replaced;
             if (source && options.onConnect) {
                 options.onConnect(source.handedness, grip, source);
             }
@@ -1412,6 +1453,12 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
             if (options.onDisconnect) {
                 options.onDisconnect(handedness);
             }
+        });
+        listen(controller, 'selectstart', () => {
+            entry.selecting = true;
+        });
+        listen(controller, 'selectend', () => {
+            entry.selecting = false;
         });
         listen(controller, 'select', () => onSelect(entry));
         listen(controller, 'squeezestart', () => onGrab(entry));

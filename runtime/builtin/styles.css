@@ -4021,3 +4021,199 @@ html[data-a11y-colour] .vrroom-keycapture.vrroom-keycapture-faded {
         bottom: max(15rem, 25%);
     }
 }
+
+/* A canvas from close by (canvasflat.mustache): a slim bar over it, the paints under it. The canvas takes what is left. */
+.vrroom-canvasflat {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background-color: var(--vrroom-page-strong);
+    color: var(--vrroom-page-text);
+}
+
+.vrroom-canvasflat[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.vrroom-canvas-bar {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.15rem;
+    padding: 0.25rem 0.5rem;
+    background-color: var(--vrroom-page-bg);
+}
+
+.vrroom-canvas-gap {
+    flex: 1 1 0.5rem;
+}
+
+.vrroom-canvas-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-width: 2.5rem;
+    height: 2.5rem;
+    padding: 0 0.35rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background-color: transparent;
+    color: inherit;
+}
+
+.vrroom-canvas-btn:hover {
+    background-color: var(--vrroom-page-hover);
+}
+
+.vrroom-canvas-btn:disabled {
+    opacity: 0.4;
+}
+
+.vrroom-canvas-btn[aria-pressed="true"] {
+    background-color: var(--vrroom-page-hover);
+    box-shadow: inset 0 0 0 2px var(--vrroom-page-accent);
+}
+
+.vrroom-canvas-slide {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin: 0 0.25rem;
+}
+
+.vrroom-canvas-slide input {
+    width: 6rem;
+    accent-color: var(--vrroom-page-accent);
+}
+
+.vrroom-canvas-menu {
+    position: relative;
+}
+
+.vrroom-canvas-saves {
+    position: absolute;
+    z-index: 3;
+    top: 100%;
+    inset-inline-end: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    width: max-content;
+    padding: 0.5rem;
+    border: 1px solid var(--vrroom-page-border);
+    border-radius: 0.5rem;
+    background-color: var(--vrroom-page-bg);
+}
+
+.vrroom-canvas-space {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    min-height: 0;
+    padding: 0.75rem;
+    container-type: size;
+}
+
+.vrroom-canvas-model {
+    max-width: 30%;
+    max-height: 100%;
+    object-fit: contain;
+}
+
+.vrroom-canvas-board {
+    position: relative;
+    flex: 0 1 auto;
+    width: min(100%, calc((100cqh - 1.5rem) * var(--vrroom-canvas-ratio, 1.4)));
+    max-height: 100%;
+    overflow: hidden;
+    box-shadow: 0 0.15rem 0.75rem rgba(0, 0, 0, 0.35);
+    cursor: crosshair;
+    touch-action: none;
+}
+
+.vrroom-canvas-board:focus-visible {
+    outline: 3px solid var(--vrroom-page-accent);
+    outline-offset: 3px;
+}
+
+.vrroom-canvas-picture {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.vrroom-canvas-ring {
+    position: absolute;
+    border: 1px solid #000;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #fff;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.vrroom-canvas-ring.vrroom-canvas-down {
+    border-width: 3px;
+}
+
+.vrroom-canvas-paint,
+.vrroom-canvas-well {
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+    border: 1px solid var(--vrroom-page-border);
+    border-radius: 0.3rem;
+}
+
+.vrroom-canvas-paint[aria-pressed="true"] {
+    outline: 3px solid var(--vrroom-page-accent);
+    outline-offset: 1px;
+}
+
+.vrroom-canvas-wells {
+    display: inline-flex;
+    gap: 0.25rem;
+}
+
+.vrroom-canvas-well {
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 50%;
+}
+
+.vrroom-canvas-well[data-empty="true"] {
+    border-style: dashed;
+    background-color: transparent;
+}
+
+.vrroom-canvas-own input {
+    width: 2.5rem;
+    height: 2.25rem;
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+/* The small pictures of what was painted (mod_vrroom/paintings). */
+.vrroom-painting {
+    width: 16rem;
+}
+
+.vrroom-painting-picture {
+    min-height: 6rem;
+}
+
+.vrroom-painting-picture canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+}

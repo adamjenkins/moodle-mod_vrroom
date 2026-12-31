@@ -63,10 +63,12 @@ import {BADGES, region, plainText, announce, showMessage, clearMessage, startSce
 import {createMeterHud} from 'vrroomruntime_builtin/meterview';
 import {createRoleChoice} from 'vrroomruntime_builtin/rolechoice';
 import {askedBy} from 'vrroomruntime_builtin/handlesteps';
+import {createPaintings} from 'vrroomruntime_builtin/handwork';
 import {hiddenWith} from 'vrroomruntime_builtin/lieswith';
 import {carryable, carryActions, carryOnce, carryShown} from 'vrroomruntime_builtin/listcarry';
 import {createListHeld, heldChoices, moveChoices, shadowChoices} from 'vrroomruntime_builtin/listheld';
 import {choicesOf, createListWorked} from 'vrroomruntime_builtin/listworked';
+import {hasCanvas, hasTools} from 'vrroomruntime_builtin/toolrules';
 
 /** @var {number} So many lines the rules say stand over the list at a time: there is room, and nothing comes late. */
 const LINES_MOST = 6;
@@ -570,7 +572,8 @@ const itemContext = (item, scene, hidden, usable) => {
     const plate = !!(item.physics && item.physics.plate);
     // A thing with a handle has a button for each of its stops instead (listworked.js).
     const stops = choicesOf(item).map((choice) => Object.assign({toggles: true}, choice));
-    const usebutton = !plate && !stops.length && isUsed(item, usable);
+    // (A tool and what is done with it, and a canvas, have a place of their own: listtools-lazy.js.)
+    const usebutton = !plate && !stops.length && !item.tool && item.kind !== 'canvas' && isUsed(item, usable);
     const title = plainText(item.kind === 'hotspot' ? (content.title || item.name) : item.name);
     return {
         id: item.id,
@@ -877,6 +880,56 @@ const buildWorked = (listview, scenes, session, stop) => {
             [worked, heldones].filter((one) => one).forEach((one) => one.update());
             show();
         },
+    };
+};
+
+/**
+ * Tools in the hand, lanes and canvases, in an activity that has any (listtools-lazy.js).
+ *
+ * @param {HTMLElement} root The VR room root element.
+ * @param {HTMLElement} listview The list view.
+ * @param {Object} config Launch config.
+ * @param {Object[]} scenes The rooms.
+ * @param {Object} session The session.
+ * @param {Function} showlocked fn(id)
+ * @returns {Function} Stops it.
+ */
+const buildTools = (root, listview, config, scenes, session, showlocked) => {
+    if (!scenes.some((scene) => hasTools(scene) || hasCanvas(scene))) {
+        return () => undefined;
+    }
+    let timer = null;
+    let stopped = false;
+    const env = {
+        root: root,
+        graph: session.graph,
+        scenes: scenes,
+        attemptid: session.preview ? 0 : Number(config.attemptid) || 0,
+        small: true,
+        events: () => session.allEvents().slice(session.roundStart()),
+        record: (event, sceneid) => session.record('interacted', 'object', event, sceneid),
+        locked: (id) => session.isObjectLocked(id),
+        showLocked: showlocked,
+        hidden: (id) => hiddenWith(scenes, session.getState().hidden).has(id),
+        resets: () => session.resets(),
+        said: (text) => announce(root, text),
+        fileUrl: (item) => (item.file || {}).url || '',
+    };
+    env.paintings = scenes.some(hasCanvas) ? createPaintings(env) : null;
+    new Promise((resolve, reject) => {
+        window.require(['vrroomruntime_builtin/listtools-lazy'], resolve, reject);
+    }).then((module) => module.buildListTools(listview, scenes, env)).then((tools) => {
+        if (!stopped) {
+            timer = window.setInterval(tools.update, 500);
+        }
+        return undefined;
+    }).catch((error) => Log.debug(error));
+    return () => {
+        stopped = true;
+        window.clearInterval(timer);
+        if (env.paintings) {
+            env.paintings.close();
+        }
     };
 };
 
@@ -1365,6 +1418,7 @@ export const start = (root, session, config) => {
     let progress = null;
     let unsubscribe = () => null;
     let stopclock = () => null;
+    let stoptools = () => null;
     let updateTalks = () => null;
     let stopholds = () => null;
     let unbindsound = () => null;
@@ -2147,6 +2201,7 @@ export const start = (root, session, config) => {
                 config.weather, session);
             const strikes = buildStrikes(root, listview, config, scenes, session);
             worked = buildWorked(listview, scenes, session, stopword);
+            stoptools = buildTools(root, listview, config, scenes, session, (id) => showLocked(null, id));
             const tellmoved = buildMoved(root, listview, scenes, session);
             stopclock = buildClock(root, listview, session, scenes);
             // In a live room: who holds which thing (the 3D room's name tags), in words.
@@ -2233,6 +2288,7 @@ export const start = (root, session, config) => {
                 unsubscribe();
                 stopclock();
                 stopholds();
+                stoptools();
                 if (meterhud) {
                     meterhud.destroy();
                 }

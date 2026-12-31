@@ -90,6 +90,7 @@ import {leastSize, nearSmall} from 'vrroomruntime_builtin/leastsize';
 import {createRail, createShowing, createStand, createTourRide} from 'vrroomruntime_builtin/tourride';
 import {createActionBar} from 'vrroomruntime_builtin/actionbar';
 import {createGestures} from 'vrroomruntime_builtin/gestures';
+import {createHandwork} from 'vrroomruntime_builtin/handwork';
 import {createHeldThings} from 'vrroomruntime_builtin/heldthings';
 import {createShadowRoom} from 'vrroomruntime_builtin/shadowroom';
 import {createLying, hiddenWith} from 'vrroomruntime_builtin/lieswith';
@@ -130,6 +131,7 @@ import {askToLeave, createOpenBetween, createPortalWalk, isOneWay, tasksLeftIn} 
 import {createPersonView} from 'vrroomruntime_builtin/personview';
 import {createMoving} from 'vrroomruntime_builtin/moving';
 import {mayFollowTo} from 'vrroomruntime_builtin/follow';
+import {withStaying} from 'vrroomruntime_builtin/toolrules';
 import {createTurning} from 'vrroomruntime_builtin/turning';
 import {createApproach} from 'vrroomruntime_builtin/approach';
 import {createUnseen} from 'vrroomruntime_builtin/unseen';
@@ -548,7 +550,8 @@ export const start = (root, session, config, options = {}) => {
     const pending = new Pending('vrroomruntime_builtin/viewer:start');
     const stage = region(root, 'vrroom-stage');
     const canvas = region(root, 'vrroom-canvas');
-    const scenes = Array.isArray(config.scenes) ? config.scenes : [];
+    // (A tool that stays in the hand goes along into every other room.)
+    const scenes = withStaying(Array.isArray(config.scenes) ? config.scenes : []);
 
     return getStrings([
         {key: 'loading', component: 'vrroomruntime_builtin'},
@@ -1430,6 +1433,18 @@ const run = (p) => { // eslint-disable-line complexity
         return {item: findItem(met.id), distance: met.hit.distance,
             object: record && record.group ? record.group : met.hit.object};
     };
+    // Which of some objects a click meets, when nothing of the room stands before it.
+    const metFirst = (ndc, objects) => {
+        if (!objects.length) {
+            return null;
+        }
+        camera.updateMatrixWorld(true);
+        raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
+        raycaster.far = Infinity;
+        const hit = raycaster.intersectObjects(objects.concat(current.handle.pickTargets()), true).find((h) => isShown(h.object)
+            && !h.object.isLine && !h.object.isLineSegments && !h.object.isSprite);
+        return hit && objects.some((object) => partOf(hit.object, object)) ? hit.object : null;
+    };
     const pick = (ndc, far) => {
         const met = meets(ndc, far);
         return met ? met.item : null;
@@ -1468,7 +1483,7 @@ const run = (p) => { // eslint-disable-line complexity
         isShown: isShown,
         targets: () => current.handle.pickTargets(),
         things: () => Array.from(current.handle.items.values()).filter((record) => record.group && record.group.visible
-            && !(record.item.physics && record.item.physics.plate) && !sceneryNow().includes(record.item.id))
+            && !(handwork && handwork.isHeld(record.item.id)) && !(record.item.physics && record.item.physics.plate) && !sceneryNow().includes(record.item.id))
             .map((record) => ({object: record.group, item: record.item})),
         isWanted: (item) => usesOf(session.graph, session.getState()).isWanted(item),
         isIdle: (item) => usesOf(session.graph, session.getState()).isIdle(item),
@@ -1513,6 +1528,8 @@ const run = (p) => { // eslint-disable-line complexity
     let gestures = null;
     // The shadow play of the room (shadowroom.js).
     let shadows = null;
+    // Tools in the hand, lanes and canvases (handwork.js).
+    let handwork = null;
     let actionbar = null;
     // What lies on another thing and goes along with it.
     const lying = createLying(THREE, {root: () => current.handle.root, objectOf: (id) => objectOf(id)});
@@ -2173,6 +2190,7 @@ const run = (p) => { // eslint-disable-line complexity
             heldthings.enter(doc);
             gestures.enter(doc);
             shadows.enter(doc);
+            handwork.enter(doc);
             applyRoomKind();
             placeAtSpawn(spawnid);
             if (typeof after === 'function') {
@@ -2382,6 +2400,9 @@ const run = (p) => { // eslint-disable-line complexity
         if (item.handle && worked && worked.click(item.id)) {
             return;
         }
+        if (item.kind !== 'canvas' && handwork && handwork.activate(item)) {
+            return;
+        }
         const eventid = item.opens ? item.opens : item.id;
         if (hotspot && hotspot.zone && session.isZoneLocked(hotspot.zone)) {
             if (!session.lockedAnswered('interacted', 'object', eventid, sceneid())) {
@@ -2404,6 +2425,9 @@ const run = (p) => { // eslint-disable-line complexity
         }
         if (item.kind === 'media') {
             toggleMedia(item.id);
+        }
+        if (item.kind === 'canvas' && handwork) {
+            handwork.activate(item);
         }
         if (hotspot) {
             openHotspot(hotspot);
@@ -3045,10 +3069,11 @@ const run = (p) => { // eslint-disable-line complexity
         onDragTurn: (dx, dy) => carry.dragTurn(dx, dy),
         onWheel: (e) => carry.wheel(e),
         // A mouse or touch drag that starts on a rod lying on a table slides it there (carry.js); a click picks it up.
-        canSlide: (ndc) => carry.canSlide(ndc),
-        onSlideStart: (ndc) => carry.slideStart(ndc),
-        onSlide: (ndc) => carry.slideTo(ndc),
-        onSlideEnd: () => carry.slideEnd(),
+        // One that starts on a canvas paints there (handwork.js).
+        canSlide: (ndc) => (!!handwork && handwork.canSlide(ndc)) || carry.canSlide(ndc),
+        onSlideStart: (ndc) => (handwork && handwork.canSlide(ndc) ? handwork.slideStart(ndc) : carry.slideStart(ndc)),
+        onSlide: (ndc) => (handwork && handwork.sliding() ? handwork.slideTo(ndc) : carry.slideTo(ndc)),
+        onSlideEnd: () => (handwork && handwork.sliding() ? handwork.slideEnd() : carry.slideEnd()),
         // A teleport (a seat, "Bring everyone here", a test hook) ends the opening sweep: the view shows the new place.
         onTeleport: () => director.cut(),
         // Scripted characters are posts (stationPosts); live peers are people the walker keeps clear of (peerFeet()).
@@ -3092,6 +3117,9 @@ const run = (p) => { // eslint-disable-line complexity
             // A poke on another person's seated avatar comes before the characters (who talk first: characters.js).
             if ((hands && hands.click(ndc)) || slides.click(ndc) || screens.click(ndc) || exhibits.click(ndc)
                     || (poke && poke.click(ndc)) || characters.click(ndc) || lineAt(ndc)) {
+                return true;
+            }
+            if (handwork && handwork.click(ndc, (objects) => metFirst(ndc, objects))) {
                 return true;
             }
             const pad = carriedAlong() ? null : pickPad(ndc);
@@ -5440,6 +5468,9 @@ const run = (p) => { // eslint-disable-line complexity
                 }
                 targets.push(...pads.map((pad) => pad.ring));
                 targets.push(...insideview.targets());
+                if (handwork) {
+                    targets.push(...handwork.objects());
+                }
                 // Not the room model: testing every triangle of it each frame drops frames in a headset
                 // (FLICKER-2026-11-23). It stops the ray on select only (getBlockers).
                 const envgroup = current.handle.environment ? current.handle.environment.group : null;
@@ -5474,7 +5505,14 @@ const run = (p) => { // eslint-disable-line complexity
             walkStep: (feet, dx, dz) => controls.walkFrom(feet, dx, dz),
             flyStep: (head, floor, move) => controls.flyFrom(head, floor, move),
             onWalk: () => ownMoved(),
-            onSelect: (object) => onXrSelect(object),
+            onSelect: (object, controller) => (!!handwork && !switching && handwork.select(object, controller))
+                || onXrSelect(object),
+            // A tool or a brush is taken, and put down, by closing the hand once.
+            onTool: (entry, object, free) => {
+                const found = object ? current.handle.findPickable(object) : null;
+                return !!handwork && !switching && !cutscene.playing() && handwork.squeeze(entry.holder, entry.side, entry.controller,
+                    found && found.kind === 'interactable' ? String(found.id) : null, free);
+            },
             // A button that is pointed at shows it, and so does the name of somebody.
             onPoint: (objects) => [xrtalk, xrpanels, xrbag, xrmenu, xrtools, characters].forEach(
                 (shown) => shown && shown.point(objects)),
@@ -5774,6 +5812,7 @@ const run = (p) => { // eslint-disable-line complexity
             gestures.stop();
             heldthings.reset();
             shadows.reset();
+            handwork.reset();
             xrmode = mode;
             // What carried the visitor on the screen begins anew.
             headcarry.forget();
@@ -5845,6 +5884,7 @@ const run = (p) => { // eslint-disable-line complexity
             gestures.stop();
             heldthings.reset();
             shadows.reset();
+            handwork.reset();
             xrmode = null;
             headcarry.forget();
             placed = false;
@@ -6175,6 +6215,45 @@ const run = (p) => { // eslint-disable-line complexity
         paused: () => !!switching || cutscene.playing(),
     }, deeds));
     shadows.enter(current.doc);
+    const under = new THREE.Raycaster();
+    handwork = createHandwork(THREE, Object.assign({
+        objectOf: (id) => objectOf(id),
+        faceOf: (id) => (current.handle.items.get(id) || {}).face || null,
+        hidden: isGone,
+        resets: () => session.resets(),
+        reduced: () => reducedMotion(),
+        root: () => current.handle.root,
+        renderer: renderer,
+        camera: camera,
+        rig: rig,
+        headset: () => !!xrmode,
+        pose: poseNow,
+        pulse: (holder, strength, ms) => xrinput && xrinput.pulse(holder, strength, ms),
+        hideGrip: (holder, hide) => xrinput && xrinput.hideGrip(holder, hide),
+        covered: () => [xrbag, xrmenu].some((card) => card && card.isOpen()),
+        sound: (id) => {
+            const record = mediaOf(id);
+            if (record) {
+                record.media.currentTime = 0;
+                Promise.resolve(record.media.play()).catch((error) => Log.debug(error));
+            }
+        },
+        walls: walkMeshes,
+        targets: () => current.handle.pickTargets(),
+        floorAt: (point) => {
+            under.set(new THREE.Vector3(point.x, point.y + 0.05, point.z), new THREE.Vector3(0, -1, 0));
+            under.far = 2;
+            const hit = under.intersectObjects(walkMeshes(), false)[0];
+            return hit ? hit.point.y : null;
+        },
+        paused: () => !!switching || cutscene.playing(),
+        attemptid: session.preview ? 0 : Number(config.attemptid) || 0,
+        small: toheadset() || isPhone(),
+        fileUrl: (item) => (typeof item.file === 'string' ? item.file : (item.file || {}).url),
+        stage: root,
+        use: (id) => activate(findItem(id)),
+    }, deeds));
+    handwork.enter(current.doc);
     /**
      * What one can do here now by a button: with the handle one is at, with what one carries, in the light of a lamp, and with the
      * body.
@@ -6194,6 +6273,8 @@ const run = (p) => { // eslint-disable-line complexity
             ...heldthings.shown().map((thing) => Object.assign(thing, {kind: 'held', name: plainText(thing.name)})),
             ...(casts.length ? [{kind: 'shadow', id: '', name: '', choices: casts}] : []),
             ...(moves.length ? [{kind: 'move', id: '', name: '', choices: moves}] : []),
+            ...handwork.shown().map((group) => Object.assign(group, {choices: group.choices.map((choice) => Object.assign(choice,
+                {name: plainText(choice.name)}))})),
         ];
     };
     let actionsat = -Infinity;
@@ -6202,6 +6283,8 @@ const run = (p) => { // eslint-disable-line complexity
             gestures.choose(choice);
         } else if (kind === 'shadow') {
             shadows.choose(choice);
+        } else if (['tool', 'lane', 'strike', 'canvas'].includes(kind)) {
+            handwork.choose(kind, id, choice);
         } else {
             (kind === 'held' ? heldthings : worked).choose(id, choice);
         }
@@ -6473,6 +6556,7 @@ const run = (p) => { // eslint-disable-line complexity
             heldthings.forget();
             gestures.forget();
             shadows.forget();
+            handwork.forget();
             notes.forget();
             // The way back to the first room, if there is one, begins only now: what the start says waits for it.
             unseen.arrive();
@@ -6859,6 +6943,7 @@ const run = (p) => { // eslint-disable-line complexity
         gestures.update(dt);
         lying.update();
         shadows.update(dt);
+        handwork.update(dt);
         if (typeof current.handle.declutter === 'function') {
             // In a headset no decluttering (each eye sees the labels apart): the room's labels are drawn as built.
             current.handle.declutter(xrmode ? null : viewCamera(), dt, canvas.clientHeight);
@@ -7498,6 +7583,7 @@ const run = (p) => { // eslint-disable-line complexity
             heldthings.dispose();
             gestures.stop();
             shadows.dispose();
+            handwork.dispose();
             stage.removeEventListener('click', onHudClick);
             stage.removeEventListener('pointerdown', primeSound);
             stage.removeEventListener('keydown', primeSound);

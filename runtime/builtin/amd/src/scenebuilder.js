@@ -44,6 +44,7 @@ import {buildPortalLook, showBeyond} from 'vrroomruntime_builtin/portallook';
 import {paintMesh} from 'vrroomruntime_builtin/paint';
 import {placementTransform} from 'vrroomruntime_builtin/placement';
 import {quicken} from 'vrroomruntime_builtin/quickrays';
+import {canvasSpec} from 'vrroomruntime_builtin/toolrules';
 import {plainText} from 'vrroomruntime_builtin/util';
 
 /** Degrees to radians. */
@@ -529,6 +530,7 @@ const COLOURS = {
     placeholder: 0xcccccc,
     mount: 0xf2efe8,
     screen: 0x111111,
+    easel: 0xb08a5a,
 };
 
 /** @var {number} Share of a frame slot's width and height the picture may fill (the rest is the mount). */
@@ -1694,6 +1696,65 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
         }
     };
 
+    /**
+     * A canvas to paint on: its board and its ground, on an easel that stands on the floor at the item's place, or by itself with
+     * its middle there. (What is painted, the brushes and the paints: canvasroom-lazy.js.)
+     *
+     * @param {Object} record
+     */
+    const buildCanvas = (record) => {
+        const spec = canvasSpec(record.item);
+        const {width, height} = spec;
+        const face = new THREE.Group();
+        face.name = 'vrroom-canvas-face';
+        const board = new THREE.Mesh(new THREE.BoxGeometry(width + 0.012, height + 0.012, 0.02),
+            new THREE.MeshStandardMaterial({color: COLOURS.easel, roughness: 0.8}));
+        board.position.z = -0.012;
+        const ground = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshStandardMaterial({color: spec.ground,
+            roughness: 0.9}));
+        face.add(board, ground);
+        if (spec.stand) {
+            // The middle about as high as one's chest, so that a seated person and a child reach most of it.
+            const middle = Math.max(1.15, height / 2 + 0.55);
+            const lean = -6 * DEG;
+            const wood = new THREE.MeshStandardMaterial({color: COLOURS.easel, roughness: 0.8});
+            const top = middle + height / 2 + 0.08;
+            const leg = (x, z, tilt, long) => {
+                const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.035, long, 0.025), wood);
+                mesh.position.set(x, long / 2 * Math.cos(tilt), z);
+                mesh.rotation.x = tilt;
+                record.group.add(mesh);
+            };
+            const foot = Math.tan(-lean) * middle;
+            [-1, 1].forEach((side) => leg(side * Math.min(width * 0.36, 0.5), foot - 0.045, lean, top));
+            leg(0, foot - 0.62, 14 * DEG, middle);
+            face.position.set(0, middle, 0);
+            face.rotation.x = lean;
+        }
+        record.group.add(face);
+        record.face = face;
+        const url = record.item.file ? resolveUrl(record.item.file) : null;
+        if (url) {
+            // What one paints from is pinned up beside it.
+            track(textureloader.loadAsync(url).then((texture) => {
+                if (disposed || record.disposed) {
+                    texture.dispose();
+                    return;
+                }
+                texture.colorSpace = THREE.SRGBColorSpace;
+                texture.anisotropy = 4;
+                const image = texture.image || {};
+                const aspect = image.width > 0 && image.height > 0 ? image.width / image.height : 1;
+                const high = Math.min(0.45, height * 0.6);
+                const plane = twoFaced(new THREE.PlaneGeometry(high * aspect, high), new THREE.MeshBasicMaterial({map: texture}));
+                plane.position.set(-width / 2 - high * aspect / 2 - 0.07, height / 2 - high / 2, 0.02);
+                face.add(plane);
+                refreshItem(record);
+                return;
+            }), record.item);
+        }
+    };
+
     const buildInteractable = (item) => {
         if (omit.has(item.id)) {
             // Shown another way by the viewer (the escape room's story as the intro card).
@@ -1742,6 +1803,9 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 break;
             case 'orb':
                 buildOrb(record);
+                break;
+            case 'canvas':
+                buildCanvas(record);
                 break;
             case 'paint':
                 // Drawn when it is first seen (refreshItem()): a hidden clue costs nothing until a rule shows it.

@@ -1,0 +1,79 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template vrroomruntime_builtin/canvasflat
+
+    A canvas from close by, with a slim bar of brushes and paints (vrroomruntime_builtin/canvasflat-lazy).
+
+    Context variables required for this template:
+    * title - what the canvas is called, plain text
+    * picture - address of the picture to paint from, or ''
+    * icons - the lines of the buttons' pictures: pick, undo, redo, clear, finish, save, picture, size, thick
+    * brushes - list of {id, name, icon}
+    * paints - list of {colour, name}
+    * wells - list of {n, index}: the mixing places
+
+    Example context (json):
+    {
+        "title": "The easel",
+        "picture": "",
+        "icons": {"pick": "M4 20l1-4", "undo": "M9 5L4 10l5 5", "redo": "M15 5l5 5-5 5", "clear": "M5 3h10", "finish": "M4 13l5 5", "save": "M12 3v12", "picture": "M3 4h18", "size": "M5 12h1", "thick": "M4 8h16"},
+        "brushes": [{"id": "round", "name": "Round brush", "icon": "M20 4l-8 8"}],
+        "paints": [{"colour": "#2a3796", "name": "Ultramarine"}],
+        "wells": [{"n": 1, "index": 0}]
+    }
+}}
+<dialog class="vrroom-canvasflat" aria-label="{{title}}" data-region="vrroom-canvasflat">
+    <div class="vrroom-canvas-bar" role="toolbar" aria-label="{{#str}}canvasbrushes, vrroomruntime_builtin{{/str}}">
+        {{#brushes}}<button type="button" class="vrroom-canvas-btn" data-brush="{{id}}" aria-pressed="false" title="{{name}}" aria-label="{{name}}"><svg aria-hidden="true" focusable="false" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{icon}}"/></svg></button>{{/brushes}}
+        <label class="vrroom-canvas-slide" title="{{#str}}canvassize, vrroomruntime_builtin{{/str}}"><svg aria-hidden="true" focusable="false" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="{{icons.size}}"/></svg><span class="visually-hidden">{{#str}}canvassize, vrroomruntime_builtin{{/str}}</span><input type="range" min="0" max="100" step="1" data-region="vrroom-canvas-size"></label>
+        <label class="vrroom-canvas-slide" title="{{#str}}canvasthick, vrroomruntime_builtin{{/str}}"><svg aria-hidden="true" focusable="false" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="{{icons.thick}}"/></svg><span class="visually-hidden">{{#str}}canvasthick, vrroomruntime_builtin{{/str}}</span><input type="range" min="0" max="100" step="1" data-region="vrroom-canvas-thick"></label>
+        <span class="vrroom-canvas-gap"></span>
+        <button type="button" class="vrroom-canvas-btn" data-action="undo" title="{{#str}}canvasundo, vrroomruntime_builtin{{/str}}" aria-label="{{#str}}canvasundo, vrroomruntime_builtin{{/str}}"><svg aria-hidden="true" focusable="false" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{icons.undo}}"/></svg></button>
+        <button type="button" class="vrroom-canvas-btn" data-action="redo" title="{{#str}}canvasredo, vrroomruntime_builtin{{/str}}" aria-label="{{#str}}canvasredo, vrroomruntime_builtin{{/str}}"><svg aria-hidden="true" focusable="false" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{icons.redo}}"/></svg></button>
+        <button type="button" class="vrroom-canvas-btn" data-action="clear" title="{{#str}}canvasclear, vrroomruntime_builtin{{/str}}" aria-label="{{#str}}canvasclear, vrroomruntime_builtin{{/str}}"><svg aria-hidden="true" focusable="false" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{icons.clear}}"/></svg><span class="vrroom-canvas-word d-none" role="status" data-region="vrroom-canvas-clearword">{{#str}}canvasclearsure, vrroomruntime_builtin{{/str}}</span></button>
+        {{#picture}}<button type="button" class="vrroom-canvas-btn" data-action="picture" title="{{#str}}canvaspicture, vrroomruntime_builtin{{/str}}" aria-label="{{#str}}canvaspicture, vrroomruntime_builtin{{/str}}"><svg aria-hidden="true" focusable="false" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{icons.picture}}"/></svg></button>{{/picture}}
+        <span class="vrroom-canvas-menu">
+            <button type="button" class="vrroom-canvas-btn" data-action="save" aria-expanded="false" title="{{#str}}canvassave, vrroomruntime_builtin{{/str}}" aria-label="{{#str}}canvassave, vrroomruntime_builtin{{/str}}"><svg aria-hidden="true" focusable="false" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{icons.save}}"/></svg></button>
+            <span class="vrroom-canvas-saves d-none" data-region="vrroom-canvas-saves">
+                <button type="button" class="btn btn-sm btn-secondary" data-as="png">PNG</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-as="a4">PDF A4</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-as="a3">PDF A3</button>
+                <label class="small"><input type="checkbox" data-region="vrroom-canvas-named"> {{#str}}canvasnamed, vrroomruntime_builtin{{/str}}</label>
+            </span>
+        </span>
+        <button type="button" class="vrroom-canvas-btn" data-action="finish" aria-pressed="false" title="{{#str}}canvasfinish, vrroomruntime_builtin{{/str}}" aria-label="{{#str}}canvasfinish, vrroomruntime_builtin{{/str}}"><svg aria-hidden="true" focusable="false" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="{{icons.finish}}"/></svg></button>
+        <button type="button" class="btn-close" data-action="close" aria-label="{{#str}}closebuttontitle{{/str}}"></button>
+    </div>
+    <div class="vrroom-canvas-space">
+        {{#picture}}<img class="vrroom-canvas-model" src="{{picture}}" alt="{{#str}}canvaspicture, vrroomruntime_builtin{{/str}}" data-region="vrroom-canvas-model">{{/picture}}
+        <div class="vrroom-canvas-board" tabindex="0" role="application" aria-label="{{title}}" data-region="vrroom-canvas-board">
+            <span class="vrroom-canvas-ring d-none" aria-hidden="true" data-region="vrroom-canvas-ring"></span>
+        </div>
+    </div>
+    <div class="vrroom-canvas-bar vrroom-canvas-paints" role="toolbar" aria-label="{{#str}}canvaspaints, vrroomruntime_builtin{{/str}}">
+        {{#paints}}<button type="button" class="vrroom-canvas-paint" data-paint="{{colour}}" style="background-color: {{colour}}" aria-pressed="false" title="{{name}}" aria-label="{{name}}"></button>{{/paints}}
+        <span class="vrroom-canvas-gap"></span>
+        <label class="vrroom-canvas-own" title="{{#str}}canvasown, vrroomruntime_builtin{{/str}}"><span class="visually-hidden">{{#str}}canvasown, vrroomruntime_builtin{{/str}}</span><input type="color" data-region="vrroom-canvas-own"></label>
+        <button type="button" class="vrroom-canvas-btn" data-action="pick" aria-pressed="false" title="{{#str}}canvaspick, vrroomruntime_builtin{{/str}}" aria-label="{{#str}}canvaspick, vrroomruntime_builtin{{/str}}"><svg aria-hidden="true" focusable="false" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{icons.pick}}"/></svg></button>
+        <span class="vrroom-canvas-wells" role="group" aria-label="{{#str}}canvasmix, vrroomruntime_builtin{{/str}}">
+            {{#wells}}<button type="button" class="vrroom-canvas-well" data-well="{{index}}" data-empty="true" title="{{#str}}canvasmix, vrroomruntime_builtin{{/str}}" aria-label="{{#str}}canvasmixplace, vrroomruntime_builtin, {{n}}{{/str}}"></button>{{/wells}}
+        </span>
+    </div>
+    <p class="visually-hidden" role="status" data-region="vrroom-canvas-live"></p>
+    <span class="d-none" data-region="vrroom-canvas-finished">{{#str}}canvasisfinished, vrroomruntime_builtin{{/str}}</span>
+</dialog>
