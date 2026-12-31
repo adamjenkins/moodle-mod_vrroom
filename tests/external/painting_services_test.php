@@ -97,6 +97,20 @@ final class painting_services_test extends \advanced_testcase {
     }
 
     /**
+     * The points of a stroke from one side of the canvas to the other and back, so often.
+     *
+     * @param int $count How many points.
+     * @return int[]
+     */
+    private static function across(int $count): array {
+        $points = [];
+        for ($i = 0; $i < $count; $i++) {
+            array_push($points, $i === 0 ? 0 : ($i % 2 ? 9000 : -9000), 0, 80, 45);
+        }
+        return $points;
+    }
+
+    /**
      * Keep strokes.
      *
      * @param int $attemptid The visit.
@@ -244,6 +258,8 @@ final class painting_services_test extends \advanced_testcase {
             'pressed too hard' => [self::lines(1, ['p' => [1, 2, 101, 0]])],
             'far beside the canvas' => [self::lines(1, ['p' => [9000, 0, 50, 0, 9000, 0, 50, 0]])],
             'too long' => [self::lines(1, ['p' => array_fill(0, (strokes::MAX_POINTS + 1) * strokes::NUMBERS, 0)])],
+            'right across again and again with a hair' => [self::lines(1, ['b' => 'dry', 's' => 2,
+                'p' => self::across(strokes::MAX_POINTS)])],
             'a good one and a bad one' => ['[' . substr(self::lines(), 1, -1) . ', {"b": "round"}]'],
         ];
     }
@@ -261,6 +277,12 @@ final class painting_services_test extends \advanced_testcase {
         $DB->set_field(paintings::TABLE, 'points', strokes::MAX_ALL_POINTS, ['id' => $id]);
         $this->assertSame('errorpaintingfull', self::refusal(fn() => $this->keep($fx->attemptone, $fx, 1, self::lines())));
         $DB->set_field(paintings::TABLE, 'points', 2, ['id' => $id]);
+        // A stroke that goes far counts as more than its points, and is taken off again when it is undone.
+        $far = self::lines(1, ['s' => 90, 'p' => self::across(101)]);
+        $this->assertSame(2, $this->keep($fx->attemptone, $fx, 1, $far)['kept']);
+        $this->assertEquals(6002, $DB->get_field(paintings::TABLE, 'points', ['id' => $id]));
+        $this->assertSame(1, $this->keep($fx->attemptone, $fx, 1, '[]')['kept']);
+        $this->assertEquals(2, $DB->get_field(paintings::TABLE, 'points', ['id' => $id]));
         $DB->set_field(paintings::TABLE, 'strokes', room_canvases::MAX_STROKES, ['id' => $id]);
         $full = self::refusal(fn() => $this->keep($fx->attemptone, $fx, room_canvases::MAX_STROKES, self::lines()));
         $this->assertSame('errorpaintingfull', $full);
@@ -278,10 +300,20 @@ final class painting_services_test extends \advanced_testcase {
             finish_attempt::execute($fx->attemptone);
             $second = $this->visit($fx, $fx->one);
             $this->assertNotSame($fx->attemptone, $second);
+            $rows = $DB->count_records(paintings::STROKES);
             $answer = open_painting::execute($second, $fx->sceneid, 'easel');
             $this->assertCount($expected, json_decode($answer['strokes'], true), $keeps);
+            $this->assertSame($rows, $DB->count_records(paintings::STROKES), 'opening keeps nothing');
+            $this->assertSame(0, $answer['paintingid']);
             $this->assertFalse($answer['finished']);
-            $this->assertNotSame($first, $answer['paintingid']);
+            // The first save brings the copy: one more stroke, or fewer.
+            $kept = $this->keep($second, $fx, $expected, self::lines(1, ['b' => 'pencil']));
+            $this->assertSame($expected + 1, $kept['kept']);
+            $this->assertNotSame($first, $kept['paintingid']);
+            $this->assertCount($expected + 1, paintings::strokes($kept['paintingid']));
+            $row = $DB->get_record(paintings::TABLE, ['id' => $kept['paintingid']], '*', MUST_EXIST);
+            $this->assertEquals([$second, 2 * $expected + 2, 0], [$row->attemptid, $row->points, $row->finished]);
+            $this->assertSame($expected ? 1 : 0, $this->keep($second, $fx, $expected ? 1 : 0, '[]')['kept']);
             $this->setUser($fx->two);
             $this->assertSame('[]', open_painting::execute($fx->attempttwo, $fx->sceneid, 'easel')['strokes']);
             // The first one stays as it was.

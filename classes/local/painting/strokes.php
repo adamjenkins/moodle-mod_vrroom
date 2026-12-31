@@ -35,6 +35,17 @@ final class strokes {
     public const MAX_POINTS = 1500;
     /** @var int Most points of a painting: more takes a phone too long to draw afresh. */
     public const MAX_ALL_POINTS = 300000;
+    /**
+     * How long a stroke may be, in widths of its brush: what a browser draws grows with that, not with the number of points. The
+     * finest brush of the page is about a thousandth of the canvas and counts as a hundredth (THIN, as the page walks it in longer
+     * steps), so this is 150 times across the whole canvas with it. A hand that goes across three times a second is 25 seconds in
+     * one stroke before MAX_POINTS ends it (60 points a second): 75 times across.
+     *
+     * @var int
+     */
+    public const MAX_WAY = 15000;
+    /** @var int A brush thinner than this part of the canvas's longest side counts as that wide. */
+    public const THIN = 100;
     /** @var int Most strokes in one request. */
     public const MAX_BATCH = 60;
     /** @var int Most bytes of one request's strokes. */
@@ -72,7 +83,7 @@ final class strokes {
      * @param int $width The canvas's width in tenths of a millimetre.
      * @param int $height Its height.
      * @return array The stroke, with nothing but its six keys.
-     * @throws \moodle_exception errorstrokes
+     * @throws \moodle_exception errorstrokes, also for one that is longer than MAX_WAY
      */
     public static function check($stroke, int $width, int $height): array {
         $whole = fn($value, $least, $most) => is_int($value) && $value >= $least && $value <= $most;
@@ -93,7 +104,7 @@ final class strokes {
                 $ok = $whole($x, -self::BESIDE, $width + self::BESIDE) && $whole($y, -self::BESIDE, $height + self::BESIDE);
             }
         }
-        if (!$ok) {
+        if (!$ok || self::way($stroke, max($width, $height)) > self::MAX_WAY) {
             throw new \moodle_exception('errorstrokes', 'mod_vrroom');
         }
         return ['b' => $stroke['b'], 'c' => strtolower($stroke['c']), 's' => $stroke['s'], 't' => $stroke['t'],
@@ -101,13 +112,31 @@ final class strokes {
     }
 
     /**
-     * How many points a stroke has.
+     * How long a stroke is, in widths of its brush (THIN).
+     *
+     * @param array $stroke The stroke.
+     * @param int $longest The canvas's longest side in tenths of a millimetre.
+     * @return float
+     */
+    public static function way(array $stroke, int $longest): float {
+        $way = 0.0;
+        for ($i = self::NUMBERS; $i < count($stroke['p']); $i += self::NUMBERS) {
+            $way += hypot($stroke['p'][$i], $stroke['p'][$i + 1]);
+        }
+        return $way / max($stroke['s'], $longest / self::THIN);
+    }
+
+    /**
+     * What a stroke counts towards a full painting (MAX_ALL_POINTS): its points, or 3 for every 5 widths of its brush when it goes
+     * that far between them. With the finest brush a painting then is full after 5000 times across the canvas: 83 minutes of
+     * painting without a pause, once across every second.
      *
      * @param array $stroke The stroke, checked.
+     * @param int $longest The canvas's longest side in tenths of a millimetre.
      * @return int
      */
-    public static function points(array $stroke): int {
-        return intdiv(count($stroke['p']), self::NUMBERS);
+    public static function points(array $stroke, int $longest): int {
+        return max(intdiv(count($stroke['p']), self::NUMBERS), (int)ceil(self::way($stroke, $longest) * 3 / 5));
     }
 
     /**

@@ -44,10 +44,44 @@ export const PAINTS = [['titaniumwhite', '#f7f6f1'], ['naplesyellow', '#f3d58e']
     ['rawumber', '#6a5232'], ['burntumber', '#4f3222'], ['vandykebrown', '#3b2a20'], ['fleshtint', '#efb999'],
     ['paynesgrey', '#3c4650'], ['neutralgrey', '#85868a'], ['ivoryblack', '#1f1d1c']];
 
+/** @var {number} So long (ms) is drawn at a stretch (drawGently()). */
+const SLICE = 40;
+
 /** @var {number} After so many strokes the picture so far is kept, for undoing. */
 const KEEP_EVERY = 40;
 
 const TURN = Math.PI / 180;
+
+/** The limits of the server's strokes (painting/strokes.php, where they are explained). */
+export const MAX_WAY = 15000;
+export const THIN = 100;
+
+/** @var {number} The shortest step a brush is walked in: this part of the canvas's longest side, in every picture of it. */
+const STEPS = 1280;
+
+/**
+ * How long a stroke is, in widths of its brush; one that is thinner than a hundredth of the canvas counts as a hundredth.
+ *
+ * @param {Object} stroke
+ * @param {number} longest The canvas's longest side, in tenths of a millimetre.
+ * @returns {number}
+ */
+export const wayOf = (stroke, longest) => {
+    let way = 0;
+    for (let i = 4; i < stroke.p.length; i += 4) {
+        way += Math.hypot(stroke.p[i], stroke.p[i + 1]);
+    }
+    return way / Math.max(stroke.s, longest / THIN);
+};
+
+/**
+ * What a stroke counts towards a full painting: its points, or more when it goes far between them.
+ *
+ * @param {Object} stroke
+ * @param {number} longest
+ * @returns {number}
+ */
+export const workOf = (stroke, longest) => Math.max(stroke.p.length / 4, Math.ceil(wayOf(stroke, longest) * 3 / 5));
 
 /**
  * A colour's three numbers.
@@ -134,13 +168,15 @@ const hairs = (pen, a, b, how) => {
     });
 };
 
-// Walk from one place to the next in equal steps, whatever way the points came: what is left goes on into the next piece.
-const steps = (pen, a, b, step, paint) => {
+// Walk from one place to the next in equal steps, whatever way the points came: what is left goes on into the next piece. A very
+// thin brush goes in longer steps than it asks for; paint() is told how many times longer. (fine: 1, or less for finer ones.)
+const steps = (pen, a, b, wish, paint, fine = 1) => {
+    const step = Math.max(wish, pen.shortest * fine);
     const far = Math.hypot(b.x - a.x, b.y - a.y);
     let at = pen.left;
     while (at <= far) {
         const share = far ? at / far : 0;
-        paint({x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share, q: a.q + (b.q - a.q) * share, a: b.a});
+        paint({x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share, q: a.q + (b.q - a.q) * share, a: b.a}, step / wish);
         at += step;
     }
     pen.left = at - far;
@@ -309,7 +345,7 @@ const HOW = {
         },
         go(pen, a, b) {
             const {ctx} = pen;
-            steps(pen, a, b, pen.size * 0.07, (at) => {
+            steps(pen, a, b, pen.size * 0.07, (at, longer) => {
                 const half = pen.half * (0.55 + 0.45 * at.q);
                 const turn = pen.chance() * 6.28;
                 ctx.save();
@@ -326,7 +362,7 @@ const HOW = {
                 });
                 ctx.quadraticCurveTo(...rim[0], (rim[0][0] + rim[1][0]) / 2, (rim[0][1] + rim[1][1]) / 2);
                 // (The colour gathers towards the rim, and is gone just beyond it.)
-                const alpha = (0.02 + 0.055 * pen.thick) * (a === b ? 2 : 1);
+                const alpha = Math.min(0.6, (0.02 + 0.055 * pen.thick) * (a === b ? 2 : longer));
                 const pool = ctx.createRadialGradient(at.x, at.y, 0, at.x, at.y, half * 1.2);
                 [[0, 0.55], [0.55, 0.7], [0.74, 1.25], [0.86, 0.7], [1, 0]].forEach(([far, share]) => pool.addColorStop(far,
                     shade(pen.rgb, 0.1, alpha * share)));
@@ -341,7 +377,7 @@ const HOW = {
             const {ctx} = pen;
             ctx.lineCap = 'round';
             steps(pen, a, b, pen.size * 0.35, (at) => grains(pen, at, pen.half * (0.7 + 0.5 * at.q), 5, pen.size * 0.28,
-                0.35 + 0.4 * at.q, 0.45 + 0.5 * at.q));
+                0.35 + 0.4 * at.q, 0.45 + 0.5 * at.q), 0.4);
         },
     },
     charcoal: {
@@ -384,10 +420,10 @@ const HOW = {
         go(pen, a, b) {
             const {ctx} = pen;
             const count = Math.round(14 + 70 * pen.thick * (0.3 + 0.7 * b.q));
-            const cloud = (at) => {
+            const cloud = (at, longer) => {
                 const mist = ctx.createRadialGradient(at.x, at.y, 0, at.x, at.y, pen.half);
                 [[0, 1], [0.4, 0.55], [1, 0]].forEach(([far, share]) => mist.addColorStop(far, shade(pen.rgb, 0,
-                    (0.02 + 0.07 * pen.thick) * share)));
+                    Math.min(0.6, (0.02 + 0.07 * pen.thick) * longer) * share)));
                 ctx.fillStyle = mist;
                 ctx.fillRect(at.x - pen.half, at.y - pen.half, pen.size, pen.size);
                 ctx.fillStyle = shade(pen.rgb, 0, 0.5);
@@ -401,7 +437,7 @@ const HOW = {
             };
             if (a.x === b.x && a.y === b.y) {
                 // It goes on while the hand rests.
-                cloud(b);
+                cloud(b, 1);
             } else {
                 steps(pen, a, b, pen.size * 0.1, cloud);
             }
@@ -513,7 +549,7 @@ export const createPainting = (spec, most) => {
     const penOf = (stroke) => {
         const made = {ctx: ctx, scale: scale, how: HOW[stroke.b] || HOW.round, rgb: rgbOf(stroke.c), size: stroke.s,
             half: stroke.s / 2, thick: stroke.t / 100, chance: random(stroke.w), tooth: tooth, least: 0.6 / scale, left: 0,
-            last: null,
+            shortest: longest / STEPS, last: null,
             hairs: [], ground: groundPattern};
         if (made.how.start) {
             made.how.start(made);
@@ -563,6 +599,25 @@ export const createPainting = (spec, most) => {
                 ctx.restore();
             }
             strokes.slice(from ? from.count : 0).forEach(paint);
+        },
+
+        /**
+         * All strokes afresh, a few at a time, so that the page can be used meanwhile.
+         *
+         * @param {Object[]} strokes
+         * @returns {Promise}
+         */
+        async drawGently(strokes) {
+            kept = [];
+            clear();
+            let since = performance.now();
+            for (const stroke of strokes) {
+                paint(stroke);
+                if (performance.now() - since > SLICE) {
+                    await new Promise((resolve) => setTimeout(resolve, 0));
+                    since = performance.now();
+                }
+            }
         },
 
         // A stroke begins: {b, c, s, t, w}.

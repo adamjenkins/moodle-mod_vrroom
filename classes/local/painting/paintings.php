@@ -52,13 +52,14 @@ final class paintings {
     }
 
     /**
-     * The painting of an attempt on a canvas; when there is none yet and the canvas keeps a person's painting, a copy of the last
-     * one they made there.
+     * The painting of an attempt on a canvas; when there is none yet and the canvas keeps a person's painting, the last one they
+     * made there. Nothing is written: the attempt gets its own copy with the first strokes that are kept (save()).
      *
      * @param \stdClass $attempt The attempt.
      * @param string $sceneid The room.
      * @param string $canvasid The canvas.
-     * @return \stdClass|null The row, or null when nothing has been painted.
+     * @return \stdClass|null The row, or null when nothing has been painted. One of an earlier attempt has the id 0, and in copyof
+     *     the painting that its strokes are read from.
      */
     public static function open(\stdClass $attempt, string $sceneid, string $canvasid): ?\stdClass {
         global $DB;
@@ -80,20 +81,12 @@ final class paintings {
         if (!$last || !(int)$last->strokes) {
             return null;
         }
-        $transaction = $DB->start_delegated_transaction();
-        $copy = clone $last;
-        unset($copy->id);
-        $copy->attemptid = $attempt->id;
-        $copy->finished = 0;
-        $copy->timecreated = $copy->timemodified = time();
-        $copy->id = $DB->insert_record(self::TABLE, $copy);
-        $rows = $DB->get_recordset(self::STROKES, ['paintingid' => $last->id], 'seq ASC', 'seq, data');
-        foreach ($rows as $row) {
-            $DB->insert_record(self::STROKES, ['paintingid' => $copy->id, 'seq' => $row->seq, 'data' => $row->data], false);
-        }
-        $rows->close();
-        $transaction->allow_commit();
-        return $copy;
+        $last->copyof = (int)$last->id;
+        $last->id = 0;
+        $last->attemptid = $attempt->id;
+        $last->finished = 0;
+        $last->timecreated = $last->timemodified = time();
+        return $last;
     }
 
     /**
@@ -120,7 +113,7 @@ final class paintings {
         global $DB;
         $canvas = self::canvas((int)$attempt->vrroomid, $sceneid, $canvasid);
         $key = ['attemptid' => $attempt->id, 'sceneid' => $sceneid, 'canvasid' => $canvasid];
-        $painting = $DB->get_record(self::TABLE, $key);
+        $painting = self::open($attempt, $sceneid, $canvasid);
         $now = time();
         if (!$painting) {
             $painting = (object)($key + [
@@ -148,8 +141,18 @@ final class paintings {
         $transaction = $DB->start_delegated_transaction();
         try {
             if (empty($painting->id)) {
+                unset($painting->id);
                 $painting->id = $DB->insert_record(self::TABLE, $painting);
+                if (!empty($painting->copyof)) {
+                    $id = (int)$painting->id;
+                    $DB->execute(
+                        "INSERT INTO {" . self::STROKES . "} (paintingid, seq, data)
+                         SELECT {$id}, seq, data FROM {" . self::STROKES . "} WHERE paintingid = :last AND seq < :from",
+                        ['last' => $painting->copyof, 'from' => (int)$painting->strokes]
+                    );
+                }
             }
+            $longest = max((int)$painting->width, (int)$painting->height);
             $points = (int)$painting->points;
             if ($from < (int)$painting->strokes) {
                 $gone = $DB->get_records_select(
@@ -160,7 +163,7 @@ final class paintings {
                     'id, data'
                 );
                 foreach ($gone as $row) {
-                    $points -= strokes::points(json_decode($row->data, true));
+                    $points -= strokes::points(json_decode($row->data, true), $longest);
                 }
                 $DB->delete_records_select(
                     self::STROKES,
@@ -169,7 +172,7 @@ final class paintings {
                 );
             }
             foreach ($strokes as $i => $stroke) {
-                $points += strokes::points($stroke);
+                $points += strokes::points($stroke, $longest);
                 $DB->insert_record(
                     self::STROKES,
                     ['paintingid' => $painting->id, 'seq' => $from + $i, 'data' => json_encode($stroke)],

@@ -428,4 +428,58 @@ final class restore_tampered_test extends \advanced_testcase {
             }
         }
     }
+
+    /**
+     * A painting and its strokes are untrusted too: ids that are none, a repeated painting and strokes that no browser sends are
+     * left out, a ground that is no colour is the usual one, and what is kept is counted again.
+     */
+    public function test_restore_tampered_paintings(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $vrroom, $cm, $student] = $this->create_setup();
+        $attemptid = $DB->get_field('vrroom_attempts', 'id', ['vrroomid' => $vrroom->id], MUST_EXIST);
+        $stroke = ['b' => 'round', 'c' => '#1f4e9e', 's' => 180, 't' => 60, 'w' => 77,
+            'p' => [100, 200, 50, 45, 300, 10, 80, 45]];
+        foreach (['bad', 'easel', 'twice'] as $canvas) {
+            $id = $DB->insert_record('vrroom_paintings', ['vrroomid' => $vrroom->id, 'attemptid' => $attemptid,
+                'userid' => $student->id, 'sceneid' => 'room', 'canvasid' => $canvas, 'width' => 9000, 'height' => 6000,
+                'ground' => '#ffffff', 'surface' => 'paper', 'strokes' => 6, 'points' => 12, 'finished' => 1]);
+            for ($i = 0; $i < 6; $i++) {
+                $DB->insert_record('vrroom_strokes', ['paintingid' => $id, 'seq' => $i, 'data' => json_encode($stroke)]);
+            }
+        }
+        $across = [0, 0, 80, 45];
+        for ($i = 0; $i < 1499; $i++) {
+            array_push($across, $i % 2 ? -9000 : 9000, 0, 80, 45);
+        }
+
+        $newcourseid = $this->backup_tamper_restore($course, $cm, function (\DOMDocument $xml) use ($stroke, $across): void {
+            $paintings = [];
+            foreach ($xml->getElementsByTagName('painting') as $painting) {
+                $paintings[$this->element($painting, 'canvasid')->textContent] = $painting;
+            }
+            $this->set_child($paintings['bad'], 'canvasid', '"><script>');
+            $this->set_child($paintings['twice'], 'canvasid', 'easel');
+            $this->set_child($paintings['easel'], 'ground', '#ffffff"/><script>');
+            $this->set_child($paintings['easel'], 'surface', 'skin');
+            $strokes = $paintings['easel']->getElementsByTagName('painting_stroke');
+            $changes = [['b' => 'broom'], ['c' => '#fff"/><script>'], ['p' => array_fill(0, 6004, 0)],
+                ['s' => 2, 'p' => $across], ['s' => 0]];
+            foreach ($changes as $i => $bad) {
+                $this->set_child($strokes->item($i), 'data', json_encode($bad + $stroke));
+            }
+        });
+
+        $new = $this->get_restored($newcourseid);
+        $paintings = $DB->get_records('vrroom_paintings', ['vrroomid' => $new->id]);
+        $this->assertCount(1, $paintings);
+        $painting = reset($paintings);
+        $this->assertSame(
+            ['easel', \mod_vrroom\local\scene\room_canvases::GROUND, \mod_vrroom\local\scene\room_canvases::SURFACES[0]],
+            [$painting->canvasid, $painting->ground, $painting->surface]
+        );
+        $this->assertEquals([1, 2, $student->id], [$painting->strokes, $painting->points, $painting->userid]);
+        $this->assertSame([$stroke], \mod_vrroom\local\painting\paintings::strokes((int)$painting->id));
+    }
 }

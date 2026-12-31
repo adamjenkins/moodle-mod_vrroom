@@ -23,12 +23,15 @@
  */
 
 import Log from 'core/log';
-import {BRUSHES, PAINTS, createPainting, placesOf} from 'vrroomruntime_builtin/canvaspaint-lazy';
+import {BRUSHES, PAINTS, THIN, MAX_WAY, createPainting, placesOf, workOf} from 'vrroomruntime_builtin/canvaspaint-lazy';
 import {isClosedError} from 'vrroomruntime_builtin/util';
 
 /** The limits of the server (painting/strokes.php, scene/room_canvases.php). */
 const MAX_POINTS = 1500;
 const MAX_ALL_POINTS = 300000;
+
+/** @var {number} A little less than that, so that the server never refuses what the page has taken. */
+const FULL = MAX_ALL_POINTS - 1000;
 const MAX_STROKES = 3000;
 const MAX_BATCH = 60;
 const MAX_BATCH_POINTS = 30000;
@@ -195,7 +198,7 @@ export const createStudio = (spec, env) => {
                 strokes = before.concat(mine);
                 kept = before.length;
                 finished = !!answer.finished;
-                points = strokes.reduce((sum, stroke) => sum + stroke.p.length / 4, 0);
+                points = strokes.reduce((sum, stroke) => sum + workOf(stroke, longest()), 0);
                 painting.draw(strokes);
                 api.loaded = true;
                 told('all');
@@ -259,12 +262,12 @@ export const createStudio = (spec, env) => {
             if (live) {
                 api.end();
             }
-            if (strokes.length >= MAX_STROKES || points >= MAX_ALL_POINTS) {
+            if (strokes.length >= MAX_STROKES || points >= FULL) {
                 env.full();
                 return false;
             }
             live = {stroke: {b: settings.brush, c: settings.colour, s: api.width(), t: settings.thick,
-                w: 1 + Math.floor(Math.random() * (MAX_SEED - 1)), p: []}, x: 0, y: 0, q: -1};
+                w: 1 + Math.floor(Math.random() * (MAX_SEED - 1)), p: []}, x: 0, y: 0, q: -1, way: 0};
             painting.begin(live.stroke);
             api.go(x, y, q, a);
             return true;
@@ -282,6 +285,22 @@ export const createStudio = (spec, env) => {
             if (stroke.p.length && far < Math.max(3, stroke.s * 0.03) && Math.abs(to[2] - live.q) < 6 && stroke.b !== 'spray') {
                 return;
             }
+            // (As far as the server takes it: then it goes on as another one, or the painting is full.)
+            const way = stroke.p.length ? live.way + far / Math.max(stroke.s, longest() / THIN) : 0;
+            if (points + Math.max(stroke.p.length / 4 + 1, Math.ceil(way * 3 / 5)) > FULL) {
+                api.end();
+                env.full();
+                return;
+            }
+            if (way > MAX_WAY - 1) {
+                const last = [live.x, live.y, live.q / 100, a];
+                api.end();
+                if (api.begin(...last)) {
+                    api.go(x, y, q, a);
+                }
+                return;
+            }
+            live.way = way;
             stroke.p.push(to[0] - live.x, to[1] - live.y, to[2], to[3]);
             [live.x, live.y, live.q] = to;
             painting.go({x: to[0], y: to[1], q: to[2] / 100, a: to[3] * (Math.PI / 180)});
@@ -301,7 +320,7 @@ export const createStudio = (spec, env) => {
             const {stroke} = live;
             live = null;
             strokes.push(stroke);
-            points += stroke.p.length / 4;
+            points += workOf(stroke, longest());
             undone = [];
             painting.end(strokes.length);
             tellStrokes();
@@ -322,7 +341,7 @@ export const createStudio = (spec, env) => {
             const last = strokes[strokes.length - 1];
             strokes = strokes.slice(0, -1);
             undone.push(last);
-            points -= last.p.length / 4;
+            points -= workOf(last, longest());
             cutTo(strokes.length);
             painting.draw(strokes, true);
             changed();
@@ -334,7 +353,7 @@ export const createStudio = (spec, env) => {
                 return;
             }
             strokes = strokes.concat([next]);
-            points += next.p.length / 4;
+            points += workOf(next, longest());
             painting.begin(next);
             placesOf(next).forEach((to) => painting.go(to));
             painting.end(strokes.length);

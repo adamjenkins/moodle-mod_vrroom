@@ -129,21 +129,21 @@ const jpegOf = (canvas) => blobOf(canvas, 'image/jpeg').then((blob) => blob.arra
  * @param {Object|null} [named] {title, by}: written under it (in a PDF).
  * @returns {Promise} Blob
  */
-export const pictureOf = (size, strokes, as, named = null) => {
-    const drawn = (most) => {
+export const pictureOf = async(size, strokes, as, named = null) => {
+    const drawn = async(most) => {
         const painting = createPainting(size, most);
-        painting.draw(strokes);
+        await painting.drawGently(strokes);
         return painting.canvas;
     };
     if (as === 'png') {
-        return blobOf(drawn(PNG_SIDE), 'image/png');
+        return blobOf(await drawn(PNG_SIDE), 'image/png');
     }
     const [short, long, dots] = PAPERS[as];
     const page = size.width > size.height ? [long, short] : [short, long];
     const room = [page[0] - 2 * MARGIN, page[1] - 2 * MARGIN - (named ? CAPTION : 0)];
     const share = Math.min(room[0] / size.width, room[1] / size.height);
     const [width, height] = [size.width * share, size.height * share];
-    const canvas = drawn(Math.round(Math.max(width, height) / INCH * dots));
+    const canvas = await drawn(Math.round(Math.max(width, height) / INCH * dots));
     const left = (page[0] - width) / 2;
     const low = (page[1] - height + (named ? CAPTION : 0)) / 2;
     const pictures = [jpegOf(canvas).then((picture) => ({...picture, at: [left, low, width, height]}))];

@@ -625,7 +625,7 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             $this->log('VR room stroke of a painting with values that cannot be. Skipping it', backup::LOG_WARNING);
             return;
         }
-        $points = \mod_vrroom\local\painting\strokes::points($stroke);
+        $points = \mod_vrroom\local\painting\strokes::points($stroke, max($painting->width, $painting->height));
         if ($painting->points + $points > \mod_vrroom\local\painting\strokes::MAX_ALL_POINTS) {
             return;
         }

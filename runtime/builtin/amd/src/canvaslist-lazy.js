@@ -48,11 +48,11 @@ const keep = async(button, size, strokes, title, named) => {
  * @returns {Promise}
  */
 const show = (entry) => Promise.resolve(Ajax.call([{methodname: 'mod_vrroom_get_painting',
-    args: {paintingid: Number(entry.dataset.painting)}}])[0]).then((answer) => {
+    args: {paintingid: Number(entry.dataset.painting)}}])[0]).then(async(answer) => {
     const size = {width: answer.width, height: answer.height, ground: answer.ground, surface: answer.surface};
     const strokes = JSON.parse(answer.strokes);
     const painting = createPainting(size, SMALL);
-    painting.draw(strokes);
+    await painting.drawGently(strokes);
     painting.canvas.setAttribute('role', 'img');
     painting.canvas.setAttribute('aria-label', `${answer.title}, ${answer.by}`);
     entry.querySelector('[data-region="vrroom-painting-picture"]').replaceChildren(painting.canvas);

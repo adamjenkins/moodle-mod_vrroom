@@ -44,7 +44,7 @@ class open_painting extends external_api {
     }
 
     /**
-     * Read the painting; a canvas that keeps a person's painting starts with a copy of the last one.
+     * Read the painting; a canvas that keeps a person's painting starts with the last one, and nothing is written yet.
      *
      * @param int $attemptid attempt id
      * @param string $sceneid scene id
@@ -65,7 +65,7 @@ class open_painting extends external_api {
             'width' => (int)($painting->width ?? 0),
             'height' => (int)($painting->height ?? 0),
             'finished' => (int)($painting->finished ?? 0) === 1,
-            'strokes' => $painting ? paintings::json((int)$painting->id) : '[]',
+            'strokes' => $painting ? paintings::json((int)($painting->copyof ?? $painting->id)) : '[]',
         ];
     }
 
@@ -76,7 +76,7 @@ class open_painting extends external_api {
      */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
-            'paintingid' => new external_value(PARAM_INT, 'Painting id; 0 when nothing has been painted'),
+            'paintingid' => new external_value(PARAM_INT, 'Painting id; 0 when nothing has been painted in this attempt'),
             'width' => new external_value(PARAM_INT, 'Width in tenths of a millimetre; 0 when nothing has been painted'),
             'height' => new external_value(PARAM_INT, 'Height in tenths of a millimetre; 0 when nothing has been painted'),
             'finished' => new external_value(PARAM_BOOL, 'Whether the visitor said that it is finished'),
