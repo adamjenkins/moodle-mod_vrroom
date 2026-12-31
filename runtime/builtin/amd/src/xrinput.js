@@ -1035,6 +1035,8 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
                     at: rig.worldToLocal(palmOf(entry)).toArray(),
                     side: ['left', 'right'].includes(entry.source.handedness) ? entry.source.handedness : '',
                     grip: entry.source.gripSpace ? entry.grip : entry.controller,
+                    // What it points with: a hand's own space leans up from there, as a stick does in a fist.
+                    points: entry.controller,
                     joints: entry.source.hand ? entry.hand.joints || null : null,
                     holds: entry.pinch.carrying ? entry.pinch.anchor : entry.controller,
                     holder: entry.holder,

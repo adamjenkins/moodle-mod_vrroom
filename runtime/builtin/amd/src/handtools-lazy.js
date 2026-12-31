@@ -621,8 +621,9 @@ export const createHandTools = (THREE, env) => {
      * @param {boolean} alone
      * @param {number} dt
      * @param {string} holder xr0 or xr1; '' before the view
+     * @param {Object} pointed THREE.Matrix4 of the hand turned to where it points
      */
-    const useHand = (side, matrix, busy, alone, dt, holder) => {
+    const useHand = (side, matrix, busy, alone, dt, holder, pointed = matrix) => {
         const tool = inUse(side, alone);
         ofHand(side, alone).forEach((one) => {
             const object = objectOf(one);
@@ -642,7 +643,7 @@ export const createHandTools = (THREE, env) => {
         // something else: only its picture is out of the way then.
         const torch = tool && tool.spec.does === 'light' ? tool : ofHand(side, alone).find((one) => one.spec.does === 'light');
         if (!inlight && torch && objectOf(torch)) {
-            follow(torch, matrix);
+            follow(torch, pointed);
             if (torch.is.length > 1) {
                 inlight = torch;
                 env.torches.shine(torch.spec, torch.is[0], torch.is[1], torch === tool && !busy);
@@ -651,7 +652,7 @@ export const createHandTools = (THREE, env) => {
         if (!tool || busy || tool === torch || !objectOf(tool)) {
             return;
         }
-        follow(tool, matrix);
+        follow(tool, tool.spec.does === 'find' ? pointed : matrix);
         const side2 = tool.spec.hand === 'either' ? side : tool.spec.hand;
         if (tool.spec.does === 'find') {
             seek(tool, side2);
@@ -664,6 +665,8 @@ export const createHandTools = (THREE, env) => {
         tool.known = true;
     };
 
+    const pointing = new THREE.Matrix4();
+    const one2 = new THREE.Vector3(1, 1, 1);
     const inHeadset = (dt) => {
         const pose = env.pose();
         const hands = pose ? pose.hands : [];
@@ -676,7 +679,10 @@ export const createHandTools = (THREE, env) => {
             const busy = one.busy || covered || env.other(side);
             one.grip.updateWorldMatrix(true, false);
             hand.copy(one.grip.matrixWorld);
-            useHand(side, hand, busy, alone, dt, one.holder);
+            // A torch and a finder shine where the hand points, not up out of the fist.
+            one.points.updateWorldMatrix(true, false);
+            pointing.compose(place.setFromMatrixPosition(hand), turned.setFromRotationMatrix(one.points.matrixWorld), one2);
+            useHand(side, hand, busy, alone, dt, one.holder, pointing);
             seen.add(side);
             const inhand = !busy && !!inUse(side, alone);
             if (inhand !== usedgrips.has(one.holder) && !env.other(side)) {

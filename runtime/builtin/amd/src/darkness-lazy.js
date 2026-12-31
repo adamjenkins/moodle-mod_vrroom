@@ -121,7 +121,7 @@ vec3 vrShine(vec3 n, float turned) {
     }
     // As an eye gets used to it: much light on a pale thing leaves what is written on it.
     float most = max(light.r, max(light.g, light.b));
-    return light * (1.1 * (1.0 - exp(-most / 1.1)) / max(most, 0.0001));
+    return light * (0.92 * (1.0 - exp(-most / 0.92)) / max(most, 0.0001));
 }
 `;
 
@@ -175,7 +175,8 @@ export const darken = (shader, uniforms, how) => {
             : 'normalize(cross(dFdx(vrAt), dFdy(vrAt))), 1.0';
     }
     shader.fragmentShader = (how.shade ? '#define VR_SHADE\n' : '') + SHINE + shader.fragmentShader.replace(last,
-        `${last}\n\tgl_FragColor.rgb = gl_FragColor.rgb * vrNight + diffuseColor.rgb * vrShine(${normal});`);
+        `${last}\n\tgl_FragColor.rgb = gl_FragColor.rgb * vrNight + diffuseColor.rgb * vrShine(${normal})`
+        + ' * (1.0 - 0.5 * vrNight);');
 };
 
 /**
