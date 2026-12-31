@@ -37,5 +37,5 @@ Feature: Tools in the hand and canvases work in the list view
     And I should see "My painting" in the "[data-region='vrroom-paintings']" "css_element"
     And I log out
     And I am on the "Studio room" "vrroom activity" page logged in as "teacher1"
-    And I follow "Report"
+    And I navigate to "Reports" in current page administration
     And I should see "Student One"
