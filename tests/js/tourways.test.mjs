@@ -385,9 +385,10 @@ test('A running foot stands still on the floor while it is down, and on a stair 
     const downs = [];
     for (let i = 0; i < 360; i++) {
         stepGait(gait, [0, 1.6, -3.2 * i / 120], 0, i * 1000 / 120);
-        // Down: the first half of its phase.
-        if (i > 180 && gait.phase < Math.PI) {
-            const at = 3.2 * i / 120 + footStep(gait, 0).forward;
+        const step = footStep(gait, 0);
+        // Down and flat: it rolls over neither heel nor toes.
+        if (i > 180 && Math.abs(step.pitch) < 0.01 && step.lift < 0.005) {
+            const at = 3.2 * i / 120 + step.forward;
             if (!downs.length || i - downs.at(-1).last > 1) {
                 downs.push({low: at, high: at});
             }

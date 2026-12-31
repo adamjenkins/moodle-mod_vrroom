@@ -22,6 +22,9 @@ controls for VR headsets. The upgrade adds two columns to the table of attempts.
 - **People who walk keep their feet on the floor.** On a tour, leading the way or on a round they follow slopes and stairs step by step;
   before, they could sink into the ground or walk above it where the floor rises or falls. Somebody who leads you up a stair
   no longer stops on it while you stand close behind.
+- **People walk and run like grown-ups.** The heel comes down first and the toes push off, the standing leg is straight, the feet go
+  near one line, the steps are as long as the speed asks for, and the arms swing loosely. Trousers pass smoothly from the hips into
+  the legs. This goes for everybody: characters, visitors in a live room, in trousers, skirts and robes.
 - **A tour in two languages.** The first answer can choose between up to four ways, each with its own stops and words. A room's file
   sets this up; the room editor shows the ways and keeps them.
 - **A menu on your hand in a headset.** Press Menu on the back of the left hand: one button for walk, run and fly, the tasks

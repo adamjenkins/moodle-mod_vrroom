@@ -275,6 +275,13 @@ export const TORSO = Object.freeze([
     [0.91, 0.81], [0.78, 0.872], [0.63, 0.922], [0.5, 0.955], [0.42, 0.975], [0.22, 0.993], [0, 1.0],
 ]);
 
+/**
+ * Standing, the seat goes in between the thighs, which are as wide as the hips there: what is left of its radius at a height
+ * (half body heights from the centre). Round as TORSO has it, it hung before and behind them like a nappy; seated, with the
+ * thighs in front, it is round.
+ */
+const TUCK = Object.freeze([[-1, 0.3], [-0.982, 0.3], [-0.958, 0.44], [-0.91, 0.58], [-0.83, 0.79], [-0.7, 0.96], [-0.56, 1]]);
+
 /** The torso is a little flatter front to back than side to side. */
 export const TORSO_DEPTH = 0.82;
 
@@ -297,7 +304,8 @@ const SHIFT = Object.freeze({tilt: 0.022, period: 6.5});
  * The gait: start and stop speeds (m/s, hysteresis), the blend time (s), the smoothing of the
  * measured velocity (s), the speed above which a jump is a teleport (m/s), the share of vertical
  * motion above which the legs hang (flying, sliding, a lift), the step length range (m) and how it
- * grows with speed, the most steps a second, how high a foot lifts (m), the lean into the walk
+ * grows with speed, how much shorter a step is on a stair (share), the most steps a second, how far apart the ankles are to
+ * either side of the middle line (m at least, and in hip widths), how far the toes turn out (radians), the lean into the walk
  * (radians per m/s, and at most) and how far the hanging arms swing (m).
  */
 export const GAIT = Object.freeze({
@@ -307,28 +315,41 @@ export const GAIT = Object.freeze({
     smooth: 0.14,
     teleport: 8,
     vertical: 1.3,
-    stepmin: 0.28,
-    stepmax: 0.74,
-    stepgrow: 0.25,
-    cadencemax: 2.4,
-    lift: 0.11,
-    bob: 0.025,
-    // How round roundAbs() makes a |cos| at its corner, and how far into the swing (its sin, from half as far before
-    // it) a foot's pitch takes to grow smoothly from the stance's to the swing's.
-    round: 0.25,
-    lifting: 0.3,
+    stepmin: 0.3,
+    stepmax: 0.84,
+    stepgrow: 0.3,
+    climbs: 0.3,
+    cadencemax: 3.1,
+    line: Object.freeze([0.063, 0.68]),
+    toeout: 0.06,
     twist: 0.07,
-    lean: 0.035,
-    leanmax: 0.07,
-    armswing: 0.26,
+    lean: 0.012,
+    leanmax: 0.025,
+    armswing: 0.17,
 });
 
 /**
- * One who runs (setRunning(): a guide who hurries ahead), from start (m/s) on: longer and quicker steps, the foot behind lifted
- * high, a deeper lean, the arms swinging further, their hands higher (raised, m).
+ * One who runs (setRunning(): a guide who hurries ahead), from start (m/s) on: longer and quicker steps, the knees softer (sink:
+ * how much lower the body is, m), a little lean, the arms swinging with bent elbows, their hands higher (raised, m).
  */
-export const RUN = Object.freeze({start: 1.9, blend: 0.35, stepmin: 0.7, stepmax: 1.02, cadencemax: 3.4, lift: 0.3,
-    edge: 0.1, lean: 0.1, armswing: 0.25, raised: 0.2});
+export const RUN = Object.freeze({start: 1.9, blend: 0.35, stepmin: 0.7, stepmax: 1.12, cadencemax: 3.4, sink: 0.045,
+    lean: 0.07, armswing: 0.17, raised: 0.2});
+
+/**
+ * What a foot does in a cycle of two steps, walking and running: how long it is down (share of the cycle), how far in front of
+ * the hips it comes down (in steps), how far the toes are up as the heel comes down and the heel is up as the toes leave the
+ * floor (radians, for a step of `full` m; less in shorter ones), when in its time on the floor it is flat (shares), and how
+ * high it swings over the straight way between (m, and how early).
+ */
+const FEET = Object.freeze({
+    full: 0.7,
+    walk: Object.freeze({down: 0.59, ahead: 0.45, heel: 0.3, push: 0.74, flat: Object.freeze([0.25, 0.4]), lift: 0.035, early: 1}),
+    run: Object.freeze({down: 0.36, ahead: 0.27, heel: 0.08, push: 0.8, flat: Object.freeze([0.15, 0.45]), lift: 0.2,
+        early: 0.75}),
+});
+
+/** What the stiff shoe rolls over, before the ankle (m): the heel as it comes down, near its tip as it leaves; and its tip. */
+const ROLL = Object.freeze({heel: -0.075, ball: 0.168, tip: 0.178});
 
 /**
  * The calm idle motion at a moment, shared by the torso and the limbs so they move together.
@@ -561,7 +582,8 @@ export const stepGait = (gait, head, yaw, at, still = false) => {
     if (gait.walking || gait.weight > 0) {
         const speed = Math.max(flat, GAIT.start);
         const walked = clamp(GAIT.stepmin + GAIT.stepgrow * speed, GAIT.stepmin, GAIT.stepmax);
-        gait.step = blend(walked, clamp(GAIT.stepmin + GAIT.stepgrow * speed, RUN.stepmin, RUN.stepmax), gait.run);
+        const climbs = 1 - GAIT.climbs * clamp(Math.abs(gait.vy) / speed / 0.5, 0, 1);
+        gait.step = blend(walked, clamp(GAIT.stepmin + GAIT.stepgrow * speed, RUN.stepmin, RUN.stepmax), gait.run) * climbs;
         // One cycle is two steps.
         const cadence = Math.min(blend(GAIT.cadencemax, RUN.cadencemax, gait.run) / 2, speed / (2 * gait.step));
         gait.phase = (gait.phase + dt * cadence * Math.PI * 2) % (Math.PI * 2);
@@ -596,67 +618,190 @@ export const treadOver = (leg, state, foot, ground, off = 0) => {
 };
 
 /**
- * How far along the stride a running foot is, 1 in front to -1 behind: it stands still on the floor while it is down, and swings
- * forwards in one smooth movement.
+ * The ankle of a foot that rolls over a point of its sole, from where it is when the foot is flat.
  *
- * @param {number} s The foot's phase (radians).
- * @returns {number}
+ * @param {number} over The point, before the ankle (m).
+ * @param {number} pitch Radians, toes up positive.
+ * @returns {number[]} [forwards, up] m
  */
-const runStride = (s) => {
-    const u = ((s % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-    if (u <= Math.PI) {
-        return 1 - 2 * u / Math.PI;
-    }
-    const t = u / Math.PI - 1;
-    return -8 * t * t * t + 12 * t * t - 2 * t - 1;
+const rolled = (over, pitch) => {
+    const c = Math.cos(pitch);
+    const s = Math.sin(pitch);
+    return [over - over * c - LEG.ankle * s, LEG.ankle * c - over * s - LEG.ankle];
 };
 
 /**
- * Where a foot is in its step: forward offset along the direction of travel, lift (m) and pitch.
+ * A foot on the floor: the heel comes down, it is flat, it rolls over its ball. The floor goes back under the body at its speed.
+ *
+ * @param {Object} how FEET.walk or FEET.run.
+ * @param {number} step The step's length (m).
+ * @param {number} roll How much it rolls (0..1).
+ * @param {number} u Share of the cycle, from the heel's coming down.
+ * @returns {number[]} [forwards, lift, pitch]
+ */
+const footDown = (how, step, roll, u) => {
+    const t = u / how.down;
+    const [land, leave] = how.flat;
+    const rest = Math.max(0, 1 - t / land);
+    const push = Math.max(0, (t - leave) / (1 - leave));
+    const pitch = roll * (how.heel * rest * rest - how.push * push * push);
+    const [on, up] = rolled(pitch > 0 ? ROLL.heel : ROLL.ball, pitch);
+    return [step * (how.ahead - 2 * u) + on, up, pitch];
+};
+
+/**
+ * From a to b as t goes from 0 to 1, leaving with slope p and arriving with slope q.
+ *
+ * @param {number} a
+ * @param {number} b
+ * @param {number} p
+ * @param {number} q
+ * @param {number} t
+ * @returns {number}
+ */
+const glide = (a, b, p, q, t) => {
+    const s = 1 - t;
+    return s * s * ((1 + 2 * t) * a + t * p) + t * t * ((3 - 2 * t) * b - s * q);
+};
+
+/**
+ * A foot in one way of going.
+ *
+ * @param {Object} how FEET.walk or FEET.run.
+ * @param {number} step The step's length (m).
+ * @param {number} roll How much it rolls (0..1).
+ * @param {number} u Share of the cycle, from the heel's coming down.
+ * @returns {number[]} [forwards, lift, pitch]
+ */
+const footOf = (how, step, roll, u) => {
+    if (u < how.down) {
+        return footDown(how, step, roll, u);
+    }
+    // In the air it goes on as it left the floor, and comes down as the floor goes.
+    const d = 0.002;
+    const air = 1 - how.down;
+    const t = (u - how.down) / air;
+    const [left, before, comes, after] = [how.down, how.down - d, 0, d].map((v) => footDown(how, step, roll, v));
+    const [on, up, pitch] = left.map((v, i) => glide(v, comes[i], (v - before[i]) / d * air, (after[i] - comes[i]) / d * air, t));
+    const swing = Math.sin(Math.PI * Math.pow(t, how.early));
+    // Never the toes in the floor, nor the heel.
+    const least = 0.01 * swing + Math.sin(Math.abs(pitch)) * (pitch < 0 ? ROLL.tip : -ROLL.heel)
+        - LEG.ankle * (1 - Math.cos(pitch));
+    const height = up + how.lift * swing * swing;
+    return [on, least + (height - least + Math.hypot(height - least, 0.012 * swing)) / 2, pitch];
+};
+
+/**
+ * Where a foot is in its step: forward offset of the ankle along the direction of travel, its lift over a flat foot's (m) and
+ * pitch.
  *
  * @param {Object} gait From stepGait().
  * @param {number} side 0 left, 1 right.
  * @returns {Object} {forward, lift, pitch (radians, toe up positive)}
  */
-/**
- * 0 below a, 1 above b, and a smooth S between (no corner at either end).
- *
- * @param {number} a Where it starts to rise.
- * @param {number} b Where it is all the way up.
- * @param {number} x The value.
- * @returns {number}
- */
-const smoothstep = (a, b, x) => {
-    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-    return t * t * (3 - 2 * t);
+export const footStep = (gait, side) => {
+    const turn = gait.phase / (2 * Math.PI) + (side === 0 ? 0 : 0.5);
+    const u = turn - Math.floor(turn);
+    // Heel first and off the toes only going forwards; to the side or back the foot stays flat.
+    const roll = Math.min(1, gait.step / FEET.full) * clamp(-gait.dir[2], 0, 1);
+    const walk = footOf(FEET.walk, gait.step, roll, u);
+    const [forward, lift, pitch] = gait.run
+        ? footOf(FEET.run, gait.step, roll, u).map((v, i) => blend(walk[i], v, gait.run)) : walk;
+    return {forward: forward * gait.weight, lift: lift * gait.weight, pitch: pitch * gait.weight};
 };
 
 /**
- * |x| with its corner at 0 rounded off (as |x| from ±1 to past the round, 0 at 0, 1 at ±1): a walk's bob and a foot's
- * lift went as |cos|, whose corner at every passing step was a jolt in a single frame (2026-12-15: the body seemed to
- * shake while walking; tests/js/avatarwalkjerk.test.mjs).
+ * How far to the side of the middle line an ankle is: under the hips standing, near the line walking.
  *
- * @param {number} x Between -1 and 1.
- * @returns {number} Between 0 and 1.
+ * @param {number} hip How far to the side the hip is (m).
+ * @param {Object|null} gait From stepGait().
+ * @returns {number} m
  */
-const roundAbs = (x) => (Math.sqrt(x * x + GAIT.round * GAIT.round) - GAIT.round) /
-    (Math.sqrt(1 + GAIT.round * GAIT.round) - GAIT.round);
+const footAside = (hip, gait) => {
+    const [least, share] = GAIT.line;
+    const stood = hip + 0.012;
+    return blend(stood, Math.min(stood, Math.max(least, hip * share)), gait ? gait.weight : 0);
+};
 
-export const footStep = (gait, side) => {
-    const s = gait.phase + (side === 0 ? 0 : Math.PI);
-    const w = gait.weight;
-    // Forwards through the swing (sin < 0), back along the ground through the stance.
-    const swing = Math.max(0, -Math.sin(s));
-    return {
-        forward: (gait.step / 2) * (gait.run ? blend(Math.cos(s), runStride(s), gait.run) : Math.cos(s)) * w,
-        // The swing lifts the foot; at the ends of the stride the heel (in front) or the toe (behind)
-        // stays down while the ankle rises, so the legs reach without crouching.
-        // Running, the foot that comes from behind is lifted highest, and both leave the ground at the ends of the stride.
-        lift: (blend(GAIT.lift * Math.min(1, 0.6 + gait.speed * 0.3), RUN.lift * (1 - 0.35 * Math.cos(s)), gait.run) * swing
-            + blend(0.045, RUN.edge, gait.run) * roundAbs(Math.cos(s))) * w,
-        // Its pitch grows as it leaves the ground (it flipped by 0.17 rad there in a single frame, on every step).
-        pitch: 0.28 * Math.cos(s) * w * (0.4 + 0.6 * smoothstep(-GAIT.lifting / 2, GAIT.lifting, -Math.sin(s))),
-    };
+/**
+ * How far both thighs are in front of the hips: 0 standing and walking (one is behind), 1 seated.
+ *
+ * @param {Object|null} lower createLowerBody(), or null (a costume without legs of ours)
+ * @returns {number}
+ */
+export const thighsFolded = (lower) => {
+    const ahead = (lower ? lower.joints : [{}]).map((leg) => {
+        if (!leg.hip || !leg.knee) {
+            return 0;
+        }
+        const along = unit(sub(leg.knee, leg.hip));
+        return -(along[0] * Math.sin(leg.yaw) + along[2] * Math.cos(leg.yaw));
+    });
+    return clamp((Math.min(...ahead) - 0.4) / 0.45, 0, 1);
+};
+
+/** How much of its full length a leg that bears the body has at most: the knee is never locked. */
+const SOFT_KNEE = 0.995;
+
+/** The most a body sinks as it goes (m), and how much longer a leg may be drawn at the very ends of a stride (share). */
+const SINKS = 0.04;
+const LEG_GIVES = 1.025;
+
+/** How high the top of a standing body is (m): as high as a head at 1.6 m leaves it. */
+const STANDS = 1.412;
+
+/**
+ * How long somebody's legs are: as long as the space under the hips when they stand, so that nobody stands with bent knees.
+ *
+ * @param {Object} body {radius, length} (m).
+ * @returns {number} Share of LEG's lengths.
+ */
+export const legShare = (body) => clamp((STANDS - (body.length / 2 + body.radius) + hipPoint(body)[1] - LEG.ankle)
+    / (LEG.thigh + LEG.shin), 0.94, 1);
+
+/**
+ * How long a leg is drawn: as long as standing asks for, longer only where the foot is further off.
+ *
+ * @param {number[]} hip [x, y, z]
+ * @param {number[]} ankle [x, y, z]
+ * @param {number} share legShare()
+ * @returns {number} Share of LEG's lengths.
+ */
+const legLong = (hip, ankle, share) => {
+    const far = length(sub(ankle, hip)) / SOFT_KNEE / (LEG.thigh + LEG.shin);
+    // Smoothly the longer of the two: somebody who stands breathes just where they meet.
+    return Math.min(LEG_GIVES, (far + share + Math.hypot(far - share, 0.012)) / 2);
+};
+
+/**
+ * How far the toes turn out, standing or walking.
+ *
+ * @param {Object|null} gait From stepGait().
+ * @returns {number} Radians.
+ */
+const toesOut = (gait) => blend(TOE_OUT, GAIT.toeout, gait ? gait.weight : 0);
+
+/**
+ * How far the body sinks (m) for both feet to be reached: smoothly the most that either leg asks for, a little lower running.
+ *
+ * @param {Object} gait From stepGait().
+ * @param {number} hips How high the hips would be over the floor (m).
+ * @param {number[]} over How far each foot's tread is over the floor under the body (m).
+ * @returns {number}
+ */
+export const strideDrop = (gait, hips, over = [0, 0]) => {
+    const reach = SOFT_KNEE * (LEG.thigh + LEG.shin);
+    const asks = [0, 1].map((side) => {
+        const step = footStep(gait, side);
+        const flat = Math.min(Math.abs(step.forward - FOOT_BACK), reach * 0.9);
+        return hips - Math.sqrt(reach * reach - flat * flat) - LEG.ankle - step.lift - (over[side] || 0);
+    });
+    // A soft "the greater of them", and never up.
+    const soft = 0.01;
+    const most = soft * Math.log(1 + Math.exp(asks[0] / soft) + Math.exp(asks[1] / soft));
+    // The more they ask for the less of it: the head keeps its height, and the legs give the rest (LEG_GIVES).
+    const sinks = most / Math.hypot(1, most / SINKS);
+    return blend(sinks, Math.max(sinks, RUN.sink), gait.run) * gait.weight;
 };
 
 /**
@@ -691,17 +836,6 @@ export const armRaise = (gait) => (gait ? RUN.raised * gait.run * gait.weight : 
  * @returns {number} Radians (positive: the right shoulder forwards).
  */
 export const walkTwist = (gait) => (gait && gait.weight ? GAIT.twist * Math.cos(gait.phase) * gait.weight : 0);
-
-/**
- * How far the body sinks with the walk (m, negative): lowest at contact, with the feet apart (the
- * legs straight from the hips to the heel in front and the toe behind), at full height as one leg
- * passes the other (the support leg straight under the hips).
- *
- * @param {Object|null} gait From stepGait().
- * @returns {number} Metres (zero or below).
- */
-export const walkBob = (gait) => (gait && gait.weight ?
-    -GAIT.bob * roundAbs(Math.cos(gait.phase)) * gait.weight : 0);
 
 /**
  * How far the torso leans into the walk (radians, top forwards when walking forwards).
@@ -2203,7 +2337,7 @@ export const createLowerBody = (THREE, materials) => {
         /** @type {Object} THREE.Group, to add to the avatar's group (room coordinates). */
         group: group,
 
-        /** @type {Object[]} Per leg {hip, knee, ankle, yaw, pitch} of the last update. */
+        /** @type {Object[]} Per leg {hip, knee, ankle, yaw, pitch, over (its tread, m)} of the last update. */
         joints: joints,
 
         /**
@@ -2259,6 +2393,8 @@ export const createLowerBody = (THREE, materials) => {
             const fly = seated ? 0 : clamp(Number(state.fly) || 0, 0, 1);
             const kneeup = seated ? 0 : clamp(Number(state.kneeup) || 0, 0, 1);
             const hp = hipPoint(body);
+            const share = legShare(body);
+            const steps = seated ? null : gait;
             const base = state.base || [centre[0], centre[2]];
             legs.forEach((leg) => {
                 const sign = leg.side === 0 ? -1 : 1;
@@ -2267,10 +2403,10 @@ export const createLowerBody = (THREE, materials) => {
                 const hx = sign * -hp[0] * Math.cos(turn);
                 const hz = sign * hp[0] * Math.sin(turn);
                 const hip = bodyPoint(centre, yaw, torsoFrame([hx, hp[1], hz], idle.tilt + (Number(state.tilt) || 0), lean));
-                const step = gait && !seated ? footStep(gait, leg.side) : {forward: 0, lift: 0, pitch: 0};
+                const step = steps ? footStep(steps, leg.side) : {forward: 0, lift: 0, pitch: 0};
                 const dir = gait ? gait.dir : [0, 0, -1];
                 // Standing: the feet under the hips, a little apart, moved along the direction of travel.
-                const fx = sign * (Math.abs(hp[0]) + 0.012) + dir[0] * step.forward;
+                const fx = sign * footAside(Math.abs(hp[0]), steps) + dir[0] * step.forward;
                 // Standing, the ankle sits a little behind the hip (the line from the ear through the
                 // shoulder and the hip falls just in front of the ankle).
                 const fz = FOOT_BACK + dir[2] * step.forward;
@@ -2297,7 +2433,8 @@ export const createLowerBody = (THREE, materials) => {
                 }
                 // Seated, or sitting on the floor with the legs in front (kneeup, an action's), the knees bend upwards.
                 const kpole = bodyPoint([0, 0, 0], yaw, [sign * -KNEE_POLE[0], seated * 0.6 + kneeup * KNEE_UP, KNEE_POLE[2]]);
-                const solved = solveArm(hip, ankle, LEG.thigh, LEG.shin, kpole, 1);
+                const long = blend(legLong(hip, ankle, share), 1, Math.max(seated, fly, kneeup));
+                const solved = solveArm(hip, ankle, LEG.thigh * long, LEG.shin * long, kpole, 1);
                 place(leg.hip, hip, LEG.hipradius * thick);
                 lay(leg.thigh, hip, solved.elbow, LEG.thighradius * thick);
                 place(leg.knee, solved.elbow, LEG.kneeradius * thick);
@@ -2321,9 +2458,9 @@ export const createLowerBody = (THREE, materials) => {
                 // the body, the toe lifting at the heel strike and the heel at the push-off.
                 leg.foot.position.set(solved.wrist[0], solved.wrist[1], solved.wrist[2]);
                 // Seated, a way of sitting may turn a toe further out.
-                const toe = TOE_OUT * (1 - seated * 0.5) + seatedToe(state, leg.side) * seated;
+                const toe = toesOut(steps) * (1 - seated * 0.5) + seatedToe(state, leg.side) * seated;
                 leg.foot.rotation.set(footpitch, yaw + (leg.side === 0 ? toe : -toe), 0, 'YXZ');
-                joints[leg.side] = {hip: hip, knee: solved.elbow, ankle: solved.wrist, yaw: yaw, pitch: footpitch};
+                joints[leg.side] = {hip: hip, knee: solved.elbow, ankle: solved.wrist, yaw: yaw, pitch: footpitch, over: over};
             });
         },
 
@@ -2374,7 +2511,39 @@ export const createTorso = (THREE, shape, materials, options = {}) => {
     const api = {group: group, bottom: 0};
     const profile = options.profile || TORSO;
 
+    let seat = null;
+
+    /**
+     * Give the seat its shape: tucked in between the thighs, or round.
+     *
+     * @param {number} folded How far both thighs are in front (0 standing, 1 seated).
+     */
+    const tuck = (folded) => {
+        if (!seat || Math.abs(folded - seat.folded) < 0.02 && folded !== 0 && folded !== 1 || folded === seat.folded) {
+            return;
+        }
+        seat.folded = folded;
+        const {geometry, half, round, normals} = seat;
+        const {position, normal} = geometry.attributes;
+        for (let i = 0; i < position.count; i++) {
+            const [x, y, z] = [0, 1, 2].map((k) => round[i * 3 + k]);
+            const height = y / half;
+            const share = blend(outlineAt(TUCK, height), 1, folded);
+            position.setXYZ(i, x * share, y, z * share);
+            // Between the legs the trousers catch the light as the thighs do, not like the underside of a bowl.
+            const keeps = blend(clamp((height + 0.8) / 0.25, 0, 1), 1, folded);
+            const [nx, ny, nz] = [0, 1, 2].map((k) => normals[i * 3 + k]);
+            const level = Math.hypot(nx, nz);
+            const up = level > 1e-3 ? ny * keeps : ny;
+            const flat = level > 1e-3 ? Math.sqrt(Math.max(0, 1 - up * up)) / level : 1;
+            normal.setXYZ(i, nx * flat, up, nz * flat);
+        }
+        position.needsUpdate = true;
+        normal.needsUpdate = true;
+    };
+
     const build = (spec) => {
+        seat = null;
         made.forEach((thing) => {
             thing.removeFromParent();
             thing.geometry.dispose();
@@ -2417,7 +2586,12 @@ export const createTorso = (THREE, shape, materials, options = {}) => {
             mesh.scale.z = TORSO_DEPTH;
             group.add(mesh);
             made.push(mesh);
+            if (name === 'torsohips') {
+                seat = {geometry: geometry, half: half, round: position.array.slice(),
+                    normals: geometry.attributes.normal.array.slice(), folded: 1};
+            }
         });
+        tuck(0);
         if (options.rings !== false) {
             Object.keys(TORSO_RINGS).forEach((name) => {
                 const [y, r, tube] = TORSO_RINGS[name];
@@ -2457,8 +2631,10 @@ export const createTorso = (THREE, shape, materials, options = {}) => {
      * @param {number} tilt Radians sideways, a move's (added to the idle tilt).
      * @param {number} depth How deep the breathing is (bodyIdle()).
      * @param {number} sway How much of the weight shift (bodyIdle()).
+     * @param {number} folded How far both thighs are in front (thighsFolded()).
      */
-    api.update = (now, lean = 0, tilt = 0, depth = 1, sway = 1) => {
+    api.update = (now, lean = 0, tilt = 0, depth = 1, sway = 1, folded = 0) => {
+        tuck(folded);
         const idle = bodyIdle(now, depth, sway);
         group.rotation.set(-lean, 0, idle.tilt + (Number(tilt) || 0));
         group.scale.set(1 + idle.chest, 1, 1 + idle.chest);

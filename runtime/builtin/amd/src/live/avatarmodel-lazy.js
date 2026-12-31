@@ -116,8 +116,8 @@
  */
 
 import {createUpperBody, createLowerBody, createTorso, newGait, stepGait, armSwing, walkLean, shoulderPoint,
-    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, footStep, armRaise, hipPoint, kneesTogether, seatedKnee, LEG,
-    neckOuterRadius}
+    armDrop, armReach, seatLift, bodyPoint, torsoFrame, bodyIdle, strideDrop, thighsFolded, armRaise, hipPoint,
+    kneesTogether, seatedKnee, LEG, neckOuterRadius}
     from 'vrroomruntime_builtin/live/avatarbody-lazy';
 import * as HEAD from 'vrroomruntime_builtin/live/avatarhead-lazy';
 import * as FACE from 'vrroomruntime_builtin/live/avatarface-lazy';
@@ -1080,7 +1080,7 @@ export const cleanAppearance = (input) => {
  * differ.
  */
 const COSTUME_FRONT = Object.freeze({
-    hanbok: {capsule: 0.115, slim: 0.065, broad: 0.115}, astronaut: 0.05, builder: 0.045, market: 0.045,
+    hanbok: 0.115, astronaut: 0.05, builder: 0.045, market: 0.045,
     wintercoat: 0.045, wizard: 0.045, dashiki: 0.03, captain: 0.03, police: 0.03, security: 0.03, guide: 0.03,
     skirt: 0.025, greekteacher: 0.04, greekstudent: 0.04, greekdress: 0.03,
     renaissancetunic: 0.04, scholargown: 0.045, apprentice: 0.04, oldgown: 0.045, ridingcoat: 0.065, housekeeper: 0.045,
@@ -8073,7 +8073,7 @@ export const createAvatar = (THREE, appearance, options) => {
         const shifts = bodyShifts();
         const tilt = shifts.tilt + flybank * flyBlend();
         if (torso) {
-            torso.update(idle, bodylean, tilt, depth, sway);
+            torso.update(idle, bodylean, tilt, depth, sway, thighsFolded(lowerbody));
         }
         upperbody.update({
             head: [h[0], h[1], h[2]],
@@ -8183,8 +8183,7 @@ export const createAvatar = (THREE, appearance, options) => {
     }
 
     /**
-     * How far the body must sink so that each foot on the ground (not swinging) is reached by a
-     * nearly straight leg (negative: it may rise a little).
+     * How far the body sinks as it goes, so that each foot is reached by a nearly straight leg.
      *
      * @param {Object} spec Body shape {radius, length}.
      * @param {number} height The body centre's height above the floor (m).
@@ -8194,22 +8193,8 @@ export const createAvatar = (THREE, appearance, options) => {
         if (!gait.weight) {
             return 0;
         }
-        const hp = hipPoint(spec);
-        const reach = (LEG.thigh + LEG.shin) * 0.997;
-        let drop = -Infinity;
-        [0, 1].forEach((side) => {
-            const step = footStep(gait, side);
-            const hipheight = height + hp[1];
-            const across = Math.abs(step.forward);
-            const up = LEG.ankle + step.lift;
-            // Only the foot that bears weight (lifted less than a swinging foot) pulls the body down.
-            if (step.lift < 0.05 && across < reach) {
-                const needed = Math.sqrt(reach * reach - across * across) + up;
-                drop = Math.max(drop, hipheight - needed);
-            }
-        });
-        // A little up too (the neck's give), so the leg passing under the hips is straight.
-        return Number.isFinite(drop) ? Math.min(0.09, Math.max(-0.012, drop)) * gait.weight : 0;
+        const over = lowerbody ? lowerbody.joints.map((leg) => leg.over || 0) : undefined;
+        return strideDrop(gait, height + hipPoint(spec)[1], over);
     }
 
     /**

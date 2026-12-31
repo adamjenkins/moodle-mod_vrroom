@@ -24,6 +24,9 @@ and `shell` of the runtime.
 - Fixed: people who walk (tours, leading, rounds, the way home) take their height from the walk surface between the corners of their
   path (`onFloor()`), and their legs stand on the floor where they are, not on that of their post. On slopes each foot stands on the
   tread drawn there. A running foot no longer slides while it is down.
+- Changed: the walk and the run (`footStep()`, `strideDrop()`): a foot rolls from the heel over the ball and stands still while it is
+  flat, the ankles are 13 to 15 cm apart (before 17 to 24), a standing knee bends by 16 degrees at most (before 29), steps of 0.70 m
+  at 1.35 m/s (before 0.61). The seat is tucked in between the thighs while they hang and round while somebody sits.
 - Fixed: a guide on a stair counted the height to the visitor three times and waited for somebody who was close behind already, until
   they gave up and went home (`apart()`).
 - The order comes from `vrroom_attempts.seed`, set by the server as the attempt begins; with `same` from `dayseed`, one for all who
