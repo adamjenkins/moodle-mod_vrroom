@@ -36,6 +36,7 @@ import {exhibitTargets, rideTargets} from 'mod_vrroom/editor_model-lazy';
 import {MOVE_PLACE, movablesOf, moveOf, movePlaces, setMove} from 'mod_vrroom/editor_moves-lazy';
 import {hasLine} from 'mod_vrroom/editor_lines-lazy';
 import {shadowTargets} from 'mod_vrroom/editor_shadow-lazy';
+import {toolTargets} from 'mod_vrroom/editor_tools-lazy';
 import {strikeOptions, strikeTargets} from 'mod_vrroom/editor_strikes-lazy';
 import Templates from 'core/templates';
 import {getStrings} from 'core/str';
@@ -118,6 +119,12 @@ const CARD_FIELDS = ['target', 'object', 'character', 'zone', 'item', 'media', '
 /** @var {Object} The settings that are on or off: the field of each, and its key in the graph. */
 const SWITCHES = {hidelocked: 'hide_locked', heardlocked: 'rules_while_locked', quiettake: 'quiet_take'};
 
+/** What tasks and rules hear of tools, lanes and canvases (editor_tools toolTargets()) => its string. */
+const TOOLWORDS = {hit: 'toolhit', wrong: 'toolwrong', taken: 'tooltaken', put: 'toolput', 'struck-hit': 'struckhit',
+    'struck-hit-left': 'struckhitleft', 'struck-hit-right': 'struckhitright', 'struck-wrong': 'struckwrong',
+    started: 'lanestarted', done: 'lanedone', 'lane-hit': 'lanehit', 'lane-wrong': 'lanewrong', missed: 'lanemissed',
+    round: 'laneround', begun: 'canvasbegun', strokes: 'canvasstrokes', finished: 'canvasfinished'};
+
 const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weather_${w}`),
     'logicandtasks', 'logicmeter', 'logicthreshold', 'mechanicsrisesto', 'mechanicsfallsto',
     'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
@@ -128,7 +135,7 @@ const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weat
     'logicanygoal',
     'mechanicscollectroom', 'logicitem', 'logictime', 'logicfrom', 'logicfromnone', 'logicfrompa', 'logicfor',
     'handleturning', 'handlestopped', 'heldtilted', 'heldlevel', 'heldspilt', 'heldhasty', 'heldshieldoff', 'gestureover',
-    'shadowoff', 'shadowhandsoff',
+    'shadowoff', 'shadowhandsoff', ...Object.values(TOOLWORDS),
     'logicstrikeplace', 'logicstruck', 'logicdrawon', 'logicdrawnext',
     'logicrideat', 'logicrideleft', 'logicridestop', 'logicridestopn',
     'logicmoveplace', 'logicmoveover', 'editorpositionx', 'editorpositiony', 'editorpositionz',
@@ -603,7 +610,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
         handleTargets(scene, {turning: str.handleturning, stopped: str.handlestopped}),
         heldTargets(scene, {tilted: str.heldtilted, level: str.heldlevel, spilt: str.heldspilt, hasty: str.heldhasty,
             shieldoff: str.heldshieldoff, over: str.gestureover}),
-        shadowTargets(scene, {off: str.shadowoff, handsoff: str.shadowhandsoff}).map(({value, label}) => ({value, label})));
+        shadowTargets(scene, {off: str.shadowoff, handsoff: str.shadowhandsoff}).map(({value, label}) => ({value, label})),
+        toolTargets(scene, Object.fromEntries(Object.entries(TOOLWORDS).map(([key, string]) => [key, str[string]]))));
     // The things that go along a line, and the stops of one.
     const ridesOf = (scene) => interactablesOf({interactables: list(scene.interactables).filter(hasLine)});
     const rideStops = (doc, id) => {

@@ -260,6 +260,10 @@ const writeTransform = (draft, ref, t, mode, report) => { // eslint-disable-line
                 object.size = vec3(object.size, [0.3, 0.3, 0.3]).map((v, i) => Math.max(0.01, r3(v * scale[i])));
             }
             break;
+        case 'canvas':
+            object.width = Math.min(6, Math.max(0.1, r3((Number(object.width) || 0.9) * scale[0])));
+            object.height = Math.min(6, Math.max(0.1, r3((Number(object.height) || 0.65) * scale[1])));
+            break;
         case 'portal':
             object.width = Math.max(0.01, r3((Number(object.width) > 0 ? Number(object.width) : 1.2) * scale[0]));
             object.height = Math.max(0.01, r3((Number(object.height) > 0 ? Number(object.height) : 2.2) * scale[1]));

@@ -43,6 +43,8 @@ import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, placementOf, setPl
 import {KIND as ROOMLABEL, MAX_COORD, MAX_SIZE, MAX_TEXT, MIN_SIZE, clampSize, setLabelField}
     from 'mod_vrroom/editor_roomlabels-lazy';
 import {DISC_STRINGS, applyDisc, discFields} from 'mod_vrroom/editor_skydisc-lazy';
+import {TOOL_STRINGS, applyCanvas, applyLane, applyStruck, applyTool, canvasFields, laneFields, toolFields}
+    from 'mod_vrroom/editor_tools-lazy';
 import {SHADOW_STRINGS, applyShadow, shadowFields} from 'mod_vrroom/editor_shadow-lazy';
 import {STRIKE_STRINGS, applyStrike, strikeFields} from 'mod_vrroom/editor_strikes-lazy';
 import {HANDLE_STRINGS, applyHandle, handleFields, hasHandle, mayHandle} from 'mod_vrroom/editor_handles-lazy';
@@ -87,7 +89,7 @@ const STRINGKEYS = [
     'editorphysicssource', 'editorphysicssource_none', 'editorphysicssource_water', 'editorphysicsplate',
     'editorphysicsplateweight', 'editorphysicsplateopens', 'editorphysicsscenecalm', 'editorphysicscountlarge',
     'editorphysicsgapzero', 'editorguidesroom', 'editorportalbeyond', 'editorportalframe', ...LINE_STRINGS, ...STRIKE_STRINGS,
-    ...DISC_STRINGS, ...HANDLE_STRINGS, ...HELD_STRINGS, ...SHADOW_STRINGS,
+    ...DISC_STRINGS, ...HANDLE_STRINGS, ...HELD_STRINGS, ...SHADOW_STRINGS, ...TOOL_STRINGS, 'editoraddcanvas',
 ];
 
 /** @var {number} Most people a thing too heavy for one may need (scene_validator::MAX_NEEDS). */
@@ -564,6 +566,7 @@ const start = (container, model, context, str) => {
         hotspot: str.editoraddhotspot, model: str.editoraddmodel, image: str.editoraddimage, text: str.editoraddtext,
         portal: str.editoraddportal, grabbable: str.editoraddgrabbable, media: str.editoraddmedia,
         exhibit: str.editoraddexhibit, roomlabel: str.editoraddroomlabel, paint: str.editoraddpaint,
+        canvas: str.editoraddcanvas,
     };
 
     /**
@@ -966,6 +969,7 @@ const start = (container, model, context, str) => {
                 return {heading: kindlabels.environment, fields: fields, candelete: false, canduplicate: false};
             }
             fields.push(...shadowFields(scene, str, {field: field, option: option}));
+            fields.push(...laneFields(scene, str, {field: field, option: option}));
             // The room's role-play places: the activity's own once moved or re-worded; this brings the room's back.
             const roomplaces = envkey !== null && context.presets[envkey] && Array.isArray(context.presets[envkey].roleplaces)
                 ? context.presets[envkey].roleplaces : [];
@@ -1130,6 +1134,13 @@ const start = (container, model, context, str) => {
                 fields.push(field('paintcolour', str.editorcolour, 'colour', 'colour', {value: object.colour}));
             }
             fields.push(field('alt', str.editorpicturealt, 'alt', 'textarea', {value: object.alt || ''}));
+        } else if (kind === 'canvas') {
+            fields.push(numberField(str.editorwidth, 'width', num(object.width, 0.9), '0.05', {min: '0.1', max: '6'}));
+            fields.push(numberField(str.editorheight, 'height', num(object.height, 0.65), '0.05', {min: '0.1', max: '6'}));
+            fields.push(field('canvasground', str.editorcanvasground, 'ground', 'colour', {value: object.ground || '#f6f1e6'}));
+            fields.push(fileField(str.editorcanvaspicture, 'file', object.file || null, 'image', ['media', 'assets'], 'fileref',
+                str.editornofile));
+            fields.push(...canvasFields(object, str, {field: field, option: option}));
         } else if (kind === 'orb') {
             // A group talk orb: its label names the group; its colour rings its members (scene_validator orb).
             fields.push(field('orblabel', str.editororblabel, 'label', 'text', {value: object.label || '', maxlength: 40,
@@ -1200,6 +1211,7 @@ const start = (container, model, context, str) => {
         }
         if (!photo) {
             fields.push(...heldFields(scene, object, str, {field: field, option: option}));
+            fields.push(...toolFields(scene, object, str, {field: field, option: option}));
         }
         if (!photo) {
             fields.push(...strikeFields(scene, object, str, field));
@@ -1354,6 +1366,14 @@ const start = (container, model, context, str) => {
                 return applyGesture(scene, path.slice('gesture.'.length), raw, str, model.newId);
             case 'shadow':
                 return applyShadow(scene, path.slice('shadow.'.length), raw, str, model.newId);
+            case 'tool':
+                return applyTool(scene, target, path.slice('tool.'.length), raw);
+            case 'struck':
+                return applyStruck(scene, target, path.slice('struck.'.length), raw);
+            case 'lane':
+                return applyLane(scene, path.slice('lane.'.length), raw, str, model.newId);
+            case 'canvas':
+                return applyCanvas(target, path.slice('canvas.'.length), raw);
             case 'skydisc':
                 return isObject(scene.environment)
                     && applyDisc(scene.environment, roomOf(scene.environment), path.slice('skydisc.'.length), raw);
@@ -1791,7 +1811,7 @@ const start = (container, model, context, str) => {
     };
     /**
      * A button of a ride's way: add or take out a point, or put one (or where one gets off) where the teacher clicks in the room.
-     * Or one of a handle, of a thing in the hand, or of the room's gestures or shadow play (its name begins with what it is of):
+     * Or one of a handle, of a thing in the hand, a tool, or of the room's gestures, shadow play or lanes (its name begins with what it is of):
      * add or take out a stop, what changes with it, a movement or a gesture.
      *
      * @param {HTMLElement} button
@@ -1807,7 +1827,8 @@ const start = (container, model, context, str) => {
         const labelled = editLabel(displayName(changing), ref.scene, null);
         Promise.all([pick ? context.actions.pickPoint() : '', labelled]).then(([at, label]) => {
             if (at !== null && at !== undefined && !destroyed) {
-                const type = ['handle', 'held', 'gesture', 'shadow'].find((one) => name.startsWith(`${one}.`)) || 'line';
+                const type = ['handle', 'held', 'gesture', 'shadow', 'tool', 'struck', 'lane']
+                    .find((one) => name.startsWith(`${one}.`)) || 'line';
                 transactAndReport(label, (draft) => apply(draft, ref, type === 'line' ? `line.${name}` : name, type, at), '');
             }
             if (at !== undefined) {

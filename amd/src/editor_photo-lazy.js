@@ -26,6 +26,7 @@
  */
 
 import {takeOff} from 'mod_vrroom/editor_held-lazy';
+import {takeTools} from 'mod_vrroom/editor_tools-lazy';
 import {teachersOwn} from 'mod_vrroom/editor_model-lazy';
 import {placementFromDirection, placementPosition} from 'vrroomruntime_builtin/placement';
 
@@ -46,7 +47,8 @@ export const LIMITS = Object.freeze({
  * Kinds of thing that make no sense in a photo room (no walking, no floor, no furniture; a room label stands in room
  * metres, which a photo has not).
  */
-export const PHOTO_EXCLUDED = Object.freeze(['zone', 'spawn', 'prop', 'grabbable', 'exhibit', 'barrier', 'roomlabel', 'paint']);
+export const PHOTO_EXCLUDED = Object.freeze(['zone', 'spawn', 'prop', 'grabbable', 'exhibit', 'barrier', 'roomlabel', 'paint',
+    'canvas']);
 
 /** Interactable kinds drawn as flat panels, turned to face the centre. */
 const PLANES = ['image', 'text', 'portal', 'media'];
@@ -224,6 +226,7 @@ export const makePhotoScene = (scene, fileref, from, graph) => {
     scene.roleplaces = [];
     takeOff(scene);
     delete scene.shadow;
+    takeTools(scene);
     const env = scene.environment || {};
     const wasphoto = env.type === 'panorama';
     const northoffset = wasphoto && Number.isFinite(Number(env.northoffset)) ? Number(env.northoffset) : 0;

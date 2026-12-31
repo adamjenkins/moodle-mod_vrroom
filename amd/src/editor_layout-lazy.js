@@ -33,6 +33,7 @@ import {forgetPlaces, targets} from 'mod_vrroom/editor_dialogue-lazy';
 import {handleTargets} from 'mod_vrroom/editor_handles-lazy';
 import {heldTargets} from 'mod_vrroom/editor_held-lazy';
 import {shadowTargets} from 'mod_vrroom/editor_shadow-lazy';
+import {toolTargets} from 'mod_vrroom/editor_tools-lazy';
 import {isExhibitUntouched, isPlaceUntouched, rideTargets} from 'mod_vrroom/editor_model-lazy';
 
 /**
@@ -986,10 +987,11 @@ export const graphReferences = (doc, ids, sceneids = new Set()) => {
         const gone = {interactables: list(scene.interactables).filter((item) => item && ids.has(String(item.id)))};
         gone.gestures = list(scene.gestures).filter((gesture) => gesture
             && [gesture.id, gesture.at].some((id) => ids.has(String(id))));
+        gone.lanes = list(scene.lanes).filter((lane) => lane && ids.has(String(lane.id)));
         const isPlayGone = !!scene.shadow && ids.has(String(scene.shadow.id));
         const cast = shadowTargets(scene, {off: '', handsoff: ''}).filter((one) => isPlayGone || ids.has(one.thing));
         return rideTargets(gone, {at: '', left: '', stop: ''}).concat(handleTargets(gone, {turning: '', stopped: ''}),
-            heldTargets(gone, {}), cast);
+            heldTargets(gone, {}), toolTargets(gone, {}), cast);
     });
     const all = new Set([...ids, ...stops.map((stop) => stop.value)]);
     const has = (value) => value !== null && value !== undefined && all.has(String(value));
@@ -1063,7 +1065,7 @@ export const forgetIds = (doc, ids) => {
  */
 export const idsOfScene = (scene) => {
     const ids = new Set();
-    ['spawn', 'zones', 'props', 'interactables', 'roleplaces', 'characters', 'gestures'].forEach((key) => {
+    ['spawn', 'zones', 'props', 'interactables', 'roleplaces', 'characters', 'gestures', 'lanes'].forEach((key) => {
         list(scene[key]).forEach((o) => {
             if (o && o.id) {
                 ids.add(String(o.id));

@@ -77,6 +77,7 @@ import {init as initCutscenes} from 'mod_vrroom/editor_cutscenes-lazy';
 import {init as initMechanics} from 'mod_vrroom/editor_mechanics-lazy';
 import {init as initStory, registerPreview as registerStoryPreview} from 'mod_vrroom/editor_story-lazy';
 import {init as initStoryPreview, tourTrier} from 'mod_vrroom/editor_storypreview-lazy';
+import {NEW_CANVAS} from 'mod_vrroom/editor_tools-lazy';
 import {init as initKeyboard} from 'mod_vrroom/editor_keyboard-lazy';
 import {applyLabels, getLabelHTML, labelOf, messageText, setLabels} from 'mod_vrroom/editor_labels-lazy';
 import {KIND as ROOMLABEL, MAX_LABELS, NEW_HEIGHT, addLabel, bind as bindRoomLabels, duplicateLabel, labelsOf,
@@ -87,13 +88,13 @@ const KINDLABELS = {
     hotspot: 'editoraddhotspot', model: 'editoraddmodel', image: 'editoraddimage', text: 'editoraddtext',
     zone: 'editoraddzone', spawn: 'editoraddspawn', portal: 'editoraddportal', grabbable: 'editoraddgrabbable',
     media: 'editoraddmedia', prop: 'editoraddprop', exhibit: 'editoraddexhibit', orb: 'editoraddorb',
-    paint: 'editoraddpaint',
+    paint: 'editoraddpaint', canvas: 'editoraddcanvas',
 };
 
 /** Kind => id prefix of new objects. */
 const PREFIXES = {
     hotspot: 'h', model: 'm', image: 'i', text: 't', zone: 'z', spawn: 's', portal: 'pt', grabbable: 'g', media: 'a', prop: 'p',
-    exhibit: 'x', orb: 'o', paint: 'pa',
+    exhibit: 'x', orb: 'o', paint: 'pa', canvas: 'c',
 };
 
 /**
@@ -120,7 +121,8 @@ const PHYSICAL = Object.freeze({
 });
 
 /** Interactable kinds. */
-const INTERACTABLES = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit', 'orb', 'paint'];
+const INTERACTABLES = ['hotspot', 'model', 'image', 'text', 'portal', 'grabbable', 'media', 'exhibit', 'orb', 'paint',
+    'canvas'];
 
 /** Kind of list => the editor info key of its most items per room. */
 const LIMITS = {interactable: 'maxinteractables', zone: 'maxzones'};
@@ -887,6 +889,8 @@ const start = (root, api, response, strings) => {
                 // A package's model, at its own size; what students may do with it is set in its fields.
                 return {id: id, kind: 'exhibit', name: name, position: at(0), rotation: [0, 0, 0], 'package': extra.asset.key,
                     plinth: plinthFor(extra.asset)};
+            case 'canvas':
+                return {id: id, kind: 'canvas', name: name, position: at(0), rotation: [0, 0, 0], ...NEW_CANVAS};
             case 'orb':
                 // A group talk orb at chest height; its label names the group (at most 40 characters).
                 return {id: id, kind: 'orb', name: name, position: at(1.3), rotation: [0, 0, 0],

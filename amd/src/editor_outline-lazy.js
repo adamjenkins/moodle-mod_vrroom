@@ -46,6 +46,7 @@ const GROUPS = [
     ['image', 'interactable', 'editoraddimage'],
     ['text', 'interactable', 'editoraddtext'],
     ['paint', 'interactable', 'editoraddpaint'],
+    ['canvas', 'interactable', 'editoraddcanvas'],
     ['portal', 'interactable', 'editoraddportal'],
     ['grabbable', 'interactable', 'editoraddgrabbable'],
     ['media', 'interactable', 'editoraddmedia'],

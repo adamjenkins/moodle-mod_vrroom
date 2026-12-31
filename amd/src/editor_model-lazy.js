@@ -32,6 +32,7 @@ import {settleHandles} from 'mod_vrroom/editor_handles-lazy';
 import {settleHeld} from 'mod_vrroom/editor_held-lazy';
 import {hasLine, settleLines} from 'mod_vrroom/editor_lines-lazy';
 import {settleShadow} from 'mod_vrroom/editor_shadow-lazy';
+import {settleTools} from 'mod_vrroom/editor_tools-lazy';
 import {settleStrikes} from 'mod_vrroom/editor_strikes-lazy';
 
 /** Most undo steps kept. */
@@ -328,7 +329,7 @@ export const findRef = (doc, ref) => {
 export const allIds = (doc) => {
     const ids = new Set();
     (doc.scenes || []).forEach((scene) => {
-        [...Object.values(COLLECTIONS), 'gestures'].forEach((key) => {
+        [...Object.values(COLLECTIONS), 'gestures', 'lanes'].forEach((key) => {
             (Array.isArray(scene[key]) ? scene[key] : []).forEach((o) => {
                 if (o && o.id) {
                     ids.add(o.id);
@@ -418,6 +419,7 @@ export const createModel = (initial) => {
             settleHandles(draft);
             settleHeld(current, draft);
             settleShadow(draft);
+            settleTools(draft);
             past.push({label: label, doc: current});
             if (past.length > MAXHISTORY) {
                 past = past.slice(past.length - MAXHISTORY);
