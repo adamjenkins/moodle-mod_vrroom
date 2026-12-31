@@ -173,7 +173,7 @@ final class id_paths_test extends \basic_testcase {
         $found = id_paths::collect($graph, id_paths::GRAPH);
         // The word "carried" is not an object's id; a set's copy keeps its number.
         $this->assertSame(['box#2', 'gate', 'box', 'gate'], $found['piece']);
-        $this->assertSame(['hall-scene', 'hall-scene'], $found['scene']);
+        $this->assertSame(['hall-scene', 'hall-scene', 'hall-scene'], $found['scene']);
         $this->assertSame(['r-zone'], $found['rule']);
         // What a rule's condition names, at any depth.
         $this->assertContains('o-when', $found['objective']);

@@ -269,6 +269,8 @@ final class painting_services_test extends \advanced_testcase {
      */
     public function test_limits(): void {
         global $DB;
+        // (A refused save must take back what it wrote, not only when the test is over.)
+        $this->preventResetByRollback();
         $fx = $this->activity();
         $this->setUser($fx->one);
         $id = $this->keep($fx->attemptone, $fx, 0, self::lines(1, ['onload' => 'x']))['paintingid'];

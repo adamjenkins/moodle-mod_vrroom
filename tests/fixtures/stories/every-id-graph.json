@@ -204,7 +204,8 @@
         {
           "do": "give",
           "item": "boarding_pass"
-        }
+        },
+        {"do": "dark", "scene": "hall-scene", "level": 0.5}
       ]
     },
     {

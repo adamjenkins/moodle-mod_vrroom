@@ -233,6 +233,45 @@
         0
       ],
       "with": "gate"
+    },
+    {
+      "id": "stick",
+      "kind": "model",
+      "file": "assets:7",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "tool": {
+        "does": "strike",
+        "on": [
+          "box"
+        ],
+        "sound": "ping",
+        "wrong": "pong"
+      }
+    },
+    {
+      "id": "arrow",
+      "kind": "paint",
+      "name": "Arrow",
+      "position": [
+        0,
+        1.5,
+        -4
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "mark": "arrow",
+      "tool": "chalk",
+      "colour": "#f4f4ef",
+      "size": 30,
+      "seed": 7,
+      "high": 600
     }
   ],
   "characters": [
@@ -705,5 +744,29 @@
         ]
       }
     }
-  ]
+  ],
+  "lanes": [
+    {
+      "id": "words",
+      "name": "Words",
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "things": [
+        {
+          "object": "boat"
+        }
+      ],
+      "sound": "ping",
+      "wrong": "pong"
+    }
+  ],
+  "dark": {
+    "level": 0.5,
+    "glows": [
+      "lever"
+    ]
+  }
 }
