@@ -119,9 +119,12 @@ vec3 vrShine(vec3 n, float turned) {
         light += vrLampLight[i].rgb * (vrLampBack[i].w * mix(0.6, 0.35 + 0.65 * max(dot(n, back / sqrt(off + 0.001)), 0.0), turned)
             / (1.0 + 1.1 * off));
     }
-    // As an eye gets used to it: much light on a pale thing leaves what is written on it.
-    float most = max(light.r, max(light.g, light.b));
-    return light * (0.92 * (1.0 - exp(-most / 0.92)) / max(most, 0.0001));
+    return light;
+}
+// As an eye gets used to it: dark things are lit fully, and pale ones do not glare.
+vec3 vrSoft(vec3 seen) {
+    float most = max(seen.r, max(seen.g, seen.b));
+    return seen * (0.95 * (1.0 - exp(-most / 0.95)) / max(most, 0.0001));
 }
 `;
 
@@ -175,7 +178,7 @@ export const darken = (shader, uniforms, how) => {
             : 'normalize(cross(dFdx(vrAt), dFdy(vrAt))), 1.0';
     }
     shader.fragmentShader = (how.shade ? '#define VR_SHADE\n' : '') + SHINE + shader.fragmentShader.replace(last,
-        `${last}\n\tgl_FragColor.rgb = gl_FragColor.rgb * vrNight + diffuseColor.rgb * vrShine(${normal})`
+        `${last}\n\tgl_FragColor.rgb = gl_FragColor.rgb * vrNight + vrSoft(diffuseColor.rgb * vrShine(${normal}))`
         + ' * (1.0 - 0.5 * vrNight);');
 };
 
