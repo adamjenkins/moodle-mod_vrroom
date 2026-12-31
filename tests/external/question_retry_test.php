@@ -42,9 +42,10 @@ final class question_retry_test extends \advanced_testcase {
      * station, q-1 (2 points) answers the question after it, with or without pass_fraction 1.
      *
      * @param bool $passfraction whether q-1 needs a fully correct answer
-     * @return \stdClass student, attempt, attemptid, slot, zone, sceneid
+     * @param array $rules rules of the graph
+     * @return \stdClass student, attempt, attemptid, slot, visit (goes to the zone)
      */
-    private function setup_attempt(bool $passfraction): \stdClass {
+    private function setup_attempt(bool $passfraction, array $rules = []): \stdClass {
         global $DB;
         $this->resetAfterTest();
         $this->setAdminUser();
@@ -86,7 +87,7 @@ final class question_retry_test extends \advanced_testcase {
                     'required' => true],
                 $objective,
             ],
-            'rules' => [],
+            'rules' => $rules,
         ];
         instance_manager::apply_compiled($vrroom, $context, new compiled_activity([$scene], $graph, $bindings));
 
@@ -94,7 +95,7 @@ final class question_retry_test extends \advanced_testcase {
         $this->setUser($student);
         $start = start_attempt::execute((int)$module->cmid);
         $attemptid = (int)$start['attemptid'];
-        event_store::insert(
+        $visit = fn() => event_store::insert(
             $attemptid,
             \core\uuid::generate(),
             ['verb' => 'entered', 'type' => 'zone', 'id' => $zone, 'scene' => (string)$scene['id'], 'fraction' => null],
@@ -102,7 +103,9 @@ final class question_retry_test extends \advanced_testcase {
             null,
             time()
         );
+        $visit();
         return (object) [
+            'visit' => $visit,
             'student' => $student,
             'attemptid' => $attemptid,
             'attempt' => attempt_manager::get_attempt($attemptid),
@@ -218,6 +221,24 @@ final class question_retry_test extends \advanced_testcase {
         $this->assertSame('completed', $this->objective_status($result['state'], 'q-1'));
         // 2 points less 0.5 x 2 for the one wrong try.
         $this->assertEqualsWithDelta(1.0, $result['state']['earnedpoints'], 1e-6);
+    }
+
+    /**
+     * A wrong answer that starts the room again: the right answer is not shown, and the question can be answered in the next round.
+     */
+    public function test_wrong_answer_that_starts_again(): void {
+        global $DB;
+        $fx = $this->setup_attempt(true, [['id' => 'again', 'once' => false,
+            'on' => ['on' => 'event', 'verb' => 'answered', 'type' => 'question', 'id' => '1'],
+            'actions' => [['do' => 'start_again']]]]);
+        $result = submit_question::execute($fx->attemptid, $fx->slot, $this->responses($fx, '0'));
+        $this->assertSame('locked', $this->objective_status($result['state'], 'q-1'));
+        $this->assertStringNotContainsString('rightanswer', $result['html']);
+        $this->assertTrue($result['retry']);
+        ($fx->visit)();
+        $result = submit_question::execute($fx->attemptid, $fx->slot, $this->responses($fx, '1'));
+        $this->assertSame('gradedright', $result['status']);
+        $this->assertCount(2, $DB->get_records('vrroom_events', ['attemptid' => $fx->attemptid, 'verb' => 'answered']));
     }
 
     /**

@@ -104,10 +104,10 @@ class submit_question extends external_api {
             ]);
             $result = attempt_manager::recompute($attempt);
             $objectivestatus = (string)($result->objectives[(string)$objective['id']]['status'] ?? '');
-            // The replay left the objective open (below its pass_fraction, or not fully correct in the
-            // activity's retry question mode): the student tries again, so the feedback must not reveal
-            // the right answer.
-            $open = $objectivestatus === evaluator::OBJECTIVE_AVAILABLE;
+            // The replay did not complete the objective (below its pass_fraction, not fully correct in the
+            // activity's retry question mode, or the answer started the room again, which may even lock it):
+            // the student tries again, so the feedback must not reveal the right answer.
+            $open = $objectivestatus !== evaluator::OBJECTIVE_COMPLETED;
             // The answer itself may have failed the attempt (a rule, a meter it emptied): then there is no other try in it.
             $retry = $open && $attempt->state === attempt_manager::STATE_INPROGRESS;
             [$html, $javascript] = usage::render($attempt, $slot, true, !$open);
