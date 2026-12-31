@@ -1274,12 +1274,12 @@ JSON
     }
 
     /**
-     * A tour with several ways (a choice of language), a guide who runs, and one who begins on arrival.
+     * A tour with several ways (a choice of language), a guide who runs, one who begins on arrival, and one who stays at the end.
      */
     public function test_a_guided_tour_with_ways(): void {
         $scene = self::valid_scene();
         $ways = self::guide();
-        $ways['tour'] = ['along' => 'stay', 'pace' => 'run', 'begins' => 'arrival',
+        $ways['tour'] = ['along' => 'stay', 'pace' => 'run', 'begins' => 'arrival', 'after' => 'stay',
             'ways' => [['stops' => $ways['tour']['stops']], ['stops' => [['line' => 'j1'], ['line' => 'j2']]]]];
         $ways['dialogue']['lines']['hello']['replies'][] = ['text' => '日本語', 'next' => 'j1'];
         $ways['dialogue']['lines'] += [
@@ -1299,6 +1299,7 @@ JSON
             'walking' => [fn(&$c) => $c['tour']['pace'] = 'walk', []],
             'an unknown pace' => [fn(&$c) => $c['tour']['pace'] = 'gallop', [$error('pace', ['list' => 'walk, run'])]],
             'an unknown beginning' => [fn(&$c) => $c['tour']['begins'] = true, [$error('begins', ['list' => 'arrival'])]],
+            'an unknown end' => [fn(&$c) => $c['tour']['after'] = 'sleep', [$error('after', ['list' => 'stay'])]],
             'stops of its own too' => [fn(&$c) => $c['tour']['stops'] = [['line' => 's1']], [$shape]],
             'one way' => [fn(&$c) => array_pop($c['tour']['ways']), [$shape]],
             'five ways' => [fn(&$c) => $c['tour']['ways'] = array_fill(0, 5, ['stops' => [['line' => 's1']]]), [$shape]],

@@ -471,6 +471,7 @@ A character with a conversation (`dialogue`) can give a tour. Each stop is one o
   "along": "stay",
   "pace": "run",
   "begins": "arrival",
+  "after": "stay",
   "stops": [{"line": "hall"}, {"line": "library", "at": [4, 0, -2.5]}]
 }
 ```
@@ -480,6 +481,7 @@ A character with a conversation (`dialogue`) can give a tour. Each stop is one o
 | `along` | `own`, `taken`, `stay` | Visitors walk by themselves, are taken along, or must stay with the guide. |
 | `pace` | `walk`, `run` | How fast a guide goes who takes visitors along. Without it: `walk`. |
 | `begins` | `arrival` | The guide opens the conversation when the visitor comes in. With `stay` the visitor answers before walking off. Leave it out for a guide who waits to be spoken to. |
+| `after` | `stay` | After the last stop the guide stays there and can be talked to. Where they lead a visitor (`lead`), they stay too. Leave it out for a guide who goes home. |
 | `stops` | 1 to 12 | The stops in order. `at` is where the guide stands; without it, near what the line points at. |
 | `ways` | 2 to 4 | Instead of `stops`: several tours, each `{"stops": [...]}`. |
 
@@ -501,6 +503,9 @@ With `ways`, the reply chooses the tour. This guide asks for the language first:
 A line belongs to one way only. Ways may share an ending, so that one task counts for all of them. A conversation has at most 30 lines.
 A tour with `begins` starts again on each visit to the room until its ending is reached. In a live room and in the list view it does
 not begin by itself. In a headset the guide asks the first question, and the rest is a conversation without the walk.
+
+A guide who stays (`after`) is at their own place again when the visitor comes back into the room. In a live room they always go home.
+When a visitor leaves the tour or the way between two places, the guide goes back to where they stood before.
 
 ## 8. Worked examples
 

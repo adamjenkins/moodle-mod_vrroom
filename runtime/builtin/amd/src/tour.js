@@ -32,6 +32,7 @@
  *
  * A tour has one row of stops, or several ways ("ways": [{stops}], instead of "stops"): the reply that leads to the first stop
  * of a way starts that one. pace: "run": a guide who carries the visitors runs. begins: "arrival": tourgreet.js.
+ * after: "stay": the guide stays where the last stop was, and where they lead somebody, instead of going home.
  *
  * nextTourStep() and what stands before it are pure; createTour() runs them with the room (env).
  *
@@ -70,8 +71,8 @@ const listOf = (value) => (Array.isArray(value) ? value : []);
  *
  * @param {Object} data The character.
  * @param {number} [way] Which of its ways, of a tour that has several.
- * @returns {Object|null} {along, stops: [{line, at (or null)}]} of that way; with pace, begins, and ways (the stops of each) and
- *     way, where it has them
+ * @returns {Object|null} {along, stops: [{line, at (or null)}]} of that way; with pace, begins, after, and ways (the stops of
+ *     each) and way, where it has them
  */
 export const tourOf = (data, way = 0) => {
     const tour = data && data.tour;
@@ -85,6 +86,7 @@ export const tourOf = (data, way = 0) => {
     }
     return {along: ['taken', 'stay'].includes(tour.along) ? tour.along : 'own', stops: ways[way],
         ...(tour.pace === 'run' ? {pace: 'run'} : {}), ...(tour.begins === 'arrival' ? {begins: 'arrival'} : {}),
+        ...(tour.after === 'stay' ? {after: 'stay'} : {}),
         ...(several ? {ways: ways, way: way} : {})};
 };
 
@@ -430,7 +432,8 @@ export const createTour = (env) => {
         if (was.ride) {
             was.ride.setDown();
         }
-        was.guide.goHome();
+        // Left on the way, the guide goes back: there may be a stair or a doorway.
+        was.guide.goHome(was.step !== 'go');
         tell();
     };
 

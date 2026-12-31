@@ -1243,17 +1243,18 @@ final class world_test extends \advanced_testcase {
         $this->assertSame(['along' => 'own', 'stops' => $stops], $person['tour']);
         $this->assertSame([get_string('worldread_actionsunknown', 'mod_vrroom', 'carried')], $warnings);
 
-        // Two ways, the guide running and beginning on arrival.
-        $ways = ['along' => 'stay', 'pace' => 'run', 'begins' => 'arrival', 'ways' => [
+        // Two ways, the guide running, beginning on arrival and staying at the end.
+        $ways = ['along' => 'stay', 'pace' => 'run', 'begins' => 'arrival', 'after' => 'stay', 'ways' => [
             ['stops' => [$stops[0]]], ['stops' => [$stops[1]]]]];
         [$person, $warnings] = $guide($ways, ['text' => 'Thank you', 'end' => 'Tour_done']);
         $this->assertSame($ways, $person['tour']);
         $this->assertSame([], $warnings);
 
-        // A pace and a beginning of a newer version: the ordinary ones.
-        [$person, $warnings] = $guide(['along' => 'stay', 'pace' => 'gallop', 'begins' => 'noon', 'stops' => $stops]);
+        // A pace, a beginning and an end of a newer version: the ordinary ones.
+        [$person, $warnings] = $guide(['along' => 'stay', 'pace' => 'gallop', 'begins' => 'noon',
+            'after' => 'party', 'stops' => $stops]);
         $this->assertSame(['along' => 'stay', 'stops' => $stops], $person['tour']);
-        $this->assertSame([get_string('worldread_actionsunknown', 'mod_vrroom', 'gallop, noon')], $warnings);
+        $this->assertSame([get_string('worldread_actionsunknown', 'mod_vrroom', 'gallop, noon, party')], $warnings);
 
         [$person, $warnings] = $guide(['along' => 'taken', 'stops' => array_reverse($stops)]);
         $this->assertArrayNotHasKey('tour', $person);

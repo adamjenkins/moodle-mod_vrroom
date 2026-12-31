@@ -347,13 +347,13 @@ final class editor_manager_test extends \advanced_testcase {
     }
 
     /**
-     * A tour with two ways, a guide who runs and begins on arrival is kept by a save as it is.
+     * A tour with two ways, a guide who runs, begins on arrival and stays at the end is kept by a save as it is.
      */
     public function test_save_keeps_a_tour_with_ways(): void {
         $fx = $this->setup_activity();
         $document = $this->load_document($fx);
         $line = fn(string $text, array ...$replies): array => ['text' => $text, 'replies' => $replies];
-        $tour = ['along' => 'stay', 'pace' => 'run', 'begins' => 'arrival', 'ways' => [
+        $tour = ['along' => 'stay', 'pace' => 'run', 'begins' => 'arrival', 'after' => 'stay', 'ways' => [
             ['stops' => [['line' => 'en1', 'at' => [0, 0, 1]]]], ['stops' => [['line' => 'ja1']]]]];
         $document['scenes'][0]['characters'] = [['id' => 'c-akiko', 'name' => 'Akiko', 'place' => ['position' => [0, 0, 0],
             'yaw' => 0], 'tour' => $tour, 'dialogue' => ['start' => 'hello', 'lines' => [

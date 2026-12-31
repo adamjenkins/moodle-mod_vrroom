@@ -27,7 +27,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {page} from './support/page.mjs';
 import {
-    THREE, createStand, runningPace, WALK, newGait, stepGait, footStep, walkLean, startsTour, tourOf, GUIDE, room, away
+    THREE, LINES, talkTo, createStand, runningPace, WALK, newGait, stepGait, footStep, walkLean, startsTour, tourOf, GUIDE, room, away
 } from './support/tourroom.mjs';
 
 // Two languages: the first reply starts one way, the second the other.
@@ -183,4 +183,112 @@ test('A tour one may leave only opens the talk, once: it can be closed, and nobo
     page.bubble().close.click();
     r.run(2);
     assert.equal(r.c.isTalking(), false);
+});
+
+// After the tour the guide is asked for the way: the post office is on the same floor, the kitchen down the stairs.
+const ASKED = {hello: {text: 'Welcome!', replies: [...LINES.hello.replies, {text: 'The post office?', next: 'post'},
+    {text: 'The kitchen?', next: 'kitchen'}]},
+post: {text: 'This way.', gesture: 'point', point: 'post', lead: true, replies: []},
+kitchen: {text: 'This way.', gesture: 'point', point: 'kitchen', lead: true, replies: []}};
+const HOME = [-9.2, 0, 2.7];
+const SPOT = {id: 'spot', center: [-5, 1, 3], size: [1, 2, 1]};
+
+/**
+ * The tour to its end.
+ *
+ * @param {Object} how The tour's keys.
+ * @returns {Promise<Object>} the room, with atend (where the guide said the last line)
+ */
+const toured = async(how) => {
+    const r = await room({how: how, guide: {leads: true}, scene: {zones: [SPOT]}, lines: ASKED, along: 'stay', stops: [{line: 's3'}, {line: 's4'}]});
+    // The first reply that leads to a stop.
+    r.c.tour.begin({...GUIDE, id: 'anna'}, 's3');
+    assert.ok(r.run(900, () => {
+        r.atend = r.guide().at.slice();
+        if ((r.tour() || {}).step === 'say' && r.tour().line === 's4' && r.labels().includes('Thank you')) {
+            r.choose('Thank you');
+        }
+        return r.recorded.includes('anna-Tour_done');
+    }));
+    r.run(0.1);
+    return r;
+};
+
+/**
+ * Ask the guide for a place and go along, or stay behind.
+ *
+ * @param {Object} r
+ * @param {string} question
+ * @param {boolean} comes
+ */
+const askFor = (r, question, comes) => {
+    talkTo(r, 'anna');
+    r.choose(question);
+    r.run(90, () => {
+        const at = r.guide().at;
+        if (comes && away(r.controls.getPosition(), at) > 2) {
+            r.controls.teleport([at[0] + 0.9, at[1], at[2]], 0);
+        }
+        return false;
+    }, 10);
+};
+
+test('A guide who stays after the tour is where it ended, turned to the visitor, to be talked to at once', async() => {
+    const r = await toured({after: 'stay'});
+    assert.ok(away(r.atend, HOME) > 5, 'far from her post');
+    assert.equal(r.c.isTalking(), false, 'the last line is closed');
+    talkTo(r, 'anna');
+    assert.ok(r.labels().includes('The kitchen?'), 'at once');
+    r.c.close();
+    r.run(20);
+    assert.ok(away(r.guide().at, r.atend) < 2.1, 'she stays: ' + r.guide().at);
+    const [me, at] = [r.controls.getPosition(), r.guide().at];
+    const want = Math.atan2(me[0] - at[0], me[2] - at[2]) * 180 / Math.PI;
+    assert.ok(Math.abs(((want - r.guide().facing + 540) % 360 + 360) % 360 - 180) < 20, 'to the visitor');
+    assert.ok(away(me, at) >= 0.6, 'on top of nobody');
+    assert.ok(away(r.c.postPlaceOf('anna'), at) < 0.02, 'that is her post');
+
+    const goes = await toured({});
+    goes.run(60);
+    assert.ok(away(goes.guide().at, HOME) < 0.1, 'without it she goes home: ' + goes.guide().at);
+});
+
+test('Where she leads somebody she stays too; from a way they leave she comes back to where she stayed last', async() => {
+    const r = await toured({after: 'stay'});
+    r.run(3);
+    askFor(r, 'The kitchen?', true);
+    const there = r.guide().at.slice();
+    assert.ok(there[1] < 0.1 && away(there, [-3.6, 0, -0.963]) < 4, 'at the kitchen: ' + there);
+    assert.ok(away(there, HOME) > 2, 'not at her first post');
+    assert.equal(r.c.isTalking(), false, 'a click asks her again');
+    talkTo(r, 'anna');
+    r.choose('The post office?');
+    r.run(3);
+    r.controls.teleport([-9, 0, 5], 0);
+    r.run(120, () => false, 10);
+    assert.ok(away(r.guide().at, there) < 0.1, 'back at the kitchen: ' + r.guide().at);
+});
+
+test('A tour left on the way, rules and a live room: she is where she belongs', async() => {
+    const left = await room({how: {after: 'stay'}});
+    left.start();
+    left.run(2);
+    assert.equal(left.tour().step, 'go');
+    left.c.tour.leave();
+    left.controls.teleport([-4, 0, 2.7], 90);
+    left.run(40);
+    assert.ok(away(left.guide().at, HOME) < 0.1, 'left between two stops: ' + left.guide().at);
+
+    const r = await toured({after: 'stay'});
+    r.run(3);
+    r.c.setState(new Set(), {anna: 'spot'});
+    assert.ok(away(r.guide().at, [-5, 0, 3]) < 0.1, 'where a rule sent her: ' + r.guide().at);
+    r.c.setState(new Set(), {});
+    assert.ok(away(r.guide().at, HOME) < 0.1, 'her own place is the first one: ' + r.guide().at);
+
+    const met = await toured({after: 'stay'});
+    met.run(3);
+    met.live.on = true;
+    met.run(1);
+    assert.ok(away(met.guide().at, HOME) < 0.1, 'where the others see her: ' + met.guide().at);
 });

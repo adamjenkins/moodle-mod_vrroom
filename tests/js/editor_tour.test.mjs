@@ -326,7 +326,7 @@ const akiko = () => ({id: 'akiko', name: 'Akiko', dialogue: {start: 'hello', lin
     en2: {text: 'The gate.', replies: [{text: 'Thank you', end: 'Tour_done'}]},
     ja1: {text: 'Hall (ja).', replies: [{text: 'Next (ja)', next: 'ja2'}]},
     ja2: {text: 'Gate (ja).', replies: [{text: 'Thanks (ja)', end: 'Tour_done'}]},
-}}, tour: {along: 'stay', pace: 'run', begins: 'arrival',
+}}, tour: {along: 'stay', pace: 'run', begins: 'arrival', after: 'stay',
     ways: [{stops: [{line: 'en1', at: [1, 0, 2]}, {line: 'en2'}]}, {stops: [{line: 'ja1'}, {line: 'ja2'}]}]}});
 
 test('a tour with two ways is left as it is; its ending, its task and the questions it waits for are known', () => {
@@ -354,7 +354,8 @@ test('a line removed under a tour with two ways: its stop goes, what led to it g
     assert.deepEqual(waysOf(c)[1], [{line: 'ja2'}]);
     remove('ja2');
     assert.equal(c.dialogue.lines.hello.replies[1].end, 'Tour_done');
-    assert.deepEqual(c.tour, {along: 'stay', pace: 'run', begins: 'arrival', stops: [{line: 'en1', at: [1, 0, 2]}, {line: 'en2'}]});
+    assert.deepEqual(c.tour, {along: 'stay', pace: 'run', begins: 'arrival', after: 'stay',
+        stops: [{line: 'en1', at: [1, 0, 2]}, {line: 'en2'}]});
     holds(c);
 });
 

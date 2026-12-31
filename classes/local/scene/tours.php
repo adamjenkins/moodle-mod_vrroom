@@ -27,7 +27,8 @@ namespace mod_vrroom\local\scene;
  *
  * Instead of `stops` a tour may have `ways`, 2 to MAX_WAYS of {"stops": [...]}: the reply that leads to the first stop of a way
  * starts that one (a tour in two languages). A line is of one way at most. `pace`: "run", a guide who takes the visitors along
- * runs; `begins`: "arrival", the guide opens the conversation once a visitor is in the room.
+ * runs; `begins`: "arrival", the guide opens the conversation once a visitor is in the room;
+ * `after`: "stay", the guide stays where the tour ended instead of going home, and where they lead somebody.
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
@@ -40,6 +41,8 @@ final class tours {
     public const PACES = ['walk', 'run'];
     /** @var string[] When a tour begins by itself. */
     public const BEGINS = ['arrival'];
+    /** @var string[] What the guide does after the tour, other than going home. */
+    public const AFTER = ['stay'];
     /** @var int Most ways of a tour that has several. */
     public const MAX_WAYS = 4;
     /** @var int Most stops of a tour, or of one of its ways. */
@@ -66,7 +69,7 @@ final class tours {
         if (!in_array($tour['along'] ?? null, self::ALONG, true)) {
             $errors[] = get_string('scenecheck_tour_along', 'mod_vrroom', $a(['list' => implode(', ', self::ALONG)]));
         }
-        foreach (['pace' => self::PACES, 'begins' => self::BEGINS] as $key => $known) {
+        foreach (['pace' => self::PACES, 'begins' => self::BEGINS, 'after' => self::AFTER] as $key => $known) {
             if (array_key_exists($key, $tour) && !in_array($tour[$key], $known, true)) {
                 $errors[] = get_string('scenecheck_tour_' . $key, 'mod_vrroom', $a(['list' => implode(', ', $known)]));
             }

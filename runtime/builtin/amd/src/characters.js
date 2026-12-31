@@ -158,6 +158,8 @@ const HEAD = 1.6;
 const SEAT_HEIGHT = 0.45;
 /** @var {number} Radius (m) of a character as an obstacle (a post the walker stops at). */
 export const BODY = 0.3;
+/** @var {Object} Where a guide who stays may stand: how even the floor is (m), and how far off (m) else a spot is sought. */
+const STAY = Object.freeze({level: 0.06, off: [0.5, 1, 1.5, 2]});
 /** @var {number} Walking pace (m/s) of a patrolling character. */
 export const WALK = 1.1;
 /** @var {number[]} The slowest and fastest (m/s) a figure goes its round at its own pace. */
@@ -2942,8 +2944,13 @@ export const createCharacters = (THREE, env) => {
             }
             return;
         }
-        STEPS[nextStep(lead, {gap: sees.gap, dt: dt, arrived: !lead.path.length, ahead: sees.ahead,
-            shown: !person.pointing})](person, dt, sees);
+        const showed = lead.step === 'show';
+        const step = nextStep(lead, {gap: sees.gap, dt: dt, arrived: !lead.path.length, ahead: sees.ahead,
+            shown: !person.pointing});
+        if (showed && step === 'home' && staysThere(person, lead.home)) {
+            return;
+        }
+        STEPS[step](person, dt, sees);
     };
 
     /**
@@ -2989,6 +2996,100 @@ export const createCharacters = (THREE, env) => {
             person.lead = null;
         }
     };
+
+    /**
+     * Where somebody can stay who is done here: where they are, or a few steps off. Not on a stair or in a wall, and not on
+     * top of anybody.
+     *
+     * @param {Object} person The character.
+     * @returns {number[]|null}
+     */
+    const spotToStay = (person) => {
+        const others = everyone().concat(people.filter((q) => q !== person && inWay(q)).map((q) => q.at));
+        const floorAt = (x, z, y) => (typeof env.floorAt === 'function' ? env.floorAt(x, z, y) : y);
+        const level = ([x, y, z]) => [[BODY, 0], [-BODY, 0], [0, BODY], [0, -BODY]].every(([dx, dz]) => {
+            const floor = floorAt(x + dx, z + dz, y);
+            return Number.isFinite(floor) && Math.abs(floor - y) < STAY.level;
+        });
+        const good = (q) => (typeof env.canStand !== 'function' || env.canStand(q)) && level(q)
+            && !others.some((o) => Math.abs(o[1] - q[1]) < 1.5 && Math.hypot(o[0] - q[0], o[2] - q[2]) < 2 * BODY);
+        if (good(person.at)) {
+            return person.at.slice();
+        }
+        for (const off of STAY.off) {
+            for (let i = 0; i < 8; i++) {
+                const [x, z] = [person.at[0] + off * Math.sin(i * Math.PI / 4), person.at[2] + off * Math.cos(i * Math.PI / 4)];
+                const y = floorAt(x, z, person.at[1]);
+                const spot = Number.isFinite(y) ? [x, y, z] : null;
+                // Near on foot too: not behind a wall.
+                const way = spot && good(spot) && typeof env.findPath === 'function' ? env.findPath(person.at, spot) : null;
+                if (way && Number(way.length) < off * 2) {
+                    return spot;
+                }
+            }
+        }
+        return null;
+    };
+
+    /**
+     * Close somebody's bubble, as nobody asked for it.
+     *
+     * @param {Object} person The character.
+     */
+    const hushLine = (person) => {
+        if (open && open.person === person) {
+            open.tour = null;
+            open.said = true;
+            // Nobody closed it: whoever is typing an answer goes on typing.
+            open.keeps = !holdsFocus();
+            closeBubble();
+        }
+    };
+
+    /**
+     * A guide whose tour says so (after: "stay") stays where a tour or a way they led has ended: that is their post from then
+     * on, for this visit, until they lead somebody again or a rule moves them. In a live room, where others see them too, they
+     * go home.
+     *
+     * @param {Object} person The character, at the end of the outing.
+     * @param {Object} home {at, facing} the post they set off from.
+     * @returns {boolean} false when they go home
+     */
+    const staysThere = (person, home) => {
+        const gives = person.data.tour ? tourOf(person.data) : null;
+        const spot = gives && gives.after === 'stay' && !person.patrol && !isLive() ? spotToStay(person) : null;
+        if (!spot) {
+            return false;
+        }
+        const {at, facing} = person;
+        const own = {at: home.at.slice(), yaw: home.facing, seated: person.seated, floor: person.floor, seat: person.seat};
+        const p = feet();
+        const yaw = Math.atan2(p[0] - spot[0], p[2] - spot[2]) * 180 / Math.PI;
+        if (open && (open.tour || open.last)) {
+            // They do not walk away from it: a last line would stay, and a click on them open nothing.
+            hushLine(person);
+        }
+        person.avatar.lookAt(null);
+        Object.assign(person, {lead: null, kept: person.kept || {post: own, own: person.own}});
+        // A rule that sends them to their own place means the first one.
+        person.own = person.own || person.kept.post;
+        takePost(person, {at: spot, yaw: yaw, seated: false, floor: spot[1], seat: null});
+        // Not in one jump: the last steps, and round to the visitor.
+        Object.assign(person, {at: at, facing: facing});
+        person.lead = homeward(person, {at: spot, facing: yaw});
+        pose(person);
+        if (env.onPosts) {
+            env.onPosts();
+        }
+        return true;
+    };
+
+    /** In a live room everybody stands where the others see them too: whoever stayed somewhere is at their post again. */
+    const keepNone = () => people.filter((person) => person.kept && !person.scripted && !outing(person)).forEach((person) => {
+        const {post, own} = person.kept;
+        Object.assign(person, {kept: null, own: own});
+        takePost(person, post);
+    });
 
     /**
      * A character as the guide of a tour (tour.js): its walk, its turns and gestures, and its line in the bubble.
@@ -3130,20 +3231,15 @@ export const createCharacters = (THREE, env) => {
                     replies: line.buttons.map((b) => (b.answer ? turnwords.answer : fill(String(b.text || ''))))});
             },
             hush() {
-                if (open && open.person === person) {
-                    open.tour = null;
-                    open.said = true;
-                    // Nobody closed it: whoever is typing an answer goes on typing.
-                    open.keeps = !holdsFocus();
-                    closeBubble();
-                }
+                hushLine(person);
             },
             finish(ending) {
                 if (env.record) {
                     env.record(person.data.id + '-' + ending);
                 }
             },
-            goHome() {
+            // At a stop (there) one who stays after the tour stays.
+            goHome(there = false) {
                 if (!person.tour) {
                     return;
                 }
@@ -3153,6 +3249,9 @@ export const createCharacters = (THREE, env) => {
                 person.avatar.lookAt(null);
                 stopPointing(person);
                 person.tour = null;
+                if (there && staysThere(person, home)) {
+                    return;
+                }
                 if (person.patrol) {
                     Object.assign(person.patrol, {path: null, resume: true});
                 } else {
@@ -5362,6 +5461,7 @@ export const createCharacters = (THREE, env) => {
         // Their own place is their post, wherever they are just now.
         person.own = person.own || {at: (homeOf(person) || person).at.slice(), yaw: person.yaw, seated: person.seated,
             floor: person.floor, seat: person.seat};
+        person.kept = null;
         if (to === WITH) {
             return goAlong(person);
         }
@@ -5378,6 +5478,7 @@ export const createCharacters = (THREE, env) => {
     /** Whoever a live room kept where they were is moved once the visitor has left it. */
     const moveLate = () => {
         if (isLive()) {
+            keepNone();
             return;
         }
         const late = people.filter((person) => person.stays);

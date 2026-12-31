@@ -990,8 +990,8 @@ final class backup_restore_test extends \advanced_testcase {
             $this->assertSame($guide['dialogue'], $after['characters'][0]['dialogue'], $line);
         }
 
-        // A guide who runs, begins on arrival and has two ways.
-        $guide['tour'] = ['along' => 'stay', 'pace' => 'run', 'begins' => 'arrival', 'ways' => [
+        // A guide who runs, begins on arrival, stays at the end and has two ways.
+        $guide['tour'] = ['along' => 'stay', 'pace' => 'run', 'begins' => 'arrival', 'after' => 'stay', 'ways' => [
             ['stops' => [['line' => 's1', 'at' => [1, 0, 1]]]], ['stops' => [['line' => 'ja1']]]]];
         $guide['dialogue']['lines']['a']['replies'][] = ['text' => '日本語', 'next' => 'ja1'];
         $guide['dialogue']['lines']['ja1'] = ['text' => 'ここです。', 'replies' => [['text' => 'はい', 'end' => 'Tour_done']]];

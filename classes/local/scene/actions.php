@@ -60,7 +60,7 @@ final class actions {
             if (is_array($character) && !$known($character['tour']['along'] ?? null, tours::ALONG)) {
                 $scene['characters'][$i]['tour']['along'] = 'own';
             }
-            foreach (['pace' => tours::PACES, 'begins' => tours::BEGINS] as $key => $names) {
+            foreach (['pace' => tours::PACES, 'begins' => tours::BEGINS, 'after' => tours::AFTER] as $key => $names) {
                 if (is_array($character) && !$known($character['tour'][$key] ?? null, $names)) {
                     unset($scene['characters'][$i]['tour'][$key]);
                 }

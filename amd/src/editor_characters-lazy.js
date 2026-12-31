@@ -102,7 +102,7 @@ const STRINGS = ['editorcharacterai', 'editorcharacterai_help', 'editorcharacter
     'editorstopdo', 'editorstoplook', 'editorstoplookhint', 'editorstoppause',
     'editorgesture_lead',
     'editortour', 'editortour_own', 'editortour_stay', 'editortour_taken', 'editortouradd', 'editortourauto', 'editortourdown',
-    'editortourbegins', 'editortourpace', 'editortourpace_run', 'editortourpace_walk', 'editortourway',
+    'editortourafter', 'editortourbegins', 'editortourpace', 'editortourpace_run', 'editortourpace_walk', 'editortourway',
     'editortourending', 'editortourfull', 'editortournext', 'editortourpick', 'editortourplace', 'editortourremove',
     'editortoursays', 'editortourstands', 'editortourstart', 'editortourstop', 'editortourtask', 'editortourtasktitle',
     'editortourthanks', 'editortourtry', 'editortourtryfrom', 'editortourup', 'editortourvisitors', 'editortourwait',
@@ -2156,25 +2156,28 @@ export const init = (region, model, context, deps) => {
     };
 
     /**
-     * Whether a tour begins as soon as a visitor is in the room.
+     * A tick for something a tour has with one value, or not at all.
      *
      * @param {Object} c The person.
+     * @param {string} key The tour's key.
+     * @param {string} value Its value.
+     * @param {string} title
      * @returns {HTMLElement}
      */
-    const tourBegins = (c) => {
-        const begins = document.createElement('input');
-        begins.type = 'checkbox';
-        begins.className = 'form-check-input';
-        begins.checked = c.tour.begins === 'arrival';
-        begins.dataset.key = `${c.id}|tour|begins`;
-        begins.addEventListener('change', () => tour(c.id, (x) => {
-            if (begins.checked) {
-                x.tour.begins = 'arrival';
+    const tourTick = (c, key, value, title) => {
+        const tick = document.createElement('input');
+        tick.type = 'checkbox';
+        tick.className = 'form-check-input';
+        tick.checked = c.tour[key] === value;
+        tick.dataset.key = `${c.id}|tour|${key}`;
+        tick.addEventListener('change', () => tour(c.id, (x) => {
+            if (tick.checked) {
+                x.tour[key] = value;
             } else {
-                delete x.tour.begins;
+                delete x.tour[key];
             }
         }));
-        return field(str.editortourbegins, begins);
+        return field(title, tick);
     };
 
     /**
@@ -2238,7 +2241,8 @@ export const init = (region, model, context, deps) => {
             const list = document.createElement('ol');
             list.className = 'list-unstyled mb-1';
             rows.forEach((row, i) => list.append(stopOf(c, i, rows)));
-            box.append(field(str.editortourvisitors, along), ...(c.tour.along === 'own' ? [] : [tourPace(c)]), tourBegins(c));
+            box.append(field(str.editortourvisitors, along), ...(c.tour.along === 'own' ? [] : [tourPace(c)]),
+                tourTick(c, 'begins', 'arrival', str.editortourbegins), tourTick(c, 'after', 'stay', str.editortourafter));
             const d = normalise(c.dialogue);
             if ((d.lines[d.start].replies || []).length > MAX_REPLIES) {
                 box.append(tooMany());

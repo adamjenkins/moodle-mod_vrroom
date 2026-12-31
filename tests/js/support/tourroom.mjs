@@ -106,6 +106,7 @@ const room = async(change = {}) => {
     let fades = 0;
     const busy = {on: false};
     const lost = {on: false};
+    const live = {on: false};
     const findPath = (from, to) => (lost.on ? null : controls.findPathBetween(from, to));
     const sight = createOpenBetween(THREE, () => solids, () => []);
     const showing = createShowing({canStand: (q) => controls.canStand(q), sight: sight,
@@ -139,6 +140,7 @@ const room = async(change = {}) => {
             }
         },
         guidance: () => ({scenes: [], graph: {}, done: () => false, gone: () => false}),
+        floorAt: (x, z, y) => controls.floorAt(x, z, y), live: () => live.on,
         tour: {may: change.may || (() => true), busy: () => busy.on, ride: ride, showing: showing, question: change.question || (() => null), ask: change.ask || noop,
             ...(change.greet ? {greet: change.greet(controls, recorded)} : {}),
             onChange: (state) => {
@@ -147,11 +149,11 @@ const room = async(change = {}) => {
     const {replies} = page.bubble();
     const lines = {...LINES, ...change.lines};
     c.setRoom(new THREE.Group(), {id: 'gallery', zones: [], interactables: PICTURES, ...change.scene,
-        characters: [{...GUIDE, dialogue: {start: 'hello', lines: lines},
+        characters: [{...GUIDE, ...change.guide, dialogue: {start: 'hello', lines: lines},
             tour: {along: change.along || 'taken', ...(change.ways ? {ways: change.ways} : {stops: change.stops || GUIDE.tour.stops}),
                 ...change.how}}].concat(change.others || [])});
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const api = {c, lost, controls, did, ride, recorded, facts, busy, canvas, bar: () => bar, fades: () => fades,
+    const api = {c, lost, live, controls, did, ride, recorded, facts, busy, canvas, bar: () => bar, fades: () => fades,
         guide: () => c.state()[0], tour: () => c.tour.state(),
         labels: () => replies.children.map((b) => b.textContent.replace(/^\d+\. /, '')),
         choose: (label) => {
