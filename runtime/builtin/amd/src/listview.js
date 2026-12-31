@@ -564,7 +564,7 @@ const isUsed = (item, usable) => item.kind === 'grabbable' || !!item.button || u
  * @param {Set} usable Ids the tasks ask for.
  * @returns {Object}
  */
-const itemContext = (item, scene, hidden, usable) => {
+const itemContext = (item, scene, hidden, usable) => { // eslint-disable-line complexity
     const content = item.content || {};
     const slot = questionSlot(item, content);
     const mediaurl = fileUrl(item, 'media');

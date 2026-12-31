@@ -42,8 +42,8 @@ const buttonOf = (text, press) => {
 /**
  * @param {HTMLElement} listview
  * @param {Object[]} scenes The activity's rooms.
- * @param {Object} env {graph, events(), record(event, scene) → its status, locked(id), showLocked(id), hidden(id), resets(), said(text),
- *     paintings (handwork.js createPaintings(), or null)}
+ * @param {Object} env {graph, events(), record(event, scene) → its status, locked(id), showLocked(id), hidden(id), resets(),
+ *     said(text), paintings (handwork.js createPaintings(), or null)}
  * @returns {Promise} {update()}
  */
 export const buildListTools = (listview, scenes, env) => getStrings(Object.values(WORDS).map((key) => ({key: key,
@@ -129,7 +129,7 @@ export const buildListTools = (listview, scenes, env) => getStrings(Object.value
         let now = null;
         const nameOf = (thing) => plainText(thing.text || (items(room.scene).find((item) => item.id === thing.object) || {}).name
             || thing.object);
-        const next = () => {
+        const come = () => {
             now = run.send();
             const {n, of, right, take: wanted} = run.now();
             word.textContent = now ? nameOf(now) : '';
@@ -138,7 +138,7 @@ export const buildListTools = (listview, scenes, env) => getStrings(Object.value
         const start = () => {
             const first = buttonOf(called('start', lane.name), () => {
                 run.start();
-                next();
+                come();
                 play();
                 buttons.querySelector('button').focus();
             });
@@ -147,12 +147,12 @@ export const buildListTools = (listview, scenes, env) => getStrings(Object.value
         };
         const answer = (how) => {
             if (run.answer(how) === 'done') {
-                next();
+                come();
                 start();
                 buttons.querySelector('button').focus();
                 return;
             }
-            next();
+            come();
         };
         const play = () => {
             const strikers = inRoom(room).filter((tool) => ['strike', 'touch'].includes(tool.spec.does));

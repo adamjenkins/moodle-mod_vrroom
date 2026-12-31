@@ -51,6 +51,29 @@ const MIXES = 0.35;
 const COMPONENT = 'vrroomruntime_builtin';
 
 /**
+ * The picture as a file.
+ *
+ * @param {HTMLElement} button The button that was pressed.
+ * @param {string} as png, a4 or a3
+ * @param {Object} studio
+ * @param {Promise|null} about {title, by}: written under it.
+ * @param {HTMLElement} live Where it is said that it went wrong.
+ * @returns {Promise}
+ */
+const keep = async(button, as, studio, about, live) => {
+    button.disabled = true;
+    try {
+        await savePicture(studio.size, studio.strokes(), as, studio.spec.name, await about);
+    } catch (error) {
+        live.textContent = String(error.message || error);
+    }
+    button.disabled = false;
+};
+
+// It is finished. (What cannot be kept is said.)
+const finishIt = (studio) => studio.finish().catch(Notification.exception);
+
+/**
  * The words of the bar.
  *
  * @param {Object} studio canvasstore-lazy.js createStudio()
@@ -274,7 +297,7 @@ export const openFlat = (root, studio, env) => contextOf(studio)
                 studio.clear();
             },
             finish: () => {
-                studio.finish().catch(Notification.exception);
+                finishIt(studio);
                 live.textContent = find('finished').textContent;
             },
             picture: () => find('model').classList.toggle('d-none'),
@@ -298,16 +321,7 @@ export const openFlat = (root, studio, env) => contextOf(studio)
             } else if (well) {
                 mixIn(Number(well));
             } else if (as) {
-                button.disabled = true;
-                const named = find('named').checked;
-                (named ? env.about() : Promise.resolve(null))
-                    .then((about) => savePicture(studio.size, studio.strokes(), as, studio.spec.name, about))
-                    .catch((error) => {
-                        live.textContent = String(error.message || error);
-                    }).then(() => {
-                        button.disabled = false;
-                        return undefined;
-                    }).catch(() => undefined);
+                keep(button, as, studio, find('named').checked ? env.about() : null, live);
             } else if (action && actions[action]) {
                 actions[action]();
             }

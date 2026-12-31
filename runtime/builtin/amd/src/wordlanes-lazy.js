@@ -281,7 +281,8 @@ export const createWordLanes = (THREE, env) => {
             lanes = lanesOf(doc).map((spec) => {
                 const lane = {spec: spec, group: new THREE.Group(), coming: [], wait: 0, board: null, text: '',
                     end: new THREE.Vector3(...spec.at), ahead: new THREE.Vector3(-Math.sin(spec.turn * DEG), 0,
-                        -Math.cos(spec.turn * DEG)), right: new THREE.Vector3(Math.cos(spec.turn * DEG), 0, -Math.sin(spec.turn * DEG)),
+                        -Math.cos(spec.turn * DEG)),
+                    right: new THREE.Vector3(Math.cos(spec.turn * DEG), 0, -Math.sin(spec.turn * DEG)),
                     run: createLaneRun(spec, {random: Math.random, tell: (ending) => env.tell(`${spec.id}-${ending}`)})};
                 // The board is struck, or clicked, to start.
                 lane.start = {object: null, contacts: new Map(), reach: 0.05, gone: false, strike: () => {
@@ -358,7 +359,7 @@ export const createWordLanes = (THREE, env) => {
             }
         },
 
-        /** @returns {boolean} Whether one is within reach of a click. */
+        // Returns Whether one is within reach of a click.
         near: (target) => target.left <= REACH,
 
         /** @returns {boolean} Whether a lane is on. */

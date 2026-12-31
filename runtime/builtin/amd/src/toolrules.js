@@ -127,8 +127,8 @@ const TAKE_USUAL = 10;
  * The lanes of a room, read.
  *
  * @param {Object} scene
- * @returns {Object[]} [{id, name, at, turn (degrees), begins, from, apart, pass, sound, wrong, things: [{text, object, mark, side}],
- *     rounds: [{take, every, speed}]}]
+ * @returns {Object[]} [{id, name, at, turn (degrees), begins, from, apart, pass, sound, wrong,
+ *     things: [{text, object, mark, side}], rounds: [{take, every, speed}]}]
  */
 export const lanesOf = (scene) => list(scene && scene.lanes).filter((lane) => isMap(lane) && lane.id).map((lane) => {
     const every = number(lane.every, LANE.every);
@@ -158,8 +158,8 @@ export const lanesOf = (scene) => list(scene && scene.lanes).filter((lane) => is
  * A canvas, read.
  *
  * @param {Object} item
- * @returns {Object|null} {id, name, width, height (m), surface, ground, stand, picture (address or ''), brushes, paints (null: all),
- *     keeps, marks}
+ * @returns {Object|null} {id, name, width, height (m), surface, ground, stand, picture (address or ''), brushes,
+ *     paints (null: all), keeps, marks}
  */
 export const canvasSpec = (item) => (!item || item.kind !== 'canvas' ? null : {
     id: String(item.id),
@@ -203,7 +203,8 @@ export const itemEvents = (item) => {
  * @param {Object} lane One of lanesOf().
  * @returns {string[]}
  */
-export const laneEvents = (lane) => ['started', 'done', 'hit', 'wrong', 'missed', ...lane.rounds.map((round, i) => `round-${i + 1}`)]
+export const laneEvents = (lane) => ['started', 'done', 'hit', 'wrong', 'missed',
+    ...lane.rounds.map((round, i) => `round-${i + 1}`)]
     .map((ending) => `${lane.id}-${ending}`);
 
 /**

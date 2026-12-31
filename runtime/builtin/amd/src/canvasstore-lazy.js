@@ -51,8 +51,8 @@ const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 /**
  * @param {Object} spec toolrules.js canvasSpec()
  * @param {Object} env {most (pixels), open() → Promise of {width, height, strokes (JSON), finished}, or null where nothing is kept,
- *     keep(from, json, finished) → Promise of {kept}, has(ending), tell(ending), full() (no more fits on it), failed() (it could not
- *     be kept: it is tried again)}
+ *     keep(from, json, finished) → Promise of {kept}, has(ending), tell(ending), full() (no more fits on it), failed() (it could
+ *     not be kept: it is tried again)}
  * @returns {Object}
  */
 export const createStudio = (spec, env) => {
@@ -240,7 +240,7 @@ export const createStudio = (spec, env) => {
         /** @returns {number} The same as a share of its slider. */
         share: () => clamp(Math.log(sizes[settings.brush] / LEAST) / Math.log(MOST / LEAST), 0, 1),
 
-        /** Put a paint into a mixing place, or take what is in it. */
+        // Put a paint into a mixing place, or take what is in it.
         well(i, colour) {
             settings.wells[i] = colour;
             told('settings');
@@ -270,7 +270,7 @@ export const createStudio = (spec, env) => {
             return true;
         },
 
-        /** It goes on. */
+        // It goes on.
         go(x, y, q, a = 45) {
             if (!live) {
                 return;

@@ -30,6 +30,17 @@ import {savePicture} from 'vrroomruntime_builtin/canvasexport-lazy';
 /** @var {number} The longest side of the small picture, in pixels. */
 const SMALL = 640;
 
+// Save one as a file.
+const keep = async(button, size, strokes, title, named) => {
+    button.disabled = true;
+    try {
+        await savePicture(size, strokes, button.dataset.as, title, named);
+    } catch (error) {
+        Notification.exception(error);
+    }
+    button.disabled = false;
+};
+
 /**
  * Draw one.
  *
@@ -49,12 +60,7 @@ const show = (entry) => Promise.resolve(Ajax.call([{methodname: 'mod_vrroom_get_
         button.disabled = false;
         button.addEventListener('click', () => {
             const named = entry.querySelector('[data-region="vrroom-painting-named"]').checked;
-            button.disabled = true;
-            savePicture(size, strokes, button.dataset.as, answer.title, named ? {title: answer.title, by: answer.by} : null)
-                .catch(Notification.exception).then(() => {
-                    button.disabled = false;
-                    return undefined;
-                }).catch(() => undefined);
+            keep(button, size, strokes, answer.title, named ? {title: answer.title, by: answer.by} : null);
         });
     });
     return undefined;

@@ -72,7 +72,8 @@ const captionOf = (title, by, width) => {
  * A PDF of one page.
  *
  * @param {number[]} page Width and height in millimetres.
- * @param {Object[]} pictures [{bytes (Uint8Array, JPEG), width, height (pixels), at: [x, y, width, height] in mm from the lower left}]
+ * @param {Object[]} pictures [{bytes (Uint8Array, JPEG), width, height (pixels), at: [x, y, width, height] in mm from the
+ *     lower left}]
  * @returns {Blob}
  */
 export const pdfOf = (page, pictures) => {
@@ -102,10 +103,12 @@ export const pdfOf = (page, pictures) => {
     add(new Uint8Array([37, 226, 227, 207, 211, 10]));
     object(1, '<< /Type /Catalog /Pages 2 0 R >>');
     object(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
-    object(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pt(page[0])} ${pt(page[1])}] /Contents 4 0 R /Resources << /XObject << `
+    object(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pt(page[0])} ${pt(page[1])}] /Contents 4 0 R /Resources << `
+        + `/XObject << `
         + `${pictures.map((picture, i) => `/P${i} ${5 + i} 0 R`).join(' ')} >> >> >>`);
     object(4, `<< /Length ${draws.length} >>`, draws);
-    pictures.forEach(({bytes, width, height}, i) => object(5 + i, `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height}`
+    pictures.forEach(({bytes, width, height}, i) => object(5 + i, `<< /Type /XObject /Subtype /Image /Width ${width} `
+        + `/Height ${height}`
         + ` /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bytes.length} >>`, bytes));
     const table = length;
     add(`xref\n0 ${starts.length}\n0000000000 65535 f \n`);

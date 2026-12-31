@@ -1303,7 +1303,8 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
     const triggerOf = (entry) => {
         const pad = entry.source.gamepad;
         const button = pad && !entry.source.hand ? pad.buttons[0] : null;
-        return button ? button.value : (entry.selecting ? 0.5 : 0);
+        const pinch = entry.selecting ? 0.5 : 0;
+        return button ? button.value : pinch;
     };
 
     // Something of the room that a hand can take, or work: a squeeze there is for that.
@@ -1316,7 +1317,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         return isLoose(object);
     };
 
-    const onGrab = (entry) => {
+    const onGrab = (entry) => { // eslint-disable-line complexity
         if (disposed || !entry.source || entry.grabbed || entry.handling) {
             return;
         }

@@ -73,7 +73,7 @@ const VIEW = {aside: 0.3, down: 0.3, ahead: 0.62, lean: [38, -14]};
  *     words: {taken, put, putdown}, elsewhere() → [] targets of the lanes, other(side) → whether the hand has a brush}
  * @returns {Object}
  */
-export const createHandTools = (THREE, env) => { // eslint-disable-line max-statements
+export const createHandTools = (THREE, env) => {
     const asked = askedBy(env.graph, env.scenes);
     let sceneid = '';
     let tools = [];
@@ -816,7 +816,8 @@ export const createHandTools = (THREE, env) => { // eslint-disable-line max-stat
             rounds = env.resets();
             const items = Array.isArray(doc.interactables) ? doc.interactables : [];
             tools = items.map((item) => ({spec: toolSpec(item), scene: item.broughtfrom || sceneid, from: item.broughtfrom || ''}))
-                .filter((one) => one.spec).map((one) => Object.assign(one, {held: false, gone: true, side: '', holder: '', home: null}));
+                .filter((one) => one.spec).map((one) => Object.assign(one, {held: false, gone: true, side: '', holder: '',
+                    home: null}));
             struck = items.map((item) => struckSpec(item)).filter(Boolean).map((spec) => ({spec: spec, unseen: spec.unseen,
                 object: env.objectOf(spec.id), contacts: new Map(), gone: spec.gone && has(`${spec.id}-hit`), found: false,
                 shown: false}));
@@ -966,13 +967,13 @@ export const createHandTools = (THREE, env) => { // eslint-disable-line max-stat
             return mine.length === 1 && api.put(mine[0].spec.id);
         },
 
-        /** @returns {boolean} Whether a thing is a tool that is in a hand. */
+        // Returns Whether a thing is a tool that is in a hand.
         isHeld: (id) => !!find(id) && find(id).held,
 
         /** @returns {boolean} Whether only one hand is there. */
         alone: isAlone,
 
-        /** @returns {boolean} Whether one of the tools in the hands is for what comes along a lane. */
+        // Returns Whether one of the tools in the hands is for what comes along a lane.
         fits: (thing) => !thing.mark || held().some((tool) => !tool.spec.marks.length || tool.spec.marks.includes(thing.mark)),
 
         /** Before a lane starts: with no tool for it in a hand, those that lie in the room are taken. */
@@ -988,7 +989,7 @@ export const createHandTools = (THREE, env) => { // eslint-disable-line max-stat
         strikers: () => held().filter((tool) => ['strike', 'touch'].includes(tool.spec.does))
             .map((tool) => ({id: tool.spec.id, name: tool.spec.name})),
 
-        /** @returns {boolean} Whether a hand holds a tool. */
+        // Returns Whether a hand holds a tool.
         holds: (side) => !!inUse(side, isAlone()),
 
         /** @returns {Object|null} toolSpec() of the tool in use on a screen. */

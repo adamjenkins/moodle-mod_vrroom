@@ -70,13 +70,14 @@ const BUTTON = {y: 424, s: 72, apart: 83};
 
 /**
  * @param {Object} THREE three.js namespace.
- * @param {Object} env {renderer, root(), faceOf(id) → the group in the canvas's middle or null, studioOf(item) → canvasstore-lazy.js
+ * @param {Object} env {renderer, root(), faceOf(id) → the group in the canvas's middle or null, studioOf(item) →
+ *     canvasstore-lazy.js
  *     createStudio(), hidden(id), headset(), pose() (xrinput.js getPose()), pulse(holder, strength, ms), hideGrip(holder, whether),
  *     covered(), hasTool(side), camera, targets() (what stops a ray of the pointer), said(text), open(id) (the close-up),
  *     paused(), words: {kept, sure}}
  * @returns {Object}
  */
-export const createCanvasRoom = (THREE, env) => { // eslint-disable-line max-statements
+export const createCanvasRoom = (THREE, env) => {
     let sets = [];
     // The brush in the hand: {set, side, hand, mesh}
     let held = null;
@@ -258,7 +259,8 @@ export const createCanvasRoom = (THREE, env) => { // eslint-disable-line max-sta
             // Lying side by side, the tips towards the canvas.
             group.position.set(-across / 2 + (i + 0.5) * across / all.length, name === 'spray' ? 0.13 : 0.006, 0.01);
             // (A finger or a ray meets the thing round it more easily than a thin stick.)
-            const catcher = new THREE.Mesh(new THREE.BoxGeometry(across / all.length * 0.9, 0.04, 0.2), new THREE.MeshBasicMaterial());
+            const catcher = new THREE.Mesh(new THREE.BoxGeometry(across / all.length * 0.9, 0.04, 0.2),
+            new THREE.MeshBasicMaterial());
             catcher.visible = true;
             catcher.material.colorWrite = false;
             catcher.material.depthWrite = false;
@@ -493,13 +495,7 @@ export const createCanvasRoom = (THREE, env) => { // eslint-disable-line max-sta
         return '';
     };
 
-    /**
-     * Something of a canvas is chosen, by a click or a trigger.
-     *
-     * @param {Object} met meets()
-     * @param {string} side The hand; '' on a screen.
-     * @returns {boolean}
-     */
+    // Something of a canvas is chosen, by a click or a trigger (what meets() found; the hand, '' on a screen).
     const choose = ({set, hit}, side) => {
         const {studio} = set;
         if (hit.object === set.mesh) {
@@ -794,10 +790,10 @@ export const createCanvasRoom = (THREE, env) => { // eslint-disable-line max-sta
             return false;
         },
 
-        /** @returns {boolean} Whether a hand has a brush or the palette. */
+        // Returns Whether a hand has a brush or the palette.
         inHand: (side) => !!held && (held.side === side || held.set.palette.mesh.parent !== held.set.face),
 
-        /** @returns {boolean} Whether a hand has a brush. */
+        // Returns Whether a hand has a brush.
         holds: (side) => !!held && held.side === side,
 
         /**
@@ -815,7 +811,7 @@ export const createCanvasRoom = (THREE, env) => { // eslint-disable-line max-sta
             return !!met && isFree(met) && choose(met, '');
         },
 
-        /** @returns {boolean} Whether a drag from there paints. */
+        // Returns Whether a drag from there paints.
         canSlide(ndc) {
             if (!sets.length) {
                 return false;

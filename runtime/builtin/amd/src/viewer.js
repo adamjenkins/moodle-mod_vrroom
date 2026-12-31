@@ -1483,7 +1483,8 @@ const run = (p) => { // eslint-disable-line complexity
         isShown: isShown,
         targets: () => current.handle.pickTargets(),
         things: () => Array.from(current.handle.items.values()).filter((record) => record.group && record.group.visible
-            && !(handwork && handwork.isHeld(record.item.id)) && !(record.item.physics && record.item.physics.plate) && !sceneryNow().includes(record.item.id))
+            && !(handwork && handwork.isHeld(record.item.id))
+            && !(record.item.physics && record.item.physics.plate) && !sceneryNow().includes(record.item.id))
             .map((record) => ({object: record.group, item: record.item})),
         isWanted: (item) => usesOf(session.graph, session.getState()).isWanted(item),
         isIdle: (item) => usesOf(session.graph, session.getState()).isIdle(item),
@@ -3101,7 +3102,7 @@ const run = (p) => { // eslint-disable-line complexity
             getString(dir === 'up' ? 'stairsup' : 'stairsdown', 'vrroomruntime_builtin').then((text) => announce(root, text))
                 .catch((e) => Log.debug(e));
         },
-        onClick: (ndc) => {
+        onClick: (ndc) => { // eslint-disable-line complexity
             // Whatever walk was under way, the next one is the visitor's own.
             ledwalk = false;
             leadfollow.stop();
@@ -5510,8 +5511,8 @@ const run = (p) => { // eslint-disable-line complexity
             // A tool or a brush is taken, and put down, by closing the hand once.
             onTool: (entry, object, free) => {
                 const found = object ? current.handle.findPickable(object) : null;
-                return !!handwork && !switching && !cutscene.playing() && handwork.squeeze(entry.holder, entry.side, entry.controller,
-                    found && found.kind === 'interactable' ? String(found.id) : null, free);
+                return !!handwork && !switching && !cutscene.playing() && handwork.squeeze(entry.holder, entry.side,
+                    entry.controller, found && found.kind === 'interactable' ? String(found.id) : null, free);
             },
             // A button that is pointed at shows it, and so does the name of somebody.
             onPoint: (objects) => [xrtalk, xrpanels, xrbag, xrmenu, xrtools, characters].forEach(
@@ -6248,7 +6249,7 @@ const run = (p) => { // eslint-disable-line complexity
         },
         paused: () => !!switching || cutscene.playing(),
         attemptid: session.preview ? 0 : Number(config.attemptid) || 0,
-        small: toheadset() || isPhone(),
+        small: p.toheadset() || isPhone(),
         fileUrl: (item) => (typeof item.file === 'string' ? item.file : (item.file || {}).url),
         stage: root,
         use: (id) => activate(findItem(id)),

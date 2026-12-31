@@ -154,8 +154,8 @@ const setThree = (object, key, axis, raw, far) => {
  *
  * @param {Object} scene The room.
  * @param {Object} object The thing (changed).
- * @param {string} path add | remove | keeps | hand | does | kind | from.<0-2> | to.<0-2> | grip.<0-2> | turn.<0-2> | radius | angle |
- *     far | on.<id> | marks | speed | rub | for | buzz | sound | wrong
+ * @param {string} path add | remove | keeps | hand | does | kind | from.<0-2> | to.<0-2> | grip.<0-2> | turn.<0-2> | radius |
+ *     angle | far | on.<id> | marks | speed | rub | for | buzz | sound | wrong
  * @param {*} raw The value.
  * @returns {boolean} False when the value is not usable (nothing changes)
  */
@@ -493,8 +493,8 @@ export const settleTools = (doc) => {
  *
  * @param {Object} scene The room.
  * @param {Object} say What each is called, by its ending without a number: {hit, wrong, taken, put, 'struck-hit', 'hit-left',
- *     'hit-right', 'struck-wrong', started, done, 'lane-hit', 'lane-wrong', missed, round, begun, strokes, finished}: with {$a} for a
- *     name (round and strokes: {$a->name} and {$a->n})
+ *     'hit-right', 'struck-wrong', started, done, 'lane-hit', 'lane-wrong', missed, round, begun, strokes, finished}: with {$a} for
+ *     a name (round and strokes: {$a->name} and {$a->n})
  * @returns {Object[]} [{value, label}]
  */
 export const toolTargets = (scene, say) => {
@@ -510,7 +510,8 @@ export const toolTargets = (scene, say) => {
 };
 
 const makers = ({field, option}, str, type) => {
-    const at = (path, label, extra) => field(`${type}-${path.replace(/[^A-Za-z0-9]+/g, '-')}`, label, `${type}.${path}`, type, extra);
+    const at = (path, label, extra) => field(`${type}-${path.replace(/[^A-Za-z0-9]+/g, '-')}`, label, `${type}.${path}`, type,
+        extra);
     return {
         at: at,
         title: (path, label, buttons) => at(path, label, {isheading: true, buttons: buttons.map(([name, text, pick]) => ({

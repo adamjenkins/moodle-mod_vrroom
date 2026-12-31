@@ -93,18 +93,15 @@ const shade = (rgb, by, alpha) => {
 
 // A number between 0 and 1 for each cell of a net: the tooth of the ground.
 const cell = (x, y) => {
-    let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    const far = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+    return far - Math.floor(far);
 };
 
 /** How each surface is woven: [how deep its grain is, whether it is woven in threads]. */
 const GRAINS = {canvas: [0.05, true], paper: [0.022, false], board: [0.008, false]};
 
-/**
- * What the brushes do. Each: start(pen) makes what it needs from the stroke's own chance; go(pen, a, b) paints from one place to the
- * next ({x, y, q (pressure 0 to 1), a (angle in radians)}, in tenths of a millimetre).
- */
+// What the brushes do. Each: start(pen) makes what it needs from the stroke's own chance; go(pen, a, b) paints from one place to
+// the next ({x, y, q (pressure 0 to 1), a (angle in radians)}, in tenths of a millimetre).
 const bristles = (pen, count, spread) => Array.from({length: count}, (_, i) => spread(i, count)).map(([u, v, wide]) => ({u: u, v: v,
     wide: wide, tone: (pen.chance() - 0.5) * 2, wet: pen.chance()}));
 
@@ -331,7 +328,8 @@ const HOW = {
         }),
     },
     chalk: {
-        go: (pen, a, b) => steps(pen, a, b, pen.size * 0.1, (at) => grains(pen, at, pen.half * (0.8 + 0.2 * at.q), 24, pen.tooth * 1.5,
+        go: (pen, a, b) => steps(pen, a, b, pen.size * 0.1, (at) => grains(pen, at,
+            pen.half * (0.8 + 0.2 * at.q), 24, pen.tooth * 1.5,
             0.55 + 0.35 * pen.thick, 0.32 + 0.38 * at.q)),
     },
     // Clear ink from a slanted felt tip: even, and darker where it goes twice.
@@ -458,7 +456,7 @@ export const createPainting = (spec, most) => {
         const rgb = rgbOf(spec.ground);
         for (let x = 0; x < cells; x++) {
             for (let y = 0; y < cells; y++) {
-                const thread = woven ? ((x + y) % 2 ? 0.5 : -0.5) : 0;
+                const thread = woven ? (x + y) % 2 - 0.5 : 0;
                 to.fillStyle = shade(rgb, (cell(x, y) - 0.5 + thread) * deep, 1);
                 to.fillRect(x * px, y * px, px, px);
             }
@@ -480,7 +478,8 @@ export const createPainting = (spec, most) => {
 
     const penOf = (stroke) => {
         const made = {ctx: ctx, scale: scale, how: HOW[stroke.b] || HOW.round, rgb: rgbOf(stroke.c), size: stroke.s,
-            half: stroke.s / 2, thick: stroke.t / 100, chance: random(stroke.w), tooth: tooth, least: 0.6 / scale, left: 0, last: null,
+            half: stroke.s / 2, thick: stroke.t / 100, chance: random(stroke.w), tooth: tooth, least: 0.6 / scale, left: 0,
+            last: null,
             hairs: [], ground: groundPattern};
         if (made.how.start) {
             made.how.start(made);
@@ -532,15 +531,15 @@ export const createPainting = (spec, most) => {
             strokes.slice(from ? from.count : 0).forEach(paint);
         },
 
-        /** A stroke begins: {b, c, s, t, w}. */
+        // A stroke begins: {b, c, s, t, w}.
         begin(stroke) {
             pen = penOf(stroke);
         },
 
-        /** It goes on to {x, y, q, a}. */
+        // It goes on to {x, y, q, a}.
         go: (to) => pen && go(to),
 
-        /** It ends; so many strokes are there now. */
+        // It ends; so many strokes are there now.
         end(count) {
             pen = null;
             if (count % KEEP_EVERY === 0) {

@@ -26,7 +26,7 @@ import Ajax from 'core/ajax';
 import Log from 'core/log';
 import {getStrings} from 'core/str';
 import {askedBy} from 'vrroomruntime_builtin/handlesteps';
-import {canvasSpec, hasCanvas, hasTools} from 'vrroomruntime_builtin/toolrules';
+import {canvasSpec, hasCanvas, hasTools, lanesOf} from 'vrroomruntime_builtin/toolrules';
 import {plainText} from 'vrroomruntime_builtin/util';
 
 /** The words that are said, or stand on a button. */
@@ -54,12 +54,13 @@ const call = (methodname, args) => Promise.resolve(Ajax.call([{methodname: metho
 /**
  * The canvases of an activity and what is painted on them; the room, the close-up and the list view share them.
  *
- * @param {Object} env {root, graph, scenes, attemptid (0: nothing is kept), small, events(), record(event, scene), locked, showLocked,
- *     said(text), fileUrl(item) → address}
+ * @param {Object} env {root, graph, scenes, attemptid (0: nothing is kept), small, events(), record(event, scene), locked,
+ *     showLocked, said(text), fileUrl(item) → address}
  * @returns {Object} {ready() → Promise, of(scene, item) → createStudio() (once it is ready), open(scene, item) → Promise, isOpen(),
  *     flush(), close(), words}
  */
 export const createPaintings = (env) => {
+    const reload = (studio) => studio.load().catch((error) => Log.debug(error));
     const asked = askedBy(env.graph, env.scenes);
     const studios = new Map();
     const words = Object.fromEntries(Object.keys(WORDS).map((key) => [key, '']));
@@ -139,13 +140,17 @@ export const createPaintings = (env) => {
                 return Promise.resolve();
             }
             opening = true;
+            // Whose it is, once all of it is kept.
+            const about = async(studio) => {
+                await studio.flush();
+                return studio.id ? call('mod_vrroom_get_painting', {paintingid: studio.id}) : {title: studio.spec.name, by: ''};
+            };
             return Promise.all([fetched('canvasflat-lazy'), ready()]).then(([module]) => {
                 const studio = of(sceneid, item);
-                // (What was there before must be on it before one paints: load() is under way, or is tried again.)
-                studio.load().catch((error) => Log.debug(error));
+                // (What was there before must be on it before one paints: it is under way, or is tried again.)
+                reload(studio);
                 return module.openFlat(env.root, studio, {
-                    about: () => studio.flush().then(() => (studio.id ? call('mod_vrroom_get_painting', {paintingid: studio.id})
-                        : {title: studio.spec.name, by: ''})),
+                    about: () => about(studio),
                     said: env.said,
                     closed: () => {
                         flat = null;
@@ -174,8 +179,8 @@ export const createPaintings = (env) => {
 
 /**
  * @param {Object} THREE three.js namespace.
- * @param {Object} env What handtools-lazy.js, wordlanes-lazy.js and canvasroom-lazy.js ask for, with attemptid, small, fileUrl(item),
- *     stage (the activity's root), use(id) (as a click on a thing does)
+ * @param {Object} env What handtools-lazy.js, wordlanes-lazy.js and canvasroom-lazy.js ask for, with attemptid, small,
+ *     fileUrl(item), stage (the activity's root), use(id) (as a click on a thing does)
  * @returns {Object}
  */
 export const createHandwork = (THREE, env) => {
@@ -198,12 +203,12 @@ export const createHandwork = (THREE, env) => {
         return Promise.all([
             getStrings(Object.values(WORDS).map((key) => ({key: key, component: 'vrroomruntime_builtin'}))),
             withtools ? fetched('handtools-lazy') : null,
-            withtools && scenes.some((scene) => Array.isArray(scene.lanes) && scene.lanes.length) ? fetched('wordlanes-lazy') : null,
+            withtools && scenes.some((scene) => lanesOf(scene).length) ? fetched('wordlanes-lazy') : null,
             paintings ? fetched('canvasroom-lazy') : null,
             paintings ? paintings.ready() : null,
         ]).then(([texts, toolmodule, lanemodule, canvasmodule]) => {
             if (stopped) {
-                return;
+                return undefined;
             }
             Object.keys(WORDS).forEach((key, i) => {
                 words[key] = texts[i];
@@ -233,6 +238,7 @@ export const createHandwork = (THREE, env) => {
             if (doc) {
                 enterAll();
             }
+            return undefined;
         }).catch((error) => {
             Log.debug(error);
         });
@@ -292,7 +298,7 @@ export const createHandwork = (THREE, env) => {
             return !!tools && tools.click(String(item.id), byhand);
         },
 
-        /** The close-up of a canvas. */
+        // The close-up of a canvas.
         openCanvas(id) {
             const item = (doc.interactables || []).find((one) => String(one.id) === String(id));
             if (item) {
@@ -300,7 +306,7 @@ export const createHandwork = (THREE, env) => {
             }
         },
 
-        /** @returns {boolean} Whether a thing is in a hand as a tool. */
+        // Returns Whether a thing is in a hand as a tool.
         isHeld: (id) => !!tools && tools.isHeld(String(id)),
 
         /** @returns {boolean} Whether the close-up of a canvas is open. */

@@ -1811,7 +1811,8 @@ const start = (container, model, context, str) => {
     };
     /**
      * A button of a ride's way: add or take out a point, or put one (or where one gets off) where the teacher clicks in the room.
-     * Or one of a handle, of a thing in the hand, a tool, or of the room's gestures, shadow play or lanes (its name begins with what it is of):
+     * Or one of a handle, of a thing in the hand, a tool, or of the room's gestures, shadow play or lanes (its name
+     * begins with what it is of):
      * add or take out a stop, what changes with it, a movement or a gesture.
      *
      * @param {HTMLElement} button
