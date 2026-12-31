@@ -62,7 +62,7 @@ const MARKED = 700;
 const WALL_EVERY = 150;
 
 /** Where the tools hang before the view: to the side, down and ahead (m); and how they lean (degrees). */
-const VIEW = {aside: 0.3, down: 0.3, ahead: 0.62, lean: [38, -14]};
+const VIEW = {aside: 0.4, down: 0.42, ahead: 0.72, lean: [12, -12]};
 
 /**
  * @param {Object} THREE three.js namespace.

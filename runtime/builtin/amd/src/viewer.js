@@ -7088,6 +7088,8 @@ const run = (p) => { // eslint-disable-line complexity
     // on a Behat site or where config.php sets $CFG->vrroomtesthooks), as it can act for the visitor and read others.
     root.dataset.vrroomReady = '3d';
     const testHooks = () => ({
+        // The room as three.js has it.
+        scene3: () => scene3,
         // The person menu (personview.js): its state, an action as its button does it, a head's place in the page.
         people: () => (personview ? personview.testState() : null),
         // A headset's talk (xrtalk.js): its buttons, and where a point of the room is for one who holds a controller.

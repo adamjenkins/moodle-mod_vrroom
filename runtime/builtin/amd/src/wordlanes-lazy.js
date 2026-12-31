@@ -53,7 +53,7 @@ const ONE_HAND = 1.5;
 const PAUSE = 2;
 
 /** @var {number} How high a word's card is (m), and how large a thing. */
-const CARD = 0.16;
+const CARD = 0.21;
 const THING = 0.3;
 
 /** @var {number} The visitor stands in the lane when they are so near to its place (m). */

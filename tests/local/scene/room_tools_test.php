@@ -40,7 +40,8 @@ final class room_tools_test extends \advanced_testcase {
             'size' => [0.1, 0.6, 0.1], 'position' => [1, 1, 0], 'rotation' => [0, 0, 0],
             'tool' => ['hand' => 'left', 'stays' => true, 'does' => 'strike', 'marks' => ['verb'], 'speed' => 0.8]], $stick);
         $scene['interactables'][] = array_merge(['id' => 'card', 'kind' => 'text', 'name' => 'Card', 'text' => 'run', 'width' => 1,
-            'position' => [1, 1, -2], 'rotation' => [0, 0, 0], 'struck' => ['mark' => 'verb', 'side' => 'left', 'gone' => true]], $card);
+            'position' => [1, 1, -2], 'rotation' => [0, 0, 0], 'struck' => ['mark' => 'verb', 'side' => 'left',
+            'gone' => true]], $card);
         if ($lane !== null) {
             $scene['lanes'] = [array_merge(['id' => 'lane', 'name' => 'Words', 'at' => [0, 0, 0],
                 'things' => [['text' => 'run', 'side' => 'left'], ['text' => 'house', 'side' => 'right']]], $lane)];
@@ -54,7 +55,8 @@ final class room_tools_test extends \advanced_testcase {
     public function test_good(): void {
         $this->assertSame('', self::verdict());
         $this->assertSame('', self::verdict(['tool' => []], ['struck' => []]), 'an empty object, as PHP reads it');
-        $this->assertSame('', self::verdict(['tool' => ['begins' => true, 'does' => 'light', 'grip' => [0, 0.1, 0], 'turn' => [0, 90, 0],
+        $this->assertSame('', self::verdict(['tool' => ['begins' => true, 'does' => 'light', 'grip' => [0, 0.1, 0],
+            'turn' => [0, 90, 0],
             'part' => ['kind' => 'beam', 'from' => [0, 0, 0], 'to' => [0, 1, 0], 'angle' => 12, 'far' => 6], 'on' => ['card'],
             'for' => 1, 'buzz' => 0.2]]));
         $this->assertSame('', self::verdict([], [], ['rounds' => [['take' => 5], ['take' => 8, 'every' => 1.5, 'speed' => 2]],
@@ -115,9 +117,11 @@ final class room_tools_test extends \advanced_testcase {
         $this->assertSame(['stick-hit', 'stick-wrong', 'stick-taken', 'stick-put'], array_keys(room_tools::item_events($stick)));
         $this->assertStringContainsString('Stick', room_tools::item_events($stick)['stick-taken']);
         $card = ['id' => 'card', 'kind' => 'image', 'name' => 'Card', 'struck' => ['side' => 'left']];
-        $this->assertSame(['card-hit', 'card-hit-left', 'card-hit-right', 'card-wrong'], array_keys(room_tools::item_events($card)));
+        $this->assertSame(['card-hit', 'card-hit-left', 'card-hit-right', 'card-wrong'],
+            array_keys(room_tools::item_events($card)));
         $this->assertSame([], room_tools::item_events(['id' => 'card', 'kind' => 'image']));
-        [$lane] = room_tools::lanes_of(['lanes' => [['id' => 'lane', 'name' => 'Words', 'rounds' => [[], []]], ['name' => 'No id']]]);
+        [$lane] = room_tools::lanes_of(['lanes' => [['id' => 'lane', 'name' => 'Words', 'rounds' => [[], []]],
+            ['name' => 'No id']]]);
         $this->assertSame(['lane-started', 'lane-done', 'lane-hit', 'lane-wrong', 'lane-missed', 'lane-round-1', 'lane-round-2'],
             array_keys(room_tools::lane_events($lane)));
     }
