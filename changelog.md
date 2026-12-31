@@ -21,6 +21,8 @@ and `shell` of the runtime.
   the question is answered, in VR without teleport and stick walking; not in a live room or the list view),
   `tour.after` `stay` (the last stop, and the end of each `lead`, is the guide's post for the rest of the visit; not in a live room)
   and `tour.ways`, 2 to 4 rows of stops instead of `stops`, started by the reply that leads to the first stop of one.
+- `far: true` on a thing: Enter and the headset's ray take it past their 6 m and 30 m (`metWithin()`, `isFar` of `createXrInput()`),
+  and the help for small targets works for it, also in the middle of the view. What stands before it, however far off, hides it.
 - Fixed: people who walk (tours, leading, rounds, the way home) take their height from the walk surface between the corners of their
   path (`onFloor()`), and their legs stand on the floor where they are, not on that of their post. On slopes each foot stands on the
   tread drawn there. A running foot no longer slides while it is down.

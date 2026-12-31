@@ -727,7 +727,7 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
-     * How a thing is held, what lies on it, what its button says, the room's gestures and its shadow play are restored unchanged.
+     * How a thing is held, what lies on it, what its button says, that it is reached from afar, the room's gestures and its shadow play are restored unchanged.
      */
     public function test_backup_restore_held_and_gestures(): void {
         global $DB;
@@ -739,7 +739,7 @@ final class backup_restore_test extends \advanced_testcase {
         $box = ['kind' => 'grabbable', 'shape' => 'box', 'position' => [0, 1, 0]];
         $scene['interactables'][] = ['id' => 'tray', 'physics' => ['mass' => 1], 'button' => 'Lift the tray',
             'held' => ['level' => ['tilted' => 15, 'spilt' => 45], 'tips' => [['way' => 'away', 'name' => 'Pour']]]] + $box;
-        $scene['interactables'][] = ['id' => 'crab', 'with' => 'tray'] + $box;
+        $scene['interactables'][] = ['id' => 'crab', 'with' => 'tray', 'far' => true] + $box;
         $scene['gestures'] = [['id' => 'duck', 'is' => 'ducked', 'name' => 'Get down', 'ease' => 0.5],
             ['id' => 'to', 'is' => 'toward', 'at' => 'crab', 'name' => 'Point at the crab']];
         $scene['shadow'] = ['id' => 'beam', 'lamp' => [0, 1, 3], 'sheet' => ['position' => [0, 1, 0], 'size' => [2, 2]],

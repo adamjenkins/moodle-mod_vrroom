@@ -59,7 +59,7 @@ const STRINGKEYS = [
     'editoraddroomlabel', 'editorroomlabelhelp', 'editorroomlabelsize',
     'editorroomlabeltext',
     'editorquestion', 'editornoquestion', 'editorzone', 'editornozone', 'editoropens', 'editornothing', 'editorfile',
-    'editorroomprop',
+    'editorfar', 'editorroomprop',
     'editornofile', 'editorfit', 'editorwidth', 'editorheight', 'editorshape', 'editorshape_box', 'editorshape_cylinder',
     'editorshape_sphere', 'editorcolour', 'editortargetscene', 'editortargetspawn', 'editormedia', 'editormedia_audio',
     'editormedia_video', 'editorloop', 'editorautoplay', 'editorenvironment', 'editorenvironmentfile', 'editorenvironmentpreset',
@@ -1184,6 +1184,9 @@ const start = (container, model, context, str) => {
         } else if (kind === 'exhibit') {
             fields.push(...exhibitFields(object, scene));
         }
+        if (!photo && ['hotspot', 'model', 'image'].includes(kind)) {
+            fields.push(field('far', str.editorfar, 'far', 'checkbox', {checked: object.far === true}));
+        }
         // One thing moves it: a line, the physics or a hand on its handle.
         const handled = hasHandle(object);
         if (kind === 'model' && !photo && !handled && !object.with) {
@@ -1333,6 +1336,9 @@ const start = (container, model, context, str) => {
             }
             case 'checkbox':
                 setPath(target, path, !!raw);
+                if (path === 'far' && !raw) {
+                    delete target.far;
+                }
                 return true;
             case 'drive':
                 return applyDrive(target, path, raw);

@@ -206,7 +206,8 @@ export const sceneryOf = (doc, graph) => {
  * Options: getTargets() → Object3D[]; onSelect(object3d|null, controller) → true when handled
  * (null: the ray hit nothing); onTeleport(point); teleportAllowed() → bool (also allows
  * turning unless turnAllowed is given); turnAllowed() → bool (a 360° photo room allows
- * turning but no teleport); reach() → metres a ray selects (default 30); onGrabStart(itemid,
+ * turning but no teleport); reach() → metres a ray selects (default 30); isFar(object) → one
+ * selected from any distance; onGrabStart(itemid,
  * controller) → bool; onGrabEnd(itemid); onCarry(object, controller, point) → true when a physical thing took the squeeze
  * (carry.js); onLetGo(controller) (that squeeze, or a carrying pinch, ended); onPinch(point, anchor) → true when a
  * tracked hand's index-thumb pinch at point (world) took a physical thing, which then follows anchor; bounds
@@ -342,7 +343,7 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
 
     // The first visible thing a controller's ray hits (sprites are see-through); with blockers the room model too.
     const cast = (entry, far, withblockers = false) => {
-        aim(entry, far);
+        aim(entry, options.isFar ? Infinity : far);
         const targets = (options.getTargets ? options.getTargets() : []).concat(withblockers ? getBlockers() : []);
         const scenery = options.scenery ? options.scenery() : [];
         const seen = scenery.length ? targets.filter((target) => !scenery.includes(target)) : targets;
@@ -352,6 +353,11 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
         const hits = raycaster.intersectObjects(seen, true)
             .filter((hit) => isMet(hit) && !hit.object.isSprite && !hit.object.isLine && !hit.object.isLineSegments
                 && !inhand.some((handle) => isIn(hit.object, handle)));
+        // Past the ray's reach only a thing marked as one reached from afar, and only when it is what comes first there.
+        const beyond = hits.findIndex((hit) => hit.distance > far);
+        if (beyond >= 0) {
+            hits.splice(beyond + (options.isFar(hits[beyond].object) ? 1 : 0));
+        }
         if (hits.length && hits[0].object.userData.vrroomXray) {
             // An exhibit's layer made see-through: what is in it is meant.
             const whole = seen.find((target) => isIn(hits[0].object, target));
@@ -889,12 +895,15 @@ export const createXrInput = (THREE, renderer, rig, options = {}) => {
      * @returns {Object|null} What it points at.
      */
     const aimEntry = (entry) => {
-        const hit = cast(entry, reach());
+        const met = cast(entry, reach());
+        // (A thing far off lies behind the room more often than not.)
+        const hit = met && met.distance > reach() && isWalledOff(entry, met) ? null : met;
         if (hit) {
+            const shown = Math.min(hit.distance, reach());
             entry.line.visible = true;
-            entry.line.scale.z = hit.distance;
-            entry.reticle.position.set(0, 0, -hit.distance + 0.005);
-            entry.reticle.scale.setScalar(Math.max(0.1, Math.min(1, hit.distance / DOT_NEAR)));
+            entry.line.scale.z = shown;
+            entry.reticle.position.set(0, 0, -shown + 0.005);
+            entry.reticle.scale.setScalar(Math.max(0.1, Math.min(1, shown / DOT_NEAR)));
             entry.reticle.visible = true;
             drawArc(entry, null);
         } else if (entry.handling) {

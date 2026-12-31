@@ -923,6 +923,7 @@ $string['editorexhibittool_readouts'] = 'Students see its readouts (gauges and v
 $string['editorexhibittool_time'] = 'Students can play it, change its speed and move through time';
 $string['editorexhibittool_xray'] = 'Students can see through its outer layers';
 $string['editorexhibitupload'] = 'Upload an exhibit file (.vrpack)';
+$string['editorfar'] = 'Can be reached from anywhere in the room';
 $string['editorfile'] = 'File';
 $string['editorfit'] = 'Fit into (metres)';
 $string['editorgesture'] = 'Gesture {$a}';

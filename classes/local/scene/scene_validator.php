@@ -506,6 +506,13 @@ final class scene_validator {
                     );
                 }
             }
+            if (array_key_exists('far', $item) && !is_bool($item['far'])) {
+                $errors[] = get_string(
+                    'scenecheck_key_true_false',
+                    'mod_vrroom',
+                    (object)['where' => $where, 'key' => 'far']
+                );
+            }
             if (array_key_exists('zone', $item) && $item['zone'] !== null) {
                 if (!is_string($item['zone']) || !isset($zoneids[$item['zone']])) {
                     $errors[] = get_string('scenecheck_zone_does_name_zone', 'mod_vrroom', $where);

@@ -205,6 +205,7 @@ JSON
                     'file' => ['area' => 'models', 'itemid' => 0, 'filepath' => '/', 'filename' => 'a.glb']];
             }],
             'zone reference' => [fn(array &$s) => $s['interactables'][0]['zone'] = 'z-9'],
+            'far neither true nor false' => [fn(array &$s) => $s['interactables'][1]['far'] = 'yes'],
             'opens reference' => [fn(array &$s) => $s['interactables'][1]['opens'] = 'h-9'],
             'model without file' => [function (array &$s) {
                 unset($s['interactables'][1]['file']);
@@ -243,6 +244,18 @@ JSON
         unset($scene['interactables'][1]['file']);
         $scene['interactables'][1]['prop'] = 'suitcase';
         $this->assertSame([], scene_validator::validate($scene));
+    }
+
+    /**
+     * A thing reached from afar may hang as far off as the sky does.
+     */
+    public function test_far(): void {
+        $scene = self::valid_scene();
+        $scene['interactables'][1]['far'] = true;
+        $scene['interactables'][1]['position'] = [-2155.6, 3546.1, -116.0];
+        $this->assertSame([], scene_validator::validate($scene));
+        $scene['interactables'][1]['far'] = 1;
+        $this->assertSame(['interactables[1].far must be true or false'], scene_validator::validate($scene));
     }
 
     /**

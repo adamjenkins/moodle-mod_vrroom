@@ -847,6 +847,12 @@ hand beside a thing. Give every `tips` and `shield` a name that says what one do
 off: a rule hides it, or shows it somewhere else as another thing. It can be clicked while the tray is in the hand, and it is
 hidden with what it lies on.
 
+`far`, on any thing, makes it one that is reached from afar: `"far": true` for the Earth in the Moon's sky, a clock on a distant tower,
+a ship on the horizon. It is clicked, taken with Enter in the middle of the view and pointed at in a headset from any place in the
+room and any distance, also when it is very small on the screen; a wall or anything else before it still hides it. Without it Enter
+reaches 6 m and a headset's ray 30 m. In the room editor it is "Can be reached from anywhere in the room". A thing painted
+into the sky needs something to click: a prop with a clear, flat disc of its size, facing the room, a little nearer than the picture.
+
 `button`, on any thing, is what its button says in the list view and beside the pointer in the room: "Pull the bell rope" in
 place of "Use the bell rope". A whole phrase, at most 80 characters. With it the thing has a button in the list view, also when only a rule
 waits for it.

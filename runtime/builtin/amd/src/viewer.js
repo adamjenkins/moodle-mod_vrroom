@@ -62,7 +62,7 @@ import {createTalkQuestions} from 'vrroomruntime_builtin/talkquestion';
 import {briefOf as liveFallbackBrief} from 'vrroomruntime_builtin/live/fallback';
 import {createStagebar, isStageFullscreen} from 'vrroomruntime_builtin/stagebar';
 import {createKeyCapture} from 'vrroomruntime_builtin/keycapture';
-import {createKeyTarget, createStaying, edgeOf, edgePoint, firstMet, nearestOf, usesOf} from 'vrroomruntime_builtin/keytarget';
+import {createKeyTarget, createStaying, edgeOf, edgePoint, metWithin, nearestOf, usesOf} from 'vrroomruntime_builtin/keytarget';
 import {goesBefore} from 'vrroomruntime_builtin/clickorder';
 import {createCoach} from 'vrroomruntime_builtin/coach';
 import {createRolePlay, spotsOf} from 'vrroomruntime_builtin/rolecard';
@@ -1406,13 +1406,19 @@ const run = (p) => { // eslint-disable-line complexity
         }
         return scenery.ids;
     };
+    // Whether a thing is marked as one reached from any distance (the Earth in the Moon's sky).
+    const isFar = (id) => {
+        const item = findItem(id);
+        return !!item && item.far === true;
+    };
+    const partOf = (object, whole) => object === whole || (!!object.parent && partOf(object.parent, whole));
     // What a click meets that does something, {item, object (its group), distance (m)}, or null.
     const meets = (ndc, far) => {
         camera.updateMatrixWorld(true);
         raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
-        raycaster.far = far;
-        const met = firstMet(raycaster.intersectObjects(current.handle.pickTargets(), true), {isShown: isShown,
+        const met = metWithin(raycaster, current.handle.pickTargets(), far, {isShown: isShown,
             isScenery: (id) => sceneryNow().includes(id),
+            isFar: isFar,
             find: (object) => {
                 const found = current.handle.findPickable(object);
                 return found && found.kind === 'interactable' ? found.id : null;
@@ -1440,16 +1446,17 @@ const run = (p) => { // eslint-disable-line complexity
             return null;
         }
         const things = Array.from(current.handle.items.values()).filter((record) => record.group.visible
-            && record.kind === 'model').map((record) => ({object: record.group, item: record.item}));
+            && record.kind === 'model').map((record) => ({object: record.group, item: record.item, far: record.item.far === true}));
         const {width, height} = canvas.getBoundingClientRect();
         const near = nearSmall(THREE, ndc, {camera: camera, width: width, height: height, least: leastSize(), far: REACH,
-            seen: (point) => {
+            seen: (point, thing) => {
                 const eye = camera.getWorldPosition(new THREE.Vector3());
                 raycaster.set(eye, point.clone().sub(eye).normalize());
                 raycaster.far = eye.distanceTo(point);
                 const hit = raycaster.intersectObjects(current.handle.pickTargets(), true).find((h) => isShown(h.object)
                     && !h.object.isLine && !h.object.isLineSegments && !h.object.isSprite);
-                return !hit || hit.point.distanceTo(point) < 0.15;
+                return !hit || hit.point.distanceTo(point) < 0.15
+                    || (thing.far && partOf(hit.object, thing.object));
             }}, things);
         return near ? near.thing.item : null;
     };
@@ -1486,6 +1493,11 @@ const run = (p) => { // eslint-disable-line complexity
         const person = characters.ahead();
         if (person !== null) {
             return {person: person, middle: true};
+        }
+        // One far off and small needs no better aim from the keys than from a finger.
+        const small = held ? null : pickNear(middle);
+        if (small && isFar(small.id)) {
+            return {item: small, middle: true};
         }
         const seat = carriedAlong() ? null : seats.meets(middle);
         const pad = meetsPad(middle);
@@ -5484,6 +5496,10 @@ const run = (p) => { // eslint-disable-line complexity
                 && !characters.tour.asks(),
             turnAllowed: () => xrmode === 'vr' && !switching,
             reach: () => (isPanorama() ? PANORAMA_REACH : XR_REACH),
+            isFar: (object) => {
+                const found = current.handle.findPickable(object);
+                return !!found && found.kind === 'interactable' && isFar(found.id);
+            },
             bounds: () => current.handle.environment.bounds,
             onGrabStart: (itemid) => {
                 const item = findItem(itemid);

@@ -74,6 +74,22 @@ export const firstMet = (hits, env) => {
 };
 
 /**
+ * What a ray that is already aimed meets first that counts (firstMet()), within reach; a thing marked
+ * as one reached from afar ("far": true) from any distance, unless something stands before it, however far off that is.
+ *
+ * @param {Object} raycaster THREE.Raycaster, aimed.
+ * @param {Object[]} targets Object3D[] all that can be met or can hide something.
+ * @param {number} reach How far one reaches (m).
+ * @param {Object} env As for firstMet(), and isFar(id) → whether a thing is marked so.
+ * @returns {Object|null} {id, hit}
+ */
+export const metWithin = (raycaster, targets, reach, env) => {
+    raycaster.far = Infinity;
+    const met = firstMet(raycaster.intersectObjects(targets, true), env);
+    return met && (met.hit.distance <= reach || env.isFar(met.id)) ? met : null;
+};
+
+/**
  * The nearest of some things; of those about equally near, the one nearest the middle of the view.
  *
  * @param {Object[]} list [{distance (m), angle (degrees off the way one looks), ...}]

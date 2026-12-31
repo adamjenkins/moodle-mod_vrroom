@@ -63,9 +63,9 @@ const onPage = (THREE, box, camera, size) => {
  *
  * @param {Object} THREE
  * @param {Object} ndc {x, y} the click.
- * @param {Object} view {camera, width, height (CSS pixels), least (leastSize()), far (m), seen(point) → whether nothing stands
- *     before that point}
- * @param {Object[]} things [{object: THREE.Object3D, ...}]
+ * @param {Object} view {camera, width, height (CSS pixels), least (leastSize()), far (m), seen(point, thing) → whether nothing
+ *     stands before that point of it}
+ * @param {Object[]} things [{object: THREE.Object3D, far (true: from any distance), ...}]
  * @returns {Object|null} {thing, at: THREE.Vector3 (its middle)}
  */
 export const nearSmall = (THREE, ndc, view, things) => {
@@ -73,7 +73,8 @@ export const nearSmall = (THREE, ndc, view, things) => {
     const eye = view.camera.getWorldPosition(new THREE.Vector3());
     return things.map((thing) => {
         const box = new THREE.Box3().setFromObject(thing.object);
-        const rect = box.isEmpty() || box.distanceToPoint(eye) > view.far ? null : onPage(THREE, box, view.camera, view);
+        const isNear = !box.isEmpty() && (thing.far || box.distanceToPoint(eye) <= view.far);
+        const rect = isNear ? onPage(THREE, box, view.camera, view) : null;
         if (!rect) {
             return null;
         }
@@ -83,5 +84,5 @@ export const nearSmall = (THREE, ndc, view, things) => {
             y: Math.max(rect.top - click.y, click.y - rect.bottom, 0)};
         return (more.x > 0 || more.y > 0) && off.x <= Math.max(0, more.x) && off.y <= Math.max(0, more.y)
             ? {thing: thing, at: box.getCenter(new THREE.Vector3()), off: Math.hypot(off.x, off.y)} : null;
-    }).filter(Boolean).sort((a, b) => a.off - b.off).find((one) => view.seen(one.at)) || null;
+    }).filter(Boolean).sort((a, b) => a.off - b.off).find((one) => view.seen(one.at, one.thing)) || null;
 };
