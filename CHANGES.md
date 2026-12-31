@@ -24,8 +24,9 @@ tables for paintings.
   before, they could sink into the ground or walk above it where the floor rises or falls. Somebody who leads you up a stair
   no longer stops on it while you stand close behind.
 - **People walk and run like grown-ups.** The heel comes down first and the toes push off, the standing leg is straight, the feet go
-  near one line, the steps are as long as the speed asks for, and the arms swing loosely. Trousers pass smoothly from the hips into
-  the legs. This goes for everybody: characters, visitors in a live room, in trousers, skirts and robes.
+  near one line, the steps are as long as the speed asks for. Walking, the arms swing loosely from the shoulders, bending a little as
+  they come forward; running, the elbows stay bent and the hands come up to the chest. Trousers pass smoothly from the hips into the
+  legs. This goes for everybody: characters, visitors in a live room, in trousers, skirts and robes.
 - **Things reached from afar.** The Earth in the Moon's sky or a clock on a distant tower: with "Can be reached from anywhere in the
   room" a thing can be clicked, taken with Enter and pointed at in a headset from any distance, even when it looks small.
 - **A tour in two languages.** The first answer can choose between up to four ways, each with its own stops and words. A room's file
