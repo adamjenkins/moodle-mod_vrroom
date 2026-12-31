@@ -110,8 +110,12 @@ export const createTorches = (THREE, env) => {
         group.userData.vrroomBright = true;
         const geometry = new THREE.ConeGeometry(1, 1, 24, 1, true);
         geometry.translate(0, -0.5, 0);
-        const cone = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({color: 0xfff2d6, transparent: true, opacity: 0.02,
-            depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending, fog: false}));
+        // It fades towards its far end: black adds nothing.
+        const at = geometry.attributes.position;
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({length: at.count},
+            (none, i) => Array(3).fill(1 + at.getY(i))).flat(), 3));
+        const cone = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({color: 0xfff2d6, vertexColors: true, transparent: true,
+            opacity: 0.03, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending, fog: false}));
         const glass = new THREE.Sprite(new THREE.SpriteMaterial({map: glowPicture(), transparent: true, depthWrite: false,
             blending: THREE.AdditiveBlending, fog: false}));
         [cone, glass].forEach((part) => {
