@@ -110,6 +110,8 @@ and `shell` of the runtime.
 
 ### Fixed
 
+- Guided tours: a visitor taken along was carried to the very spot the guide stood on when a stop had no free place, or no path to one at
+  that moment (`arrive()` in `tourride.js`). They stay `RIDE.behind` back and look for the way again.
 - The Story tab of the room editor showed a code in place of words for a rule that starts the room again.
 - *Fly* in a headset stops at walls, floors and roofs and slides along them (`flyFrom()` in `controls.js`, the step of the screen's
   flier, from the visitor's head). Whoever carries their own head into something is not moved, and the stick brings them back out.

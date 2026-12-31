@@ -85,6 +85,8 @@ tables for paintings.
 
 ### Fixed
 
+- **On a guided tour nobody is carried into the guide any more.** Where a stop had no free place round the guide, or no way to it for a moment,
+  the visitor ended up inside the guide. They now stay two metres behind and go to their place once there is a way.
 - **The view from behind sees as far as you do.** In large rooms everything more than 300 m away was missing in it, such as the Earth
   over the Moon; the same goes for the seated view, a dance and cut scenes.
 - The Story tab of the room editor showed a code in place of words for a rule that starts the room again.
