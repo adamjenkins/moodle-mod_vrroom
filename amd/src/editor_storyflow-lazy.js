@@ -108,15 +108,20 @@ export const endingOf = (characters, ending) => {
  *
  * @param {Object} doc The editor document.
  * @param {Object|null} scene The story's scene.
- * @returns {Object} {person: Map, objective: Map, houserule: Map, rule: Map, time: Map, screen: Map, zone: Map}
+ * @returns {Object} {person: Map, objective: Map, houserule: Map, rule: Map, time: Map, screen: Map, zone: Map,
+ *     shuffle: Map, card: Map ('order.card' → its task)}
  */
 export const namesOf = (doc, scene) => {
     const map = (list, label) => new Map((list || []).filter((x) => x && x.id).map((x) => [x.id, label(x)]));
     const graph = doc.graph || {};
     const clock = scene && scene.clock && scene.clock.times ? scene.clock.times : {};
+    const tasks = map(graph.objectives, (o) => o.title || o.id);
     return {
+        shuffle: map(graph.shuffles, (s) => s.name || s.id),
+        card: new Map((graph.shuffles || []).flatMap((s) => (s.cards || [])
+            .map((c) => [`${s.id}.${c.id}`, tasks.get(c.task) || c.id]))),
         person: map(scene ? scene.characters : [], (c) => c.name || c.id),
-        objective: map(graph.objectives, (o) => o.title || o.id),
+        objective: tasks,
         houserule: map(scene ? scene.houserules : [], (r) => r.name || r.id),
         rule: map(graph.rules, (r) => r.id),
         zone: map(scene ? scene.zones : [], (z) => z.name || z.id),
@@ -149,7 +154,11 @@ export const describeCondition = (condition, names, characters, t) => {
     }
     if (Object.prototype.hasOwnProperty.call(condition, 'shuffle')) {
         const is = condition.place === undefined ? condition.is : 'place';
-        return t(`storycondcard_${is}`, {shuffle: condition.shuffle, card: condition.card, place: condition.place});
+        return t(`storycondcard_${is}`, {
+            shuffle: names.shuffle.get(condition.shuffle) || condition.shuffle,
+            card: names.card.get(`${condition.shuffle}.${condition.card}`) || condition.card,
+            place: condition.place,
+        });
     }
     const key = Object.keys(condition)[0];
     const value = condition[key];
@@ -508,7 +517,7 @@ export const nodeWords = (node, names, t) => { // eslint-disable-line complexity
                 label = t('storyruleallrequired');
                 break;
             case 'card_done':
-                label = t('storyrulecard', {shuffle: on.shuffle});
+                label = t('storyrulecard', {shuffle: names.shuffle.get(on.shuffle) || on.shuffle});
                 break;
             case 'together':
                 label = t('storyruletogether', {people: groupOf(Object.assign({type: 'together'}, on), new Map()).together});

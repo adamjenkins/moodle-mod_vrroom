@@ -59,6 +59,7 @@ controls for VR headsets. The upgrade adds two columns to the table of attempts.
 
 ### Fixed
 
+- The Story tab of the room editor showed a code in place of words for a rule that starts the room again.
 - **The cranks and wheels of machines can be turned in a headset**, with the grip button or by pinching, one in each hand. Until now
   they moved only with a mouse or a finger.
 - **A simulation such as the orrery is seen from where you stand in a headset.** Most of it was drawn from the middle of the room, so

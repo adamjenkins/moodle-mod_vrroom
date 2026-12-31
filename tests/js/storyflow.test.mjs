@@ -557,3 +557,22 @@ test('dismissed story problems: a warning or note by its key leaves the list, an
     const other = Object.assign({}, nested, {refs: [{kind: 'zone', id: 'gate'}, {kind: 'zone', id: 'landside'}]});
     assert.equal(splitDismissed([other], keys).shown.length, 1);
 });
+
+test('the Story tab loads every word its flow can ask for', () => {
+    const source = (name) => readFileSync(new URL(`../../amd/src/${name}-lazy.js`, import.meta.url), 'utf8');
+    const flow = source('editor_storyflow');
+    const actions = [...flow.match(/ACTION_WORDS = \[([^\]]+)\]/)[1].matchAll(/'([a-z_]+)'/g)].map((m) => `storydo_${m[1]}`);
+    const asked = [...flow.matchAll(/'(story[a-z_]+[a-z])'/g)].map((m) => m[1]);
+    const loaded = new Set([...source('editor_story').match(/KEYS = \[([^\]]+)\]/)[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]));
+    assert.ok(actions.length > 20 && asked.length > 20);
+    assert.deepEqual([...new Set(actions.concat(asked))].filter((key) => !loaded.has(key)), []);
+});
+
+test('a random order and its cards are named, not called by their ids', () => {
+    const names = namesOf({graph: {objectives: [{id: 'to-mill', title: 'Run to the mill'}],
+        shuffles: [{id: 'race', name: 'The chase', cards: [{id: 'mill', task: 'to-mill'}]}]}}, null);
+    assert.equal(describeCondition({shuffle: 'race', card: 'mill', is: 'next'}, names, [], t),
+        'storycondcard_next{"shuffle":"The chase","card":"Run to the mill"}');
+    assert.equal(nodeWords({kind: 'rule', id: 'r', label: 'r', on: {on: 'card_done', shuffle: 'race'}, actions: []}, names, t).label,
+        'storyrulecard{"shuffle":"The chase"}');
+});
