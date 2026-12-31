@@ -71,6 +71,25 @@ final class shuffles_test extends \basic_testcase {
     }
 
     /**
+     * An action that asks for very many cards, or for some that no card has together, is refused: each is worked out whenever its
+     * rule fires, and one that no card fits would never be looked at.
+     */
+    public function test_an_action_that_cannot_be_checked_is_refused(): void {
+        $graph = fn(array $action): array => ['schema' => 'vrroom-graph/1',
+            'objectives' => [['id' => 'o', 'type' => 'interact', 'title' => 'Ring', 'target' => 'bell']],
+            'shuffles' => [['id' => 's', 'reveal' => 'all', 'cards' => [['id' => 'one', 'words' => ['a' => 'x', 'c' => 'z']],
+                ['id' => 'two', 'words' => ['b' => 'y', 'c' => 'z']]]]],
+            'rules' => [['id' => 'r', 'on' => ['on' => 'start'], 'actions' => [$action]]]];
+        $say = fn(string $text): array => $graph(['do' => 'say', 'text' => $text]);
+        $this->assertSame([], graph_validator::validate($say('{card:s.1.c}')));
+        $this->assertSame([], graph_validator::validate($say(str_repeat('{card:s.1.c}', 20))));
+        $this->assertNotSame([], graph_validator::validate($say(str_repeat('{card:s.1.c}', 21))));
+        $long = ['do' => 'fail_attempt', 'reason' => str_repeat('x', 5000)];
+        $this->assertNotSame([], graph_validator::validate($graph($long)));
+        $this->assertNotSame([], graph_validator::validate($graph($long + ['more' => '{card:s.1.a}{card:s.2.b}'])));
+    }
+
+    /**
      * An action is spelled out once for every card, and named otherwise with the order.
      */
     public function test_what_asks_for_a_card(): void {

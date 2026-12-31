@@ -1790,6 +1790,7 @@ $string['graphcheck_shuffleeach'] = '{$a}: when one card comes after another, ev
 $string['graphcheck_shufflekey'] = '{$a} must be a name (a-z, 0-9 and _, from a letter) with an id, a number or a text of at most 500 characters, once on a card and at most 12 on it';
 $string['graphcheck_shuffleplace'] = '{$a} must be last, or a number from 1 to the number of cards';
 $string['graphcheck_shuffleref'] = '{$a->where} asks for {$a->ref}, which no card of the random order has';
+$string['graphcheck_shufflerefs'] = '{$a->where} asks for more than {$a->max} things of the cards';
 $string['graphcheck_shuffles'] = 'shuffles must be a list of at most {$a} random orders';
 $string['graphcheck_shufflesame'] = '{$a}: when only some of the cards come, their tasks need the same points and must all be required or all optional';
 $string['graphcheck_shufflestep'] = '{$a} cannot contain a task that is on a card of a random order';

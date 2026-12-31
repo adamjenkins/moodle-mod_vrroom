@@ -45,6 +45,9 @@ final class shuffles {
     /** @var int Longest text on a card, in Unicode code points. */
     public const MAX_WORDS = 500;
 
+    /** @var int How many things of the cards one action may ask for. */
+    public const MAX_REFS = 20;
+
     /** @var string The key of a thing or a text on a card. */
     public const KEY_PATTERN = '/^[a-z][a-z0-9_]{0,31}$/D';
 

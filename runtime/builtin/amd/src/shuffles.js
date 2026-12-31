@@ -45,6 +45,9 @@ export const MAX_KEYS = 12;
 /** @var {number} Longest text on a card, in Unicode code points. */
 export const MAX_WORDS = 500;
 
+/** @var {number} How many things of the cards one action may ask for (shuffles::MAX_REFS). */
+export const MAX_REFS = 20;
+
 /** @var {RegExp} The key of a thing or a text on a card. */
 export const KEY = /^[a-z][a-z0-9_]{0,31}$/;
 

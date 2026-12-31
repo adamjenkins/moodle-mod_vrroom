@@ -540,7 +540,9 @@ final class graph_validator {
             $carried = self::is_object($rule['on'] ?? null)
                 && in_array($rule['on']['on'] ?? null, ['carried_into', 'laid_wrong'], true);
             foreach ($actions as $a => $whole) {
-                self::validate_card_refs($whole, "{$where}.actions[{$a}]", $defs, $errors);
+                if (!self::validate_card_refs($whole, "{$where}.actions[{$a}]", $defs, $errors)) {
+                    continue;
+                }
                 // One that asks for a card is checked with what each card would put into it; the same problem is told once.
                 $found = [];
                 foreach (shuffles::variants($whole, $defs) as $action) {
@@ -1114,15 +1116,27 @@ final class graph_validator {
     }
 
     /**
-     * Validate the card references of an action.
+     * Validate the card references of an action. It is worked out whenever its rule fires, so it may ask for no more than
+     * shuffles::MAX_REFS; and one that no card fits could not be checked at all.
      *
      * @param mixed $action the action
      * @param string $where path of the action
      * @param array $defs shuffles::of() the graph
      * @param string[] $errors errors, appended to
+     * @return bool whether the action itself can be checked
      */
-    private static function validate_card_refs(mixed $action, string $where, array $defs, array &$errors): void {
-        foreach (shuffles::refs($action) as [$ref, $parts]) {
+    private static function validate_card_refs(mixed $action, string $where, array $defs, array &$errors): bool {
+        $refs = shuffles::refs($action);
+        if (count($refs) > shuffles::MAX_REFS) {
+            $errors[] = get_string(
+                'graphcheck_shufflerefs',
+                'mod_vrroom',
+                (object)['where' => $where, 'max' => shuffles::MAX_REFS]
+            );
+            return false;
+        }
+        $before = count($errors);
+        foreach ($refs as [$ref, $parts]) {
             $def = $parts === null ? null : $defs[$parts[0]] ?? null;
             if ($parts !== null && $def === null) {
                 $errors[] = get_string(
@@ -1137,6 +1151,15 @@ final class graph_validator {
                 $errors[] = get_string('graphcheck_shuffleref', 'mod_vrroom', (object)['where' => $where, 'ref' => $ref]);
             }
         }
+        if (!$refs || shuffles::variants($action, $defs)) {
+            return true;
+        }
+        if (count($errors) === $before) {
+            // Each is on a card, but no card has them all.
+            $all = implode(' ', array_unique(array_column($refs, 0)));
+            $errors[] = get_string('graphcheck_shuffleref', 'mod_vrroom', (object)['where' => $where, 'ref' => $all]);
+        }
+        return false;
     }
 
     /**

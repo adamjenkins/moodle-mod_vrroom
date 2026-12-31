@@ -52,7 +52,8 @@
               "wait": 2
             },
             "words": {
-              "clue": "She ran to the a."
+              "clue": "She ran to the a.",
+              "only": "x"
             }
           },
           {
@@ -66,7 +67,8 @@
               "wait": 2
             },
             "words": {
-              "clue": "She ran to the b."
+              "clue": "She ran to the b.",
+              "other": "y"
             }
           },
           {
@@ -181,6 +183,22 @@
             "text": "{card:one.now}"
           }
         ]
+      },
+      {
+        "id": "r3",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "say",
+            "text": "{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}{card:one.1.clue}"
+          },
+          {
+            "do": "say",
+            "text": "{card:one.1.only}{card:one.2.other}"
+          }
+        ]
       }
     ]
   },
@@ -211,6 +229,8 @@
     "rules[1].on.place must be last, or a number from 1 to the number of cards",
     "rules[1].actions[0] asks for {card:one.next.nothing}, which no card of the random order has",
     "rules[1].actions[1] refers to unknown random order \"gone\"",
-    "rules[1].actions[2] asks for {card:one.now}, which no card of the random order has"
+    "rules[1].actions[2] asks for {card:one.now}, which no card of the random order has",
+    "rules[2].actions[0] asks for more than 20 things of the cards",
+    "rules[2].actions[1] asks for {card:one.1.only} {card:one.2.other}, which no card of the random order has"
   ]
 }

@@ -34,7 +34,7 @@
  */
 
 import {holds, ofRule, roundsOf} from 'vrroomruntime_builtin/conditions';
-import {Shuffles, shufflesOf, variants, cardRefs, MAX_SHUFFLES, MAX_CARDS, MAX_KEYS, MAX_WORDS, KEY, THING}
+import {Shuffles, shufflesOf, variants, cardRefs, MAX_SHUFFLES, MAX_CARDS, MAX_KEYS, MAX_WORDS, MAX_REFS, KEY, THING}
     from 'vrroomruntime_builtin/shuffles';
 
 /** Event statuses. */
@@ -251,7 +251,7 @@ export const PROBLEM_KEYS = Object.freeze([
     'graphcheck_roles', 'graphcheck_rolesalone', 'graphcheck_rolespot', 'graphcheck_roomneedsinto',
     'graphcheck_rules', 'graphcheck_saidto', 'graphcheck_scalevalue', 'graphcheck_schema', 'graphcheck_shufflecard',
     'graphcheck_shufflecards', 'graphcheck_shuffleeach', 'graphcheck_shufflekey', 'graphcheck_shuffleplace',
-    'graphcheck_shuffleref', 'graphcheck_shuffles', 'graphcheck_shufflesame', 'graphcheck_shufflestep',
+    'graphcheck_shuffleref', 'graphcheck_shufflerefs', 'graphcheck_shuffles', 'graphcheck_shufflesame', 'graphcheck_shufflestep',
     'graphcheck_shuffletake', 'graphcheck_shuffletask', 'graphcheck_slotnoquestion',
     'graphcheck_stepsself', 'graphcheck_stepssequence', 'graphcheck_taskroles', 'graphcheck_text',
     'graphcheck_textlength', 'graphcheck_thresholds', 'graphcheck_timelimit', 'graphcheck_timename',
@@ -3233,15 +3233,23 @@ const validateShuffles = (graph, objectives, types, errors) => {
 };
 
 /**
- * Validate the card references of an action.
+ * Validate the card references of an action (graph_validator validate_card_refs()): no more than MAX_REFS, and some card must have
+ * them all.
  *
  * @param {*} action the action
  * @param {string} where path of the action
  * @param {Map} defs shufflesOf() the graph
  * @param {Array<{key: string, a: *}>} errors problems, appended to
+ * @returns {boolean} whether the action itself can be checked
  */
 const validateCardRefs = (action, where, defs, errors) => {
-    cardRefs(action).forEach(({ref, parts}) => {
+    const refs = cardRefs(action);
+    if (refs.length > MAX_REFS) {
+        errors.push({key: 'graphcheck_shufflerefs', a: {where, max: MAX_REFS}});
+        return false;
+    }
+    const before = errors.length;
+    refs.forEach(({ref, parts}) => {
         const def = parts ? defs.get(parts[0]) : undefined;
         if (parts && !def) {
             errors.push({key: 'graphcheck_unknownshuffle', a: {where, ref: parts[0]}});
@@ -3249,6 +3257,14 @@ const validateCardRefs = (action, where, defs, errors) => {
             errors.push({key: 'graphcheck_shuffleref', a: {where, ref}});
         }
     });
+    if (!refs.length || variants(action, defs).length) {
+        return true;
+    }
+    if (errors.length === before) {
+        // Each is on a card, but no card has them all.
+        errors.push({key: 'graphcheck_shuffleref', a: {where, ref: Array.from(new Set(refs.map(({ref}) => ref))).join(' ')}});
+    }
+    return false;
 };
 
 /**
@@ -4441,7 +4457,9 @@ export const validate = (graph) => {
             }
         };
         actions.forEach((action, a) => {
-            validateCardRefs(action, `${where}.actions[${a}]`, defs, errors);
+            if (!validateCardRefs(action, `${where}.actions[${a}]`, defs, errors)) {
+                return;
+            }
             // One that asks for a card is checked with what each card would put into it; the same problem is told once.
             const found = [];
             variants(action, defs).forEach((one) => check(one, a, found));
