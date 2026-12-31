@@ -109,7 +109,7 @@ export const createTourGreet = (env) => {
             }
         },
         holds: () => !!greeter && greeter.stays,
-        asks: (id) => !!greeter && greeter.stays && greeter.opened && greeter.id === id,
+        asks: (id) => !!greeter && greeter.stays && greeter.id === id,
         ended(id) {
             if (greeter && greeter.id === id) {
                 over();

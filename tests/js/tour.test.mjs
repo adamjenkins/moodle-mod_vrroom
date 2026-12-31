@@ -703,7 +703,9 @@ test('It begins by itself: the question stays until it is answered, and the visi
     r.run(0.5);
     r.key('ArrowLeft', false);
     assert.notEqual(r.controls.getYaw(), yaw, 'looking round');
-    page.bubble().close.click();
+    const {close} = page.bubble();
+    assert.equal(close.classList.contains('d-none'), true, 'no cross');
+    close.click();
     r.run(0.2);
     assert.equal(r.labels().length, 3, 'the cross does not close it');
     r.controls.teleport([-6.4, 0, 2.7], 90);
@@ -712,6 +714,8 @@ test('It begins by itself: the question stays until it is answered, and the visi
     r.choose('Japanese');
     assert.equal(r.c.tour.asks(), false);
     assert.equal(r.bar().aboard, true, 'the ride has the visitor now');
+    assert.ok(r.run(900, () => (r.tour() || {}).step === 'say'));
+    assert.equal(close.classList.contains('d-none'), false, 'and the cross is back');
     assert.ok(r.run(900, () => !r.tour()));
     r.run(5);
     assert.equal(r.controls.isMounted(), false);
