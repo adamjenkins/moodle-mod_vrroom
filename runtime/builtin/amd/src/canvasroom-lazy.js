@@ -47,6 +47,9 @@ const FAR = 8;
 /** @var {number} How long a brush is before the hand (m). */
 const BRUSH = 0.17;
 
+/** @var {number} So near (m) a hand takes a brush without pointing at it. */
+const HAND = 0.12;
+
 /** @var {number} So near (m) the brush dips into a tube or touches the palette. */
 const DIP = 0.022;
 
@@ -495,6 +498,22 @@ export const createCanvasRoom = (THREE, env) => {
         return '';
     };
 
+    // The brush the hand itself is at, wherever it points.
+    const brushNear = (controller) => {
+        let best = null;
+        let far = HAND;
+        controller.updateWorldMatrix(true, false);
+        const at = way.setFromMatrixPosition(controller.matrixWorld);
+        sets.filter(isThere).forEach((set) => set.brushes.filter((one) => one.group.visible).forEach(({name, group}) => {
+            const away = group.localToWorld(point.set(0, 0, 0.09)).distanceTo(at);
+            if (away < far) {
+                far = away;
+                best = {set: set, name: name};
+            }
+        }));
+        return best;
+    };
+
     // Something of a canvas is chosen, by a click or a trigger (what meets() found; the hand, '' on a screen).
     const choose = ({set, hit}, side) => {
         const {studio} = set;
@@ -777,10 +796,11 @@ export const createCanvasRoom = (THREE, env) => {
          */
         squeeze(side, controller, free) {
             aim(controller);
-            const met = meets();
-            const name = met && met.hit.distance < 2.5 ? brushAt(met.hit.object) : '';
+            const near = brushNear(controller);
+            const met = near ? null : meets();
+            const name = near || !met || met.hit.distance > 2.5 ? near && near.name : brushAt(met.hit.object);
             if (name) {
-                takeBrush(met.set, name, side);
+                takeBrush((near || met).set, name, side);
                 return true;
             }
             if (free && held && held.side === side) {

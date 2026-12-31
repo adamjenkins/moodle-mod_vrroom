@@ -110,6 +110,36 @@ class behat_mod_vrroom extends behat_base {
     }
 
     /**
+     * Give a VR room activity's first room a stick that is always in the hand, a ball to strike with it, which goes, and a canvas,
+     * and no tasks or rules, saved through the room editor's own save as the admin, as a teacher's edit is.
+     *
+     * @Given /^the VR room "([^"]*)" has only the tool "([^"]*)", "([^"]*)" to strike and the canvas "([^"]*)"$/
+     * @param string $name activity name
+     * @param string $tool the tool's name
+     * @param string $thing the name of what is struck
+     * @param string $canvas the canvas's name
+     */
+    public function the_vrroom_has_only_a_tool_and_a_canvas(string $name, string $tool, string $thing, string $canvas): void {
+        global $DB;
+        $cm = $this->get_cm_by_activity_name('vrroom', $name);
+        $context = \context_module::instance($cm->id);
+        \core\session\manager::set_user(get_admin());
+        $vrroom = $DB->get_record('vrroom', ['id' => $cm->instance], '*', MUST_EXIST);
+        $loaded = \mod_vrroom\local\editor\editor_manager::load($cm, $context, $vrroom);
+        $document = json_decode($loaded['documentjson'], true, 512, JSON_THROW_ON_ERROR);
+        $box = ['kind' => 'grabbable', 'shape' => 'box', 'size' => [0.2, 0.2, 0.2], 'rotation' => [0, 0, 0]];
+        $document['scenes'][0]['interactables'] = [
+            ['id' => 'stick', 'name' => $tool, 'position' => [1, 1, 0], 'tool' => ['does' => 'strike', 'stays' => true]] + $box,
+            ['id' => 'ball', 'name' => $thing, 'position' => [0, 1, 0], 'struck' => ['gone' => true]] + $box,
+            ['id' => 'easel', 'kind' => 'canvas', 'name' => $canvas, 'position' => [-1, 0, 0], 'rotation' => [0, 0, 0],
+                'width' => 0.9, 'height' => 0.6],
+        ];
+        $document['graph']['objectives'] = [];
+        $document['graph']['rules'] = [];
+        \mod_vrroom\local\editor\editor_manager::save($cm, $context, $vrroom, json_encode($document));
+    }
+
+    /**
      * Give a VR room activity a first room with nothing in it but a door right ahead of the start point, and a second room
      * behind the door, saved through the room editor's own save as the admin, as a teacher's edit is.
      *

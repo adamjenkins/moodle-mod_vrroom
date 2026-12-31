@@ -16,9 +16,13 @@
 namespace mod_vrroom\external;
 
 use core_external\external_api;
+use core_privacy\local\request\approved_contextlist;
+use core_privacy\local\request\writer;
 use mod_vrroom\local\painting\paintings;
 use mod_vrroom\local\painting\strokes;
 use mod_vrroom\local\scene\room_canvases;
+use mod_vrroom\output\report_attempt;
+use mod_vrroom\privacy\provider;
 
 /**
  * Tests of mod_vrroom_open_painting, mod_vrroom_save_painting and mod_vrroom_get_painting: a visitor writes only to their own open
@@ -316,5 +320,81 @@ final class painting_services_test extends \advanced_testcase {
         $this->assertNotFalse(simplexml_load_string($svg));
         $this->assertStringNotContainsString('script', $svg);
         $this->assertSame(2, substr_count($svg, '<path'));
+    }
+
+    /**
+     * What is kept of a person: their paintings are exported with the picture, and go with them.
+     */
+    public function test_privacy(): void {
+        global $DB;
+        $fx = $this->activity();
+        foreach (['one', 'two'] as $name) {
+            $this->setUser($fx->$name);
+            $this->keep($fx->{"attempt{$name}"}, $fx, 0, self::lines(2));
+        }
+        $context = \context_module::instance($fx->module->cmid);
+        $list = new approved_contextlist($fx->one, 'mod_vrroom', [$context->id]);
+        provider::export_user_data($list);
+        $path = [get_string('privacy:attemptpath', 'mod_vrroom', 1), get_string('privacy:paintingpath', 'mod_vrroom', 1)];
+        $this->assertSame('easel', writer::with_context($context)->get_data($path)->canvas);
+        $this->assertStringContainsString('<svg', writer::with_context($context)->get_custom_file($path, 'painting.svg'));
+
+        provider::delete_data_for_user($list);
+        $this->assertSame([1, 2], [$DB->count_records(paintings::TABLE), $DB->count_records(paintings::STROKES)]);
+        $this->assertTrue($DB->record_exists(paintings::TABLE, ['userid' => $fx->two->id]));
+        provider::delete_data_for_all_users_in_context($context);
+        $this->assertSame([0, 0], [$DB->count_records(paintings::TABLE), $DB->count_records(paintings::STROKES)]);
+    }
+
+    /**
+     * Resetting the course and deleting the activity leave no painting behind.
+     *
+     * @param bool $reset Whether the course is reset; else the activity is deleted.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('reset_provider')]
+    public function test_paintings_go_with_their_visits(bool $reset): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/course/lib.php');
+        $fx = $this->activity();
+        $this->setUser($fx->one);
+        $this->keep($fx->attemptone, $fx, 0, self::lines(2));
+        $this->setAdminUser();
+        if ($reset) {
+            vrroom_reset_userdata((object)['courseid' => $fx->course->id, 'reset_vrroom_attempts' => 1, 'timeshift' => 0]);
+        } else {
+            course_delete_module($fx->module->cmid);
+        }
+        $this->assertSame([0, 0], [$DB->count_records(paintings::TABLE), $DB->count_records(paintings::STROKES)]);
+    }
+
+    /**
+     * How visits go.
+     *
+     * @return array
+     */
+    public static function reset_provider(): array {
+        return ['the course is reset' => [true], 'the activity is deleted' => [false]];
+    }
+
+    /**
+     * The paintings on the activity's page and in the report have a name of their own and no other person's.
+     */
+    public function test_shown(): void {
+        global $DB, $PAGE;
+        $fx = $this->activity();
+        $this->setUser($fx->one);
+        $id = $this->keep($fx->attemptone, $fx, 0, self::lines(2))['paintingid'];
+        $this->setUser($fx->two);
+        $this->keep($fx->attempttwo, $fx, 0, self::lines(1));
+        $this->setUser($fx->one);
+        $PAGE->set_url('/mod/vrroom/view.php', ['id' => $fx->module->cmid]);
+        $vrroom = $DB->get_record('vrroom', ['id' => $fx->module->id], '*', MUST_EXIST);
+        $data = report_attempt::paintings($vrroom, \context_module::instance($fx->module->cmid), [$fx->attemptone]);
+        $this->assertTrue($data['haspaintings']);
+        $html = $PAGE->get_renderer('core')->render_from_template('mod_vrroom/paintings', $data);
+        $this->assertStringContainsString('My painting', $html);
+        $this->assertStringContainsString("=\"{$id}\"", $html);
+        $none = report_attempt::paintings($vrroom, \context_module::instance($fx->module->cmid), []);
+        $this->assertFalse($none['haspaintings']);
     }
 }

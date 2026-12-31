@@ -1726,8 +1726,9 @@ export const buildScene = (THREE, scenedoc, options = {}) => {
                 record.group.add(mesh);
             };
             const foot = Math.tan(-lean) * middle;
-            [-1, 1].forEach((side) => leg(side * Math.min(width * 0.36, 0.5), foot - 0.045, lean, top));
-            leg(0, foot - 0.62, 14 * DEG, middle);
+            // (All of them behind the board; the third leg meets it at its middle.)
+            [-1, 1].forEach((side) => leg(side * Math.min(width * 0.36, 0.5), foot * (1 - top / middle / 2) - 0.045, lean, top));
+            leg(0, -0.07 - Math.tan(14 * DEG) * middle / 2, 14 * DEG, middle);
             face.position.set(0, middle, 0);
             face.rotation.x = lean;
         }

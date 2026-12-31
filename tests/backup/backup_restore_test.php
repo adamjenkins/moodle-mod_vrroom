@@ -373,6 +373,66 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
+     * Tools, lanes and canvases come back as they were, and so do the paintings of the visits; without user data there are none.
+     */
+    public function test_backup_restore_tools_and_paintings(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course(['summary' => '']);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $module = $this->getDataGenerator()->create_module('vrroom', ['course' => $course->id]);
+        $cm = get_coursemodule_from_instance('vrroom', $module->id, 0, false, MUST_EXIST);
+        $row = $DB->get_record('vrroom_scenes', ['vrroomid' => $module->id], '*', MUST_EXIST);
+        $scene = json_decode($row->scenejson, true);
+        $box = ['kind' => 'grabbable', 'position' => [1, 1, 0], 'rotation' => [0, 0, 0], 'shape' => 'box',
+            'size' => [0.1, 0.1, 0.6]];
+        $scene['interactables'] = array_merge($scene['interactables'], $new = [
+            ['id' => 'stick', 'name' => 'Stick'] + $box + ['tool' => ['does' => 'strike', 'stays' => true, 'on' => ['ball']]],
+            ['id' => 'ball', 'name' => 'Ball'] + $box + ['struck' => ['gone' => true]],
+            ['id' => 'easel', 'kind' => 'canvas', 'name' => 'Easel', 'position' => [-1, 0, 0], 'rotation' => [0, 0, 0],
+                'width' => 0.9, 'height' => 0.6, 'brushes' => ['round', 'wash'], 'marks' => [10]],
+        ]);
+        $scene['lanes'] = [['id' => 'words', 'name' => 'Words', 'at' => [0, 0, 0],
+            'things' => [['text' => 'run', 'side' => 'left']]]];
+        $this->assertSame([], scene_validator::validate($scene));
+        $DB->set_field('vrroom_scenes', 'scenejson', json_encode($scene), ['id' => $row->id]);
+
+        $this->setUser($student);
+        $attemptid = (int)\mod_vrroom\external\start_attempt::execute((int)$cm->id)['attemptid'];
+        $stroke = ['b' => 'round', 'c' => '#1f4e9e', 's' => 180, 't' => 60, 'w' => 77, 'p' => [100, 200, 50, 45, 300, 10, 80, 45]];
+        \mod_vrroom\external\save_painting::execute(
+            $attemptid,
+            (string)$row->idnumber,
+            'easel',
+            0,
+            json_encode([$stroke, ['b' => 'wash'] + $stroke]),
+            true
+        );
+        $this->setAdminUser();
+        foreach ([true, false] as $users) {
+            $newcourseid = $this->backup_and_restore($course, $cm, $users);
+            [$restored] = $this->get_restored($newcourseid);
+            $again = json_decode($DB->get_field('vrroom_scenes', 'scenejson', ['vrroomid' => $restored->id], MUST_EXIST), true);
+            $this->assertEquals($scene['lanes'], $again['lanes']);
+            $this->assertEquals($new, array_slice($again['interactables'], -3));
+            $paintings = $DB->get_records_sql('SELECT p.* FROM {vrroom_paintings} p JOIN {vrroom_attempts} a ON a.id = p.attemptid
+                WHERE a.vrroomid = ?', [$restored->id]);
+            $this->assertCount($users ? 1 : 0, $paintings);
+            if ($users) {
+                $painting = reset($paintings);
+                $this->assertEquals([2, 4, 1, $student->id], [$painting->strokes, $painting->points, $painting->finished,
+                    $painting->userid]);
+                $this->assertSame(['round', 'wash'], array_column(
+                    \mod_vrroom\local\painting\paintings::strokes((int)$painting->id),
+                    'b'
+                ));
+            }
+            delete_course($newcourseid, false);
+        }
+    }
+
+    /**
      * A house rule that waits on a course activity waits, in the restored course, on the restored copy of it; an id the
      * backup does not hold stays as it was (never met there: the rule keeps stopping students until a teacher unticks it).
      */
