@@ -100,6 +100,7 @@ export const createCanvasRoom = (THREE, env) => {
     // A palette lies in the hand like a tray, its face up and a little towards the visitor.
     const lying = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 3, 0, 0));
 
+    const forwards = new THREE.Matrix4().makeRotationX(-25 * Math.PI / 180);
     const standard = (color, roughness = 0.7) => new THREE.MeshStandardMaterial({color: color, roughness: roughness});
 
     /**
@@ -332,6 +333,7 @@ export const createCanvasRoom = (THREE, env) => {
         const holder = held && held.side === side ? held.holder : '';
         putBack();
         const {group, tip} = brushOf(name);
+        group.name = 'vrroom-canvas-held';
         env.root().add(group);
         set.brushes.find((one) => one.name === name).group.visible = false;
         held = {set: set, name: name, side: side, group: group, tip: tip, hand: createHand(set.studio), holder: holder, far: false,
@@ -610,7 +612,8 @@ export const createCanvasRoom = (THREE, env) => {
         const {set, group} = held;
         held.holder = hand.holder;
         hand.grip.updateWorldMatrix(true, false);
-        matrix.copy(hand.grip.matrixWorld);
+        // (A brush is held more forwards than a stick in the fist.)
+        matrix.copy(hand.grip.matrixWorld).multiply(forwards);
         const tip = way.set(0, 0, -BRUSH).applyMatrix4(matrix).clone();
         env.root().updateWorldMatrix(true, false);
         group.position.copy(env.root().worldToLocal(point.copy(tip)));
