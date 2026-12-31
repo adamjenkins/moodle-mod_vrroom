@@ -46,6 +46,9 @@ tables for paintings.
   Always there, or picked up and put down again: you choose for each tool. It strikes, touches, wipes, lights or finds things, and
   tasks and rules hear which thing and which hand. In the room editor "Tool in the hand" and "Worked on by tools". It works with
   one controller, on a screen and in the list view too.
+- **Dark rooms and real torches.** Any room can be made dark, from a little to almost nothing, and a rule can bring the light back. A
+  torch in the hand then truly lights it, in the colours of what it falls on. In a live room everybody has a torch of their own and
+  sees where the others shine; a thing can ask for two of them at once. In the room editor "Darkness" in the settings of the room.
 - **Words that come towards you.** "Hit the verbs with the left hand and the nouns with the right": in the room editor "Lanes" in the
   settings of the room, one word to a line, in rounds that can get faster. With "less movement" the words stand still.
 - **A canvas to paint on.** Twelve brushes from watercolour to palette knife, 34 artists' colours and any you mix yourself, undo and

@@ -46,6 +46,17 @@ import {plainText, isClosedError, NOT_SENT} from 'vrroomruntime_builtin/util';
 import {heldItems, itemsOf, itemName, heldList, showSceneOf} from 'vrroomruntime_builtin/inventory';
 
 /**
+ * How dark the room's rules have made the rooms: as weatherNow().
+ *
+ * @param {Object} local This browser's evaluation.
+ * @param {Object|null} server The server's attempt state.
+ * @param {boolean} serverfresh Whether the server's state is newer than every local event.
+ * @returns {Object} scene id ('' for all rooms) → 0 to 1
+ */
+export const darkNow = (local, server, serverfresh) => (server && serverfresh
+    ? Object.fromEntries((server.dark || []).map((one) => [one.scene, one.level])) : (local && local.dark) || {});
+
+/**
  * The weather the room's rules set last (DESIGN-weather-moods, stage 4). The server's own replay says it once it has
  * one; until then this browser's replay of the same rules on the same clock (a time_reached rule fires here at its
  * second, before the next exchange with the server). The browser never sends a weather: it only shows one.
@@ -117,6 +128,9 @@ export const movedOn = (server, then, now) => {
     if (now.weather !== then.weather) {
         // Null too: a room that starts again has its own weather back.
         out.weather = now.weather;
+    }
+    if (JSON.stringify(now.dark) !== JSON.stringify(then.dark)) {
+        out.dark = Object.entries(now.dark || {}).map(([scene, level]) => ({scene: scene, level: level}));
     }
     const was = then.people || {};
     const is = now.people || {};
@@ -811,6 +825,7 @@ class Session {
             items: this.late.before('items', heldItems(local, server, this.serverfresh)).sort(),
             // The weather the rules set last (clear, a weather or a season), null while none has: weatherNow().
             weather: weatherNow(local, server, this.serverfresh),
+            dark: darkNow(local, server, this.serverfresh),
             // The people a rule moved: person id → the start point or zone they stand at.
             people: this.late.places(movedPeople(local, server, this.serverfresh)),
         };

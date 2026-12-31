@@ -23,8 +23,8 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {canvasSpec, createLaneRun, crosses, findEvery, isRightHand, itemEvents, judge, laneEvents, lanesOf, struckSpec, toolBy,
-    toolSpec, withStaying, worksOn} from '../../runtime/builtin/amd/src/toolrules.js';
+import {ALONE_FOR, canvasSpec, createLaneRun, crosses, darkOf, findEvery, hasDarkness, isRightHand, itemEvents, judge, laneEvents, lanesOf,
+    lightTools, litFor, struckSpec, toolBy,    toolSpec, withStaying, worksOn} from '../../runtime/builtin/amd/src/toolrules.js';
 
 const stick = (tool = {}, id = 'stick') => ({id: id, kind: 'model', name: 'Stick', tool: tool});
 const at = (x, y, z) => ({x: x, y: y, z: z});
@@ -121,4 +121,32 @@ test('Without rounds all of them come once, ten at most', () => {
     assert.equal(lane({things: Array.from({length: 30}, (_, i) => ({text: `w${i}`}))}).rounds[0].take, 10);
     const {run: on} = run(lane());
     assert.deepEqual([on.send().text, on.send().text].sort(), ['cat', 'run']);
+});
+
+test('Darkness and torches are fetched only where there is any', () => {
+    const bright = {id: 'a', interactables: [stick()]};
+    assert.equal(hasDarkness([bright], {rules: [{actions: [{do: 'show', target: 'x'}]}]}), false);
+    assert.equal(hasDarkness([bright, {id: 'b', dark: {level: 0.4}}], null), true);
+    assert.equal(hasDarkness([{id: 'c', interactables: [stick({does: 'light'})]}], {}), true);
+    assert.equal(hasDarkness([bright], {rules: [{actions: [{do: 'dark', level: 1}]}]}), true);
+    assert.deepEqual([darkOf({}), darkOf({dark: []}), darkOf({dark: {level: 7}})], [0, 0, 1]);
+    assert.deepEqual(lightTools({interactables: [stick(), stick({does: 'light'}, 'torch')]}).map((tool) => tool.id), ['torch']);
+});
+
+test('A thing that asks for two beams takes one for longer, but only from somebody alone', () => {
+    const vase = {id: 'vase', kind: 'model', struck: {beams: 2}};
+    assert.deepEqual(itemEvents(vase).slice(-2), ['vase-lit', 'vase-lit-by-2']);
+    assert.equal(itemEvents({...vase, struck: {}}).at(-1), 'vase-lit');
+    const after = (seconds, beams, alone) => {
+        const light = {one: 0, all: 0};
+        for (let t = 0; t < seconds * 10; t++) {
+            litFor(light, beams, 2, alone, 0.1);
+        }
+        return light.all;
+    };
+    assert.ok(after(1, 2, false) > 0.9);
+    assert.equal(after(60, 1, false), 0, 'the others are there to help');
+    assert.equal(after(ALONE_FOR - 1, 1, true), 0);
+    assert.ok(after(ALONE_FOR + 1, 1, true) > 0.8);
+    assert.deepEqual(litFor({one: 3, all: 2}, 0, 2, true, 0.1), {one: 0, all: 0}, 'out of the light it begins again');
 });

@@ -25,6 +25,7 @@ namespace mod_vrroom\local\scene;
  *     "struck": {"mark": "verb", "side": "left", "gone": true} (on the thing worked on)
  *     "lanes": [{"id": "words", "at": [0, 0, 0], "turn": 0, "things": [{"text": "run", "side": "left"}, {"object": "ball"}],
  *         "rounds": [{"take": 8, "every": 2.4, "speed": 1.1}], "pass": 0.7}] (of the room)
+ *     "dark": {"level": 0.95, "glows": ["exit", "Lamp_glass"]} (of the room)
  *
  * The runtime is vrroomruntime_builtin/handtools-lazy, wordlanes-lazy and toolrules, whose tables are these.
  *
@@ -51,6 +52,10 @@ final class room_tools {
     public const NUMBERS = ['speed' => [0, 10], 'rub' => [0.05, 20], 'for' => [0, 30], 'buzz' => [0, 1]];
     /** @var array The numbers of a working part: metres, degrees, metres. */
     public const PART_NUMBERS = ['radius' => [0.002, 1], 'angle' => [2, 60], 'far' => [0.1, 30]];
+    /** @var int[] How many beams at once a thing may ask for: least and most. */
+    public const BEAMS = [1, 6];
+    /** @var int Most things, parts and paints that glow on in the dark, and the longest name of one. */
+    public const MAX_GLOWS = 60;
     /** @var int How far from its middle a tool is held, or its part reaches, along each axis, in metres. */
     public const REACH = 3;
     /** @var int Most things a tool names, and most marks. */
@@ -117,6 +122,7 @@ final class room_tools {
             room_checks::id_length($item['id'] ?? null, self::STRUCK_ENDING, $where, $errors);
             room_checks::word($struck, 'side', self::SIDES, "{$where}.struck", $errors);
             room_checks::switches($struck, ['gone', 'unseen'], "{$where}.struck", $errors);
+            room_checks::numbers($struck, ['beams' => self::BEAMS], "{$where}.struck", $errors);
             self::validate_marks($struck, 'mark', "{$where}.struck", $errors);
         }
     }
@@ -131,7 +137,7 @@ final class room_tools {
     private static function validate_tool(array $tool, string $where, array &$errors): void {
         room_checks::word($tool, 'hand', self::HANDS, $where, $errors);
         room_checks::word($tool, 'does', self::DOES, $where, $errors);
-        room_checks::switches($tool, ['stays', 'begins'], $where, $errors);
+        room_checks::switches($tool, ['stays', 'begins', 'shadows'], $where, $errors);
         room_checks::places($tool, ['grip' => self::REACH, 'turn' => 360], $where, $errors);
         room_checks::numbers($tool, self::NUMBERS, $where, $errors);
         self::validate_marks($tool, 'marks', $where, $errors);
@@ -208,6 +214,7 @@ final class room_tools {
                 }
             }
         }
+        self::validate_dark($scene, $errors);
         if (!array_key_exists('lanes', $scene)) {
             return;
         }
@@ -223,6 +230,30 @@ final class room_tools {
             }
             $checkid($lane['id'] ?? null, "lanes[{$i}]");
             self::validate_lane($lane, $items, "lanes[{$i}]", $errors);
+        }
+    }
+
+    /**
+     * Check how dark a room is, and what glows on in it.
+     *
+     * @param array $scene The room.
+     * @param string[] $errors Errors, appended to.
+     */
+    private static function validate_dark(array $scene, array &$errors): void {
+        if (!array_key_exists('dark', $scene)) {
+            return;
+        }
+        $dark = $scene['dark'];
+        if (!room_checks::is_map($dark)) {
+            $errors[] = get_string('scenecheck_not_object', 'mod_vrroom', 'dark');
+            return;
+        }
+        room_checks::numbers($dark, ['level' => [0, 1]], 'dark', $errors);
+        $glows = $dark['glows'] ?? [];
+        $ok = is_array($glows) && array_is_list($glows) && count($glows) <= self::MAX_GLOWS
+            && !array_filter($glows, fn($name) => !is_string($name) || $name === '' || strlen($name) > self::MAX_GLOWS);
+        if (!$ok) {
+            $errors[] = get_string('scenecheck_dark_glows', 'mod_vrroom', self::MAX_GLOWS);
         }
     }
 
@@ -359,9 +390,19 @@ final class room_tools {
             $endings = ['hit' => 'toolhit', 'wrong' => 'toolwrong', 'taken' => 'tooltaken', 'put' => 'toolput'];
         } else if (is_array($item['struck'] ?? null) && in_array($item['kind'] ?? null, self::STRUCK_ITEMS, true)) {
             $endings = ['hit' => 'struckhit', 'hit-left' => 'struckhitleft', 'hit-right' => 'struckhitright',
-                'wrong' => 'struckwrong'];
+                'wrong' => 'struckwrong', 'lit' => 'strucklit'];
         }
-        return self::events($item, $endings);
+        $events = self::events($item, $endings);
+        $beams = isset($endings['lit']) ? (int)round((float)(is_numeric($item['struck']['beams'] ?? null) ? $item['struck']['beams'] : 1)) : 1;
+        if ($beams > 1) {
+            $beams = min($beams, self::BEAMS[1]);
+            $events["{$item['id']}-lit-by-{$beams}"] = get_string(
+                'strucklitby',
+                'mod_vrroom',
+                (object)['name' => room_checks::called($item), 'n' => $beams]
+            );
+        }
+        return $events;
     }
 
     /**

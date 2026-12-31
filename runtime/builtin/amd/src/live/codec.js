@@ -35,6 +35,9 @@
  *       Optional pt ("pointer1", rods stage 3): the point a desktop or phone person shows with the pointer, [x, y, z] in
  *       room coordinates (|v| <= 1000, 3 decimals); kept only when m is '3d' (a headset shows its hand's ray), left
  *       out when not pointing. Older browsers drop it (a pose is rebuilt from its known keys).
+ *       Optional lt ('lamp1'): a torch in the sender's hand that is on: [x, y, z, way x, y, z, which], where its glass is and
+ *       which way it shines, in room coordinates, and which of the room's torches it is (0 to 63). Dropped first when the pose is
+ *       too large.
  *       At most 1024 bytes.
  * state {t: 's', m: '3d'|'vr'|'mr'|'ar'|'list', sc: scene id or '', mic: 'off'|'on'|'muted'[, cam: true]
  *       [, sl: {s, p}][, ex: [...]]}. cam is there only while the sender's camera is on (older browsers leave
@@ -93,6 +96,9 @@
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
+/** @var {number} The highest number of a torch of a room in a pose. */
+const MAX_LAMP = 63;
 
 /** Size limits in bytes and the coordinate bound in metres. */
 export const LIMITS = Object.freeze({pose: 1024, state: 512, world: 1800, message: 1400, maxcoord: 1000});
@@ -356,7 +362,7 @@ const roundPose = (pose) => {
  * @param {*} message
  * @returns {Object|null}
  */
-const buildPose = (message) => {
+const buildPose = (message) => { // eslint-disable-line complexity
     if (!isObject(message) || message.t !== 'p') {
         return null;
     }
@@ -391,6 +397,10 @@ const buildPose = (message) => {
     if (point) {
         built.pt = point;
     }
+    const lamp = checkLamp(message.lt);
+    if (lamp) {
+        built.lt = lamp;
+    }
     return built;
 };
 
@@ -402,6 +412,21 @@ const buildPose = (message) => {
  */
 const checkPoint = (message) => (message.m === '3d' && Array.isArray(message.pt) && message.pt.length === 3
     && message.pt.every((v) => isNumber(v) && Math.abs(v) <= LIMITS.maxcoord) ? message.pt.map((v) => round(v, 1000)) : null);
+
+/**
+ * The torch of a pose ("lamp1"): its place to the millimetre, its way of length 1, and which torch of the room it is.
+ *
+ * @param {*} lamp
+ * @returns {number[]|null}
+ */
+const checkLamp = (lamp) => {
+    if (!Array.isArray(lamp) || lamp.length !== 7 || !lamp.every(isNumber) || !Number.isInteger(lamp[6]) || lamp[6] < 0
+            || lamp[6] > MAX_LAMP || lamp.slice(0, 3).some((v) => Math.abs(v) > LIMITS.maxcoord)) {
+        return null;
+    }
+    const long = Math.hypot(lamp[3], lamp[4], lamp[5]);
+    return long > 0.5 && long < 1.5 ? lamp.map((v, i) => (i > 2 && i < 6 ? round(v / long, 1000) : round(v, 1000))) : null;
+};
 
 /**
  * Check the actors of a pose ("actors1"): keep the valid entries, rounded.
@@ -947,6 +972,10 @@ export const encode = (channel, message) => {
         return null;
     }
     let text = JSON.stringify(built);
+    if (channel === 'pose' && built.lt && byteLength(text) > LIMITS.pose) {
+        delete built.lt;
+        text = JSON.stringify(built);
+    }
     // A state too large with several exhibits drops the oldest exhibit records (listed oldest first) until it fits,
     // rather than losing the whole state (the hand, the slide, the dance).
     // A pose too large with many actors drops actors from the end (the characters after the creatures) until it fits.

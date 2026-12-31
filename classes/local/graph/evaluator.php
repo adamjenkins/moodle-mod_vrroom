@@ -286,6 +286,9 @@ final class evaluator {
     /** @var string|null the weather the rules have set (clear, a weather or a season), null while none has */
     private ?string $weather = null;
 
+    /** @var array<string, float> How dark the rules have made the rooms: scene id => 0 to 1; '' for all of them. */
+    private array $dark = [];
+
     /** @var array<string, true> Items shown (an accepted showed) since the last reset: a show reply's way needs one. */
     private array $shown = [];
 
@@ -1108,6 +1111,7 @@ final class evaluator {
         $this->countedon = [];
         $this->items = [];
         $this->weather = null;
+        $this->dark = [];
         $this->shown = [];
         $this->timesfired = [];
         $this->claimed = null;
@@ -1743,6 +1747,7 @@ final class evaluator {
         $this->shown = [];
         // The weather goes back to the activity's own, as just entered.
         $this->weather = null;
+        $this->dark = [];
         $this->reset_meters();
         $this->queue = [];
         $this->draw_cards();
@@ -2732,6 +2737,15 @@ final class evaluator {
                 $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => $this->weather,
                     'fade' => max(0.0, min((float)graph_validator::MAX_WEATHER_FADE, self::num($action['fade'] ?? 0, 0.0)))];
                 break;
+            case 'dark':
+                // The light of a room goes, or comes back; without a room, everywhere.
+                $scene = self::str($action['scene'] ?? '');
+                $level = max(0.0, min(1.0, self::num($action['level'] ?? 1, 1.0)));
+                $this->dark = $scene === '' ? [] : $this->dark;
+                $this->dark[$scene] = $level;
+                $this->effects[] = ['event' => $i, 'rule' => $ruleid, 'do' => $do, 'target' => $scene, 'level' => $level,
+                    'fade' => max(0.0, min((float)graph_validator::MAX_WEATHER_FADE, self::num($action['fade'] ?? 0, 0.0)))];
+                break;
         }
     }
 
@@ -3033,7 +3047,7 @@ final class evaluator {
      * @return string
      */
     private function room_as_text(): string {
-        $sets = [$this->hidden, $this->items, $this->people, $this->pending];
+        $sets = [$this->hidden, $this->items, $this->people, $this->pending, $this->dark];
         foreach ($sets as &$set) {
             ksort($set, SORT_STRING);
         }
@@ -4103,6 +4117,7 @@ final class evaluator {
             items: $items,
             roles: $roles,
             weather: $this->weather,
+            dark: $this->dark,
             people: $this->people,
             claims: $this->claims,
             again: $this->startedagain === null ? null : ['round' => $this->round] + $this->startedagain,

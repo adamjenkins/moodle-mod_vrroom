@@ -295,6 +295,20 @@ export const pointChanged = (a, b) => {
 };
 
 /**
+ * Whether the light of a torch has moved so far that the others are to see it.
+ *
+ * @param {number[]|null} a [x, y, z, way x, y, z, which torch]
+ * @param {number[]|null} b
+ * @returns {boolean}
+ */
+export const torchChanged = (a, b) => {
+    if (!a || !b) {
+        return !a !== !b;
+    }
+    return a[6] !== b[6] || pointChanged(a, b) || Math.hypot(a[3] - b[3], a[4] - b[4], a[5] - b[5]) > 0.004;
+};
+
+/**
  * Create the avatar layer.
  *
  * Options: live (LiveController), camera, getRoomRoot() → Object3D, getSceneId() → string,
@@ -1128,9 +1142,11 @@ export const createAvatarLayer = (THREE, options) => {
         const seat = typeof options.getSeat === 'function' ? Number(options.getSeat()) || 0 : 0;
         own.s = seat > 0 ? seat : 0;
         own.pt = ownPoint();
+        const torch = typeof options.getTorch === 'function' ? options.getTorch() : null;
+        own.lt = torch ? torch.slice() : null;
         const due = !lastsent || now - lastsenttime >= SEND_IDLE || own.s !== (lastsent.s || 0) || changed(own.h, lastsent.h) ||
             changed(own.l, lastsent.l) || changed(own.r, lastsent.r) || gesturesChanged(gestures, lastsent.g || null) ||
-            pointChanged(own.pt, lastsent.pt || null);
+            pointChanged(own.pt, lastsent.pt || null) || torchChanged(own.lt, lastsent.lt || null);
         if (!due || !sceneid) {
             return;
         }
@@ -1143,6 +1159,9 @@ export const createAvatarLayer = (THREE, options) => {
         }
         if (own.pt) {
             message.pt = own.pt;
+        }
+        if (own.lt) {
+            message.lt = own.lt;
         }
         live.broadcastPose(message);
         own.g = gestures;

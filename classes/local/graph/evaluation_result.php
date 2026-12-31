@@ -66,6 +66,7 @@ final class evaluation_result {
      *     sorted); null without roles
      * @param string|null $weather the weather the rules set last (clear, a weather or a season), null while none has:
      *     the activity's own weather holds
+     * @param array $dark how dark the rules have made the rooms: scene id => 0 to 1 ('' for all of them)
      * @param array $people person id => the start point or zone a rule moved them to, in the order first moved
      * @param array $claims event index => ['verdict' => the event's status, 'reason' => why] of each role claim, for the
      *     server to store (not in to_array())
@@ -114,6 +115,8 @@ final class evaluation_result {
         public readonly ?array $roles = null,
         /** @var string|null the weather the rules set last, null while none has */
         public readonly ?string $weather = null,
+        /** @var array scene id ('' for all rooms) => how dark the rules have made it, 0 to 1 */
+        public readonly array $dark = [],
         /** @var array person id => the start point or zone a rule moved them to */
         public readonly array $people = [],
         /** @var array event index => ['verdict', 'reason'] of each role claim, for the server to store (not in to_array) */
@@ -164,6 +167,10 @@ final class evaluation_result {
         // Only once a rule has set the weather, so a result without one keeps today's shape exactly.
         if ($this->weather !== null) {
             $array['weather'] = $this->weather;
+        }
+        // Only once a rule has changed the light, likewise.
+        if ($this->dark !== []) {
+            $array['dark'] = $this->dark;
         }
         // Only once a rule has moved somebody, likewise.
         if ($this->people !== []) {

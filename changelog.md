@@ -25,6 +25,10 @@ and `shell` of the runtime.
 - Tools in the hand: `tool` and `struck` of a thing (`room_tools.php`, `toolrules.js`, `handtools-lazy.js`). `stays` or taken and put
   down; `strike`, `touch`, `wipe`, `light`, `find`; the way of the working part between two frames is tested. Events `<thing>-hit`,
   `-hit-left`, `-hit-right`, `-wrong`, `<tool>-hit`, `-wrong`, `-taken`, `-put`.
+- `dark` of a scene (`level`, `glows`), the rule action `dark` (`level`, `fade`, `scene`), `shadows` of a tool, `beams` of a struck
+  thing, and the events `<thing>-lit` and `-lit-by-<n>`. `darkness-lazy.js` changes the last step of every material of the room (own
+  light down, light of up to 6 torches added); `torches-lazy.js` has everybody's lamps. A pose carries the torch as `lt` (`codec.js`).
+  Nothing of it is fetched in an activity without `dark`, a `dark` rule or a tool that lights.
 - `lanes` of a scene (`wordlanes-lazy.js`): words or models that come towards the visitor in rounds. Events `<lane>-started`, `-hit`,
   `-wrong`, `-missed`, `-round-<n>`, `-done`.
 - The kind `canvas` (`room_canvases.php`, `canvaspaint-lazy.js` and the other `canvas*-lazy.js`). Paintings are kept as strokes in

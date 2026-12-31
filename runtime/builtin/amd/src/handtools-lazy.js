@@ -29,7 +29,7 @@
  */
 
 import {askedBy} from 'vrroomruntime_builtin/handlesteps';
-import {crosses, findEvery, isRightHand, struckSpec, toolSpec, worksOn} from 'vrroomruntime_builtin/toolrules';
+import {crosses, findEvery, isRightHand, litFor, struckSpec, toolSpec, worksOn} from 'vrroomruntime_builtin/toolrules';
 
 const DEG = Math.PI / 180;
 
@@ -61,8 +61,8 @@ const NEAR = 0.12;
 /** @var {number} How long (ms) the tick or the cross is there. */
 const MARKED = 700;
 
-/** @var {number} How often (ms) it is looked whether a wall is between a beam and a thing. */
-const WALL_EVERY = 150;
+/** @var {number} How long (s) a thing stands in somebody else's light before that counts. */
+const LIT_FOR = 0.6;
 
 /** Where the tools hang before the view: to the side, down and ahead (m); and how they lean (degrees). */
 const VIEW = {aside: 0.4, down: 0.42, ahead: 0.72, lean: [12, -12]};
@@ -74,7 +74,8 @@ const VIEW = {aside: 0.4, down: 0.42, ahead: 0.72, lean: [12, -12]};
  *     view() (the camera it is drawn with), rig, headset() (whether one is on),
  *     pose() (xrinput.js getPose()), pulse(holder, strength, ms), hideGrip(holder, whether), covered() (a menu is open: tools make
  *     room for it), sound(media id), walls() → meshes, floorAt(point) → the height of what is under it or null, paused(),
- *     words: {taken, put, putdown}, elsewhere() → [] targets of the lanes, other(side) → whether the hand has a brush}
+ *     words: {taken, put, putdown}, elsewhere() → [] targets of the lanes, other(side) → whether the hand has a brush,
+ *     torches (torches-lazy.js), company() → whether somebody else is in the room}
  * @returns {Object}
  */
 export const createHandTools = (THREE, env) => {
@@ -106,9 +107,10 @@ export const createHandTools = (THREE, env) => {
     const euler = new THREE.Euler();
     const inturn = new THREE.Quaternion();
     const parentturn = new THREE.Quaternion();
-    const shone = new THREE.Vector3();
+    const ahead = new THREE.Vector3(0, 0, -1);
+    // The own torch that shines in this picture.
+    let inlight = null;
     const contact = {speed: 0, way: 0, at: null};
-    const ray = new THREE.Raycaster();
     // A model stands up in its room; in the hand a rod lies along the hand's -Z.
     const upright = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
 
@@ -253,10 +255,6 @@ export const createHandTools = (THREE, env) => {
         const object = objectOf(tool);
         tool.held = false;
         tool.known = false;
-        if (tool.beam) {
-            tool.beam.light.intensity = 0;
-            tool.beam.cone.visible = false;
-        }
         if (object) {
             setTouched(object, true);
         }
@@ -267,28 +265,6 @@ export const createHandTools = (THREE, env) => {
         if (object && !env.hidden(tool.spec.id)) {
             object.visible = !tool.spec.stays;
         }
-    };
-
-    /**
-     * A light of the room for each tool that lights: there from the start, dark, so that taking the tool changes nothing in how
-     * the room is drawn. In rooms painted with their light a cone is seen instead.
-     *
-     * @param {Object} tool
-     */
-    const makeBeam = (tool) => {
-        const {part} = tool.spec;
-        const light = new THREE.SpotLight(0xfff2d6, 0, part.far, part.angle * DEG, 0.35, 1);
-        const target = new THREE.Object3D();
-        light.target = target;
-        const wide = Math.tan(part.angle * DEG);
-        const geometry = new THREE.ConeGeometry(wide, 1, 28, 1, true);
-        geometry.translate(0, -0.5, 0);
-        const cone = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({color: 0xfff2d6, transparent: true, opacity: 0.1,
-            depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false}));
-        cone.visible = false;
-        cone.raycast = () => undefined;
-        env.root().add(light, target, cone);
-        tool.beam = {light: light, target: target, cone: cone};
     };
 
     const hold = (tool, side, said = true) => {
@@ -547,28 +523,6 @@ export const createHandTools = (THREE, env) => {
         work(tool, thing, side, met.at.clone());
     };
 
-    // Whether a wall stands between a beam and a thing.
-    const isBehindWall = (thing, from, to) => {
-        if (now() - (thing.walled || -Infinity) < WALL_EVERY) {
-            return thing.behind;
-        }
-        thing.walled = now();
-        const way = third.copy(to).sub(from);
-        const far = way.length();
-        ray.set(from, way.normalize());
-        ray.near = 0.05;
-        ray.far = Math.max(0.05, far - 0.1);
-        thing.behind = ray.intersectObjects(env.walls(), false).some((hit) => {
-            for (let node = hit.object; node; node = node.parent) {
-                if (node === thing.object) {
-                    return false;
-                }
-            }
-            return true;
-        });
-        return thing.behind;
-    };
-
     const middleOf = (thing, into) => {
         const box = boxOf(thing, thing.object);
         thing.object.updateWorldMatrix(true, false);
@@ -576,45 +530,41 @@ export const createHandTools = (THREE, env) => {
     };
 
     /**
-     * What a beam of light meets.
+     * What stands in the light, whoever's: in the own beam a torch does its work, and things that wait for light tell it.
      *
-     * @param {Object} tool
-     * @param {string} side
      * @param {number} dt
      */
-    const shine = (tool, side, dt) => {
-        const {part, dwell} = tool.spec;
-        const {light, target, cone} = tool.beam;
-        const root = env.root();
-        light.intensity = 14;
-        light.position.copy(root.worldToLocal(place.copy(tool.is[0])));
-        target.position.copy(root.worldToLocal(place.copy(tool.is[1])));
-        cone.visible = true;
-        cone.position.copy(light.position);
-        other.copy(tool.is[1]).sub(tool.is[0]).normalize();
-        cone.quaternion.setFromUnitVectors(third.set(0, -1, 0), other);
-        const long = Math.min(part.far, 2.5);
-        cone.scale.set(long, long, long);
-        const way = shone.copy(other);
+    const lookAtLight = (dt) => {
+        const alone = !env.company();
         struck.forEach((thing) => {
-            if (!isThere(thing) || !worksOn(tool.spec, thing.spec)) {
+            if (!isThere(thing)) {
                 return;
             }
-            const middle = middleOf(thing, after);
-            const line = before.copy(middle).sub(tool.is[0]);
-            const far = line.length();
-            const box = thing.box ? thing.box.getSize(scaled).length() / 2 : 0.1;
-            const wide = part.angle * DEG + Math.atan2(Math.min(box, 0.6) * 0.6, Math.max(far, 0.1));
-            const lit = far <= part.far && line.normalize().angleTo(way) <= wide && !isBehindWall(thing, tool.is[0], middle);
-            thing.lit = lit ? (thing.lit || 0) + dt : 0;
-            if (thing.unseen) {
-                thing.shown = thing.shown || lit;
-            }
-            if (lit && !thing.found && thing.lit >= dwell) {
-                thing.found = true;
-                work(tool, thing, side);
-            } else if (!lit) {
+            thing.middle = middleOf(thing, thing.middle || new THREE.Vector3());
+            thing.wide = thing.box ? thing.box.getSize(scaled).length() / 2 : 0.1;
+            env.torches.on(thing, (spec) => worksOn(spec, thing.spec));
+            const {beams} = thing.spec;
+            const dwell = thing.mine ? inlight.spec.dwell : LIT_FOR;
+            thing.light = litFor(thing.light || {one: 0, all: 0}, thing.beams, beams, alone, dt);
+            thing.shown = thing.shown || (thing.unseen && thing.beams > 0);
+            if (!thing.beams) {
                 thing.found = false;
+                thing.told = false;
+                return;
+            }
+            const {id} = thing.spec;
+            if (thing.light.one >= dwell && !thing.told) {
+                thing.told = true;
+                tell(`${id}-lit`, sceneid);
+            }
+            if (thing.light.all >= dwell && !thing.found) {
+                thing.found = true;
+                if (beams > 1) {
+                    tell(`${id}-lit-by-${beams}`, sceneid);
+                }
+                if (thing.mine) {
+                    work(inlight, thing, inlight.spec.hand === 'either' ? inlight.side : inlight.spec.hand);
+                }
             }
         });
     };
@@ -683,25 +633,23 @@ export const createHandTools = (THREE, env) => {
             }
             if (!shown) {
                 one.known = false;
-                if (one.beam) {
-                    one.beam.light.intensity = 0;
-                    one.beam.cone.visible = false;
-                }
                 if (one.dot) {
                     one.dot.visible = false;
                 }
             }
         });
-        if (!tool || busy || !objectOf(tool)) {
+        const lights = !!tool && tool.spec.does === 'light';
+        // (While a menu is open the torch is out of its way, but its light stays.)
+        if (!tool || (busy && !(lights && env.covered())) || !objectOf(tool)) {
             return;
         }
         follow(tool, matrix);
         const side2 = tool.spec.hand === 'either' ? side : tool.spec.hand;
-        if (tool.spec.does === 'light' && tool.is.length > 1) {
-            if (!tool.beam) {
-                makeBeam(tool);
+        if (lights) {
+            if (!inlight && tool.is.length > 1) {
+                inlight = tool;
+                env.torches.shine(tool.spec, tool.is[0], tool.is[1], !busy);
             }
-            shine(tool, side2, dt);
         } else if (tool.spec.does === 'find') {
             seek(tool, side2);
         } else if (holder && tool.known) {
@@ -765,7 +713,9 @@ export const createHandTools = (THREE, env) => {
             place.set(sign * VIEW.aside * wide * (1 - share * 0.75), -VIEW.down - used + share * 0.2, -VIEW.ahead - share * 0.35);
             viewturn.setFromEuler(euler.set((VIEW.lean[0] - share * 75) * DEG, sign * -VIEW.lean[1] * DEG, 0));
             if (tool && tool.spec.does === 'light') {
-                viewturn.setFromEuler(euler.set(4 * DEG, sign * 3 * DEG, 0));
+                // It points at where its light falls.
+                const spot = viewmatrix.copy(eye.matrixWorld).invert();
+                viewturn.setFromUnitVectors(ahead, third.copy(env.torches.aim(dt)).applyMatrix4(spot).sub(place).normalize());
             }
             viewmatrix.compose(place, viewturn, one1).premultiply(eye.matrixWorld);
             useHand(side, viewmatrix, false, false, dt, '');
@@ -792,12 +742,6 @@ export const createHandTools = (THREE, env) => {
 
     const clean = () => {
         tools.forEach((tool) => {
-            if (tool.beam) {
-                [tool.beam.light, tool.beam.target, tool.beam.cone].forEach((part) => part.removeFromParent());
-                tool.beam.cone.geometry.dispose();
-                tool.beam.cone.material.dispose();
-                tool.beam.light.dispose();
-            }
             if (tool.dot) {
                 tool.dot.removeFromParent();
                 tool.dot.material.dispose();
@@ -828,7 +772,6 @@ export const createHandTools = (THREE, env) => {
                 object: env.objectOf(spec.id), contacts: new Map(), gone: spec.gone && has(`${spec.id}-hit`), found: false,
                 shown: false}));
             struck = struck.filter((thing) => thing.object);
-            tools.filter((tool) => tool.spec.does === 'light').forEach(makeBeam);
             lookAnew(true);
             looked = now();
         },
@@ -847,10 +790,18 @@ export const createHandTools = (THREE, env) => {
                 lookAnew(false);
             }
             if (!env.paused()) {
+                inlight = null;
+                if (env.torches) {
+                    env.torches.begin();
+                }
                 if (env.headset()) {
                     inHeadset(dt);
                 } else {
                     inView(dt);
+                }
+                if (env.torches) {
+                    env.torches.update(dt);
+                    lookAtLight(dt);
                 }
             }
             // (The room shows its things again with each change of its tasks.)
@@ -860,7 +811,7 @@ export const createHandTools = (THREE, env) => {
                 } else if (thing.unseen && !env.hidden(thing.spec.id)) {
                     thing.object.visible = true;
                 }
-                thing.shown = thing.unseen && held().some((tool) => tool.beam && tool.beam.cone.visible) && thing.lit > 0;
+                thing.shown = thing.unseen && thing.beams > 0;
             });
             if (marks.length) {
                 marks = marks.filter((one) => {
@@ -1071,6 +1022,16 @@ export const createHandTools = (THREE, env) => {
         },
 
         /** The room has started again: everything is as at the start. */
+        /**
+         * @param {Object} spec toolSpec()
+         * @returns {Object[]|null} pointsOf() a torch of this room.
+         */
+        endsOf(spec) {
+            const tool = find(spec.id);
+            const object = tool && objectOf(tool);
+            return object ? pointsOf(tool, object) : null;
+        },
+
         forget() {
             rounds = env.resets();
             tools.forEach((tool) => {

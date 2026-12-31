@@ -62,18 +62,18 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 /** Rule actions, in menu order. */
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
     'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take', 'show_item',
-    'start_again', 'weather', 'turn', 'move', 'ride', 'strike', 'draw'];
+    'start_again', 'weather', 'turn', 'move', 'ride', 'strike', 'draw', 'dark'];
 
 /** The actions of a room's mechanics, edited with fields (mechanicsFields()) rather than one target. */
 const FIELD_ACTIONS = ['meter_add', 'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say',
-    'sound', 'give', 'take', 'show_item', 'weather', 'turn', 'move', 'ride', 'strike', 'draw'];
+    'sound', 'give', 'take', 'show_item', 'weather', 'turn', 'move', 'ride', 'strike', 'draw', 'dark'];
 
 /** The actions with one target and a field besides: how long somebody or something takes; who is moved; what is kept. */
 const TARGET_FIELDS = ['show', 'hide', 'teleport', 'start_again'];
 
 // What a rule can do some seconds later (graph_validator::DELAYED): what a student sees, hears or is told.
 export const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-    'scale', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw'];
+    'scale', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw', 'dark'];
 
 /** @var {string[]} The task types and rule triggers the editor offers, for the tests. */
 export const TASK_TYPES = TYPES;
@@ -122,10 +122,12 @@ const SWITCHES = {hidelocked: 'hide_locked', heardlocked: 'rules_while_locked', 
 /** What tasks and rules hear of tools, lanes and canvases (editor_tools toolTargets()) => its string. */
 const TOOLWORDS = {hit: 'toolhit', wrong: 'toolwrong', taken: 'tooltaken', put: 'toolput', 'struck-hit': 'struckhit',
     'struck-hit-left': 'struckhitleft', 'struck-hit-right': 'struckhitright', 'struck-wrong': 'struckwrong',
+    'struck-lit': 'strucklit', 'struck-lit-by': 'strucklitby',
     started: 'lanestarted', done: 'lanedone', 'lane-hit': 'lanehit', 'lane-wrong': 'lanewrong', missed: 'lanemissed',
     round: 'laneround', begun: 'canvasbegun', strokes: 'canvasstrokes', finished: 'canvasfinished'};
 
-const FIELD_STRINGS = ['logicweather', 'logicfade', ...WEATHERS.map((w) => `weather_${w}`),
+const FIELD_STRINGS = ['logicdark', 'logicdarkroom', 'logicdarkall', 'logicweather', 'logicfade',
+    ...WEATHERS.map((w) => `weather_${w}`),
     'logicandtasks', 'logicmeter', 'logicthreshold', 'mechanicsrisesto', 'mechanicsfallsto',
     'logicthing', 'logicinto', 'logicmininterval', 'logicbuttonlabel',
     'logicobjects', 'logiczone', 'logiczones', 'logicwithdraw', 'logicdelay', 'logicobjectives', 'logicover',
@@ -891,6 +893,13 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 return [f('to', str.logicweather, {select: [{label: '', options: options}]}),
                     f('fade', str.logicfade, {number: v('fade'), min: 0, max: MAX_WEATHER_FADE, col: 'col-6 col-md-3'})];
             }
+            case 'dark':
+                return [f('level', str.logicdark, {number: v('level') ?? 1, min: 0, max: 1, step: '0.05', col: 'col-6 col-md-3'}),
+                    f('fade', str.logicfade, {number: v('fade'), min: 0, max: MAX_WEATHER_FADE, col: 'col-6 col-md-3'}),
+                    ...(doc.scenes.length > 1 || v('scene') ? [f('scene', str.logicdarkroom, {select: [{label: '', options: [
+                        {value: '', label: str.logicdarkall, selected: !v('scene')},
+                        ...doc.scenes.map((one) => ({value: one.id, label: String(one.name || one.id),
+                            selected: one.id === v('scene')}))]}]})] : [])];
             case 'sound':
                 return [f('media', str.logicmedia, {select: groups(doc, mediaOf, v('media') || null, false)}),
                     f('loop', str.logicloop, {checkbox: node.loop === true})];
@@ -1889,6 +1898,8 @@ const build = (container, model, str, {questions, maxhints, uid, pending, exhibi
                 return {text: ''};
             case 'weather':
                 return {to: 'clear'};
+            case 'dark':
+                return {level: 1, fade: 2};
             case 'sound':
                 return {media: firstOf(doc, mediaOf), loop: false};
             case 'give':

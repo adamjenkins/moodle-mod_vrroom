@@ -70,7 +70,8 @@ final class graph_validator {
     /** @var string[] Rule action kinds. */
     public const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add',
         'meter_set', 'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give',
-        'take', 'weather', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw', 'start_again'];
+        'take', 'weather', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw', 'dark',
+        'start_again'];
 
     /** @var string[] What a start_again may keep: each 'all' or a list of ids. */
     public const KEEPS = ['items', 'tasks'];
@@ -108,7 +109,7 @@ final class graph_validator {
 
     /** @var string[] The actions the page can keep back for some seconds: what a student sees, hears or is told. */
     public const DELAYED = ['show', 'hide', 'give', 'take', 'teleport', 'play_media', 'open_question', 'say', 'sound', 'light',
-        'scale', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw'];
+        'scale', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw', 'dark'];
 
     /** @var int Fastest a turn action turns a thing, in turns a minute: one bright mark never flickers. */
     public const MAX_TURN_SPEED = 120;
@@ -1865,6 +1866,29 @@ final class graph_validator {
                         'graphcheck_textlength',
                         'mod_vrroom',
                         (object)['where' => "{$where}.text", 'max' => self::MAX_SAY]
+                    );
+                }
+                break;
+            case 'dark':
+                // How dark a room is from now on: this one, or all of them.
+                if (!self::is_number($action['level'] ?? null) || $action['level'] < 0 || $action['level'] > 1) {
+                    $errors[] = get_string(
+                        'graphcheck_numberfromzero',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.level", 'max' => 1]
+                    );
+                }
+                if (array_key_exists('scene', $action) && !self::is_id($action['scene'])) {
+                    $errors[] = get_string('graphcheck_notid', 'mod_vrroom', "{$where}.scene");
+                }
+                if (
+                    array_key_exists('fade', $action) && (!self::is_number($action['fade']) || $action['fade'] < 0
+                        || $action['fade'] > self::MAX_WEATHER_FADE)
+                ) {
+                    $errors[] = get_string(
+                        'graphcheck_weatherfade',
+                        'mod_vrroom',
+                        (object)['where' => "{$where}.fade", 'max' => self::MAX_WEATHER_FADE]
                     );
                 }
                 break;

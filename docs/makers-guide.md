@@ -980,19 +980,40 @@ and "Worked on by tools".
 | `grip`, `turn` | Where the hand holds it (metres from its origin, for a thing of the room kit the middle of its foot) and how it is turned there (degrees) |
 | `on`, `marks` | What it works on: things by their ids, or marks. Neither: everything with `struck` |
 | `speed`, `rub`, `for` | The least speed (m/s; 0.8 for `strike`), how far to wipe (0.5 m), how long in the light (0.6 s) |
+| `shadows` | Of a torch: `true` for shadows behind what stands in its light, the visitor's own torch only. It costs a second drawing of the room; leave it out for big rooms in a headset |
 | `sound`, `wrong`, `buzz` | A sound of the room when right and when wrong; how strong the controller buzzes, 0 to 1 (0.5) |
 
 `struck` has `mark` (a word), `side` (`left` or `right`: the hand it is for), `gone` (it goes away when hit, also after a reload) and
-`unseen` (it shows only in the light of a tool).
+`unseen` (it shows only in the light of a tool) and `beams` (1 to 6: how many torches must shine on it at once).
 
 - Tasks and rules wait for `<thing>-hit`, `<thing>-hit-left`, `<thing>-hit-right`, `<thing>-wrong` (the wrong hand), `<tool>-hit`,
   `<tool>-wrong`, `<tool>-taken` and `<tool>-put`. To count, use a rule with `"once": false` that adds to a meter.
+- With light: `<thing>-lit` once it stands in anybody's beam, `<thing>-lit-by-<n>` with as many beams as it asks for (`beams`, 2 or
+  more). Somebody who is alone lights it with one torch, held there for five seconds longer.
 - `show` and `hide` give a tool and take it away, of either sort.
 - One controller is enough. Two tools that are always in the hand are then both in the one hand, and a squeeze at nothing changes
   between them. A tool with its own `hand` counts as that hand whichever hand has it.
 - Pointing, the trigger, walking and the menus work as before with a tool in the hand; it is out of sight while the menu is open.
 - On a screen a click or touch on a thing uses the tool on it; tools have buttons too, and the list view has a button for each.
 - Not together with physics, a line, `handle`, `held`, `with` or a box that opens, and not in a 360° photo.
+
+**A dark room, and torches.** `dark` takes the room's light away: painted light, lamps, sky, pictures, screens and signs alike. In the
+room editor: "Darkness" in the settings of the room.
+
+```json
+"dark": {"level": 1, "glows": ["exit-lamp", "m-window"]}
+```
+
+- `level` goes from 0 (as built) to 1 (almost nothing: one sees shapes within a step or two). It works in every room.
+- `glows` names what keeps its own light: things by their ids, or parts and materials of the room's model by their names (60 at most).
+- The rule action `{"do": "dark", "level": 0, "fade": 5, "scene": "cellar"}` brings the light back, or takes it, in so many seconds.
+  Without `scene` it is every room. It holds until another rule changes it, or the room starts again.
+- A tool that does `light` is a real torch: it shows walls, people and things in their own colours. In a live room everybody has
+  a torch of their own, and sees where the others shine. Up to six torches light at once, one's own and the nearest; of the others
+  one sees the lamp. With `begins` or `stays` everybody comes in with one.
+- On a screen the beam follows the mouse inside the view, so that one can look one way and light another; the keys H, K, U and N turn
+  it left, right, up and down. On a touch screen it lights what is in the middle.
+- The list view is the same in a dark room: everything can be found and done there.
 
 **Lanes.** Words or models come towards the visitor, one after another, each for a tool in the left or the right hand. In the room
 editor: "Lanes" in the settings of the room, with a field for the words of each hand, one to a line.

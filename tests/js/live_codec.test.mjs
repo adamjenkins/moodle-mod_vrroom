@@ -417,3 +417,11 @@ test('the piece a helper\'s hands are on (hc) goes through a state message; a ba
         assert.equal(decode('state', encode('state', Object.assign({}, base, {hc}))).hc, undefined, String(hc));
     });
 });
+
+test("a torch in a pose: its place, its way and which one it is; a bad one is left out, and it goes first when all is too long", () => {
+    const lamp = [1.23456, 1.1, -2, 0, 0, -1.0004, 3];
+    assert.deepEqual(decode('pose', encode('pose', pose({lt: lamp}))).lt, [1.235, 1.1, -2, 0, 0, -1, 3]);
+    assert.equal(decode('pose', encode('pose', pose())).lt, undefined);
+    [[1, 2, 3], [1, 1, 1, 0, 0, 0, 0], [1, 1, 1, 0, 0, -1, 64], [1, 1, 1, 0, 0, -1, 0.5], [2000, 1, 1, 0, 0, -1, 0], 'x'].forEach((bad) =>
+        assert.equal(decode('pose', encode('pose', pose({lt: bad}))).lt, undefined, JSON.stringify(bad)));
+});

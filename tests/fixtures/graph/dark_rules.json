@@ -1,0 +1,102 @@
+{
+  "name": "dark_rules",
+  "intent": "A dark action keeps how dark each room is as state (without a room: every room, and what was said of single rooms before is over) and passes each change on as an effect with its fade, kept within 0 to 120 s.",
+  "graph": {
+    "schema": "vrroom-graph/1",
+    "objectives": [
+      {
+        "id": "o1",
+        "type": "interact",
+        "title": "Ring the bell",
+        "target": "bell",
+        "points": 1
+      }
+    ],
+    "rules": [
+      {
+        "id": "r-start",
+        "on": {
+          "on": "start"
+        },
+        "actions": [
+          {
+            "do": "dark",
+            "level": 0.5,
+            "scene": "cellar"
+          },
+          {
+            "do": "dark",
+            "level": 0.25
+          }
+        ]
+      },
+      {
+        "id": "r-bell",
+        "on": {
+          "on": "event",
+          "verb": "interacted",
+          "type": "object",
+          "id": "bell"
+        },
+        "actions": [
+          {
+            "do": "dark",
+            "level": 1,
+            "fade": 30,
+            "scene": "cellar"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "verb": "interacted",
+      "type": "object",
+      "id": "bell",
+      "scene": null,
+      "fraction": null
+    }
+  ],
+  "expect": {
+    "eventstatus": [
+      "applied"
+    ],
+    "objectives": {
+      "o1": {
+        "status": "completed",
+        "earned": 1
+      }
+    },
+    "effects": [
+      {
+        "event": -1,
+        "rule": "r-start",
+        "do": "dark",
+        "target": "cellar",
+        "level": 0.5,
+        "fade": 0
+      },
+      {
+        "event": -1,
+        "rule": "r-start",
+        "do": "dark",
+        "target": "",
+        "level": 0.25,
+        "fade": 0
+      },
+      {
+        "event": 0,
+        "rule": "r-bell",
+        "do": "dark",
+        "target": "cellar",
+        "level": 1,
+        "fade": 30
+      }
+    ],
+    "dark": {
+      "": 0.25,
+      "cellar": 1
+    }
+  }
+}

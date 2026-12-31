@@ -69,6 +69,7 @@ export const toolSpec = (item) => {
             far: number(part.far, does === 'find' ? 4 : 8),
         },
         does: does,
+        shadows: tool.shadows === true,
         on: list(tool.on).map(String),
         marks: list(tool.marks).map(String),
         speed: number(tool.speed, does === 'strike' ? 0.8 : 0),
@@ -84,7 +85,7 @@ export const toolSpec = (item) => {
  * What tools work on, read.
  *
  * @param {Object} item A thing of a room.
- * @returns {Object|null} {id, name, mark, side, gone, unseen}
+ * @returns {Object|null} {id, name, mark, side, gone, unseen, beams (how many beams at once it needs)}
  */
 export const struckSpec = (item) => {
     if (!item || !STRUCK_ITEMS.includes(item.kind) || !isMap(item.struck) || isMap(item.tool)) {
@@ -92,7 +93,8 @@ export const struckSpec = (item) => {
     }
     const {struck} = item;
     return {id: String(item.id), name: String(item.name || ''), mark: struck.mark ? String(struck.mark) : '',
-        side: SIDES.includes(struck.side) ? struck.side : '', gone: struck.gone === true, unseen: struck.unseen === true};
+        side: SIDES.includes(struck.side) ? struck.side : '', gone: struck.gone === true, unseen: struck.unseen === true,
+        beams: Math.max(1, Math.min(6, Math.round(number(struck.beams, 1))))};
 };
 
 /**
@@ -190,7 +192,7 @@ export const itemEvents = (item) => {
     if (tool) {
         endings = ['hit', 'wrong', 'taken', 'put'];
     } else if (struck) {
-        endings = ['hit', 'hit-left', 'hit-right', 'wrong'];
+        endings = ['hit', 'hit-left', 'hit-right', 'wrong', 'lit', ...(struck.beams > 1 ? [`lit-by-${struck.beams}`] : [])];
     } else if (canvas) {
         endings = ['begun', ...canvas.marks.map((n) => `strokes-${n}`), 'finished'];
     }
@@ -218,6 +220,56 @@ export const toolBy = (scene, event) => {
     const lane = lanesOf(scene).find((one) => laneEvents(one).includes(event));
     return lane || things(scene).find((item) => itemEvents(item).includes(event)) || null;
 };
+
+/** @var {number} Alone, one beam is as good as several after so long (s). */
+export const ALONE_FOR = 5;
+
+/**
+ * How long a thing has stood in enough light.
+ *
+ * @param {Object} was {one, all} seconds
+ * @param {number} beams How many fall on it now.
+ * @param {number} wanted How many it needs.
+ * @param {boolean} alone Nobody else is there to help.
+ * @param {number} dt
+ * @returns {Object} The same object: one (in any beam), all (in as many as it needs)
+ */
+export const litFor = (was, beams, wanted, alone, dt) => {
+    was.one = beams > 0 ? was.one + dt : 0;
+    if (beams >= wanted) {
+        // (Alone, one beam has to rest there for longer.)
+        was.all = Math.max(was.all, 0) + dt;
+    } else {
+        was.all = alone && beams > 0 && was.one >= ALONE_FOR ? was.all + dt : 0;
+    }
+    return was;
+};
+
+/**
+ * The tools of a room that light, in the order of its things: a live room names them by their number.
+ *
+ * @param {Object} scene
+ * @returns {Object[]} toolSpec()
+ */
+export const lightTools = (scene) => things(scene).map(toolSpec).filter((tool) => tool && tool.does === 'light');
+
+/**
+ * How dark a room is when one comes in, 0 to 1.
+ *
+ * @param {Object} scene
+ * @returns {number}
+ */
+export const darkOf = (scene) => Math.min(1, Math.max(0, number(isMap(scene) && isMap(scene.dark) ? scene.dark.level : 0, 0)));
+
+/**
+ * Whether an activity has darkness or lamps: rooms, or rules, that need darkness-lazy.js and torches-lazy.js.
+ *
+ * @param {Object[]} scenes
+ * @param {Object} graph
+ * @returns {boolean}
+ */
+export const hasDarkness = (scenes, graph) => list(scenes).some((scene) => darkOf(scene) > 0 || lightTools(scene).length > 0)
+    || list(graph && graph.rules).some((rule) => list(rule && rule.actions).some((action) => action && action.do === 'dark'));
 
 /**
  * Whether a room has tools, or lanes.

@@ -100,6 +100,10 @@ export const buildListTools = (listview, scenes, env) => getStrings(Object.value
         tell(`${thing.id}-${right ? 'hit' : 'wrong'}`, room.scene.id, right && thing.gone);
         if (right) {
             tell(`${thing.id}-hit-${way.side}`, room.scene.id);
+            if (way.tool.spec.does === 'light') {
+                ['lit', ...(thing.beams > 1 ? [`lit-by-${thing.beams}`] : [])]
+                    .forEach((ending) => tell(`${thing.id}-${ending}`, room.scene.id));
+            }
         }
         tell(`${way.tool.spec.id}-${right ? 'hit' : 'wrong'}`, way.tool.scene);
         env.said(right ? '✓' : '✗');

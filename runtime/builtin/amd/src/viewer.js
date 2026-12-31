@@ -90,7 +90,7 @@ import {leastSize, nearSmall} from 'vrroomruntime_builtin/leastsize';
 import {createRail, createShowing, createStand, createTourRide} from 'vrroomruntime_builtin/tourride';
 import {createActionBar} from 'vrroomruntime_builtin/actionbar';
 import {createGestures} from 'vrroomruntime_builtin/gestures';
-import {createHandwork} from 'vrroomruntime_builtin/handwork';
+import {createHandwork, createNight, fetchNight} from 'vrroomruntime_builtin/handwork';
 import {createHeldThings} from 'vrroomruntime_builtin/heldthings';
 import {createShadowRoom} from 'vrroomruntime_builtin/shadowroom';
 import {createLying, hiddenWith} from 'vrroomruntime_builtin/lieswith';
@@ -501,8 +501,9 @@ const prepareRoom = (base, values) => {
         const usable = resumed && resume.key === layoutKey(resumed);
         doc = usable ? resumed : startScene(config);
         resumestate = usable ? resume : null;
-        return buildScene(THREE, doc, roomOptions());
-    }).then((handle) => run({
+        return Promise.all([buildScene(THREE, doc, roomOptions()), fetchNight(scenes, config.graph)]);
+    }).then(([handle, nightparts]) => run({
+        nightparts: nightparts,
         root, session, config, scenes, stage, canvas, renderer, scene3, camera, rig, strings, roomOptions,
         doc, handle, resume: resumestate, live: live, toheadset: base.toheadset, loadbar: loadbar, setStopped: () => {
             stopped = true;
@@ -1106,6 +1107,8 @@ const run = (p) => { // eslint-disable-line complexity
         seatOf: (number) => seats.seatOf(number),
         // The point shown with the pointer (P, the Point button), sent with the pose as pt.
         getPointing: () => (pointer ? pointer.point() : null),
+        // The own torch while it shines, sent with the pose as lt.
+        getTorch: () => (night ? night.torches.sent() : null),
         // Somebody else on a ride: what they ride in goes with them (lineride.js, made further on).
         beside: (id, head) => linerides.other(id, head),
         rideSeat: (id, head) => linerides.seatOf(id, head),
@@ -1532,6 +1535,8 @@ const run = (p) => { // eslint-disable-line complexity
     let shadows = null;
     // Tools in the hand, lanes and canvases (handwork.js).
     let handwork = null;
+    // How dark the room is, and everybody's torches (handwork.js); null in an activity without either.
+    let night = null;
     let actionbar = null;
     // What lies on another thing and goes along with it.
     const lying = createLying(THREE, {root: () => current.handle.root, objectOf: (id) => objectOf(id)});
@@ -2169,6 +2174,9 @@ const run = (p) => { // eslint-disable-line complexity
             scene3.add(handle.root);
             look3d.setRoom(handle, doc);
             startDaylight(handle, doc);
+            if (night) {
+                night.enter(doc);
+            }
             director.arrive();
             unseen.arrive();
             if (!doc.inside) {
@@ -4610,6 +4618,10 @@ const run = (p) => { // eslint-disable-line complexity
         if (object && list.length < 2) {
             list.push({key: piece, object: object, hand: null});
         }
+        const torch = night ? night.torches.modelOf(peerid) : null;
+        if (torch && list.length < 2) {
+            list.push({key: 'vrroom-torch', object: torch, hand: null});
+        }
         // A piece several carry: the grip this person's hands close on (heavy.js; in the piece's frame, see gripsOf()).
         list.forEach((h) => {
             const taken = gripsTaken(h.key);
@@ -4713,9 +4725,15 @@ const run = (p) => { // eslint-disable-line complexity
             } else {
                 peerfeet.delete(peerid);
             }
+            if (night) {
+                night.torches.told(peerid, pose && pose.sc === sceneid() ? pose.lt || null : null, (spec) => handwork.endsOf(spec));
+            }
         }),
         p.live.on('peerleft', ({peerid}) => {
             peerfeet.delete(peerid);
+            if (night) {
+                night.torches.told(peerid, null);
+            }
             if (helping.delete(peerid)) {
                 tellHeld(peerid);
             }
@@ -6218,7 +6236,24 @@ const run = (p) => { // eslint-disable-line complexity
     }, deeds));
     shadows.enter(current.doc);
     const under = new THREE.Raycaster();
+    night = createNight(THREE, {
+        graph: config.graph, scenes: scenes, renderer: renderer, scene: scene3, camera: camera,
+        view: () => viewCamera(), stage: stage, headset: () => !!xrmode, reduced: () => reducedMotion(),
+        walls: walkMeshes, root: () => current.handle.root, objectOf: (id) => objectOf(id),
+        dark: () => session.getState().dark || {}, company: () => peerfeet.size > 0, held: (peerid) => tellHeld(peerid),
+    }, p.nightparts);
+    if (night) {
+        night.enter(current.doc);
+    }
+    const followDark = (effects) => {
+        if (night) {
+            const last = effects.filter((effect) => effect.do === 'dark').pop();
+            night.follow(last ? Number(last.fade) || 0 : 0);
+        }
+    };
     handwork = createHandwork(THREE, Object.assign({
+        night: night,
+        company: () => peerfeet.size > 0,
         objectOf: (id) => objectOf(id),
         faceOf: (id) => (current.handle.items.get(id) || {}).face || null,
         hidden: isGone,
@@ -6649,6 +6684,7 @@ const run = (p) => { // eslint-disable-line complexity
         // The weather in effect (the session's, the server's once it says): faded in over its action's fade.
         const turned = message.effects.filter((effect) => effect.do === 'weather').pop();
         followWeather(turned ? Number(turned.fade) || 0 : 0);
+        followDark(message.effects);
         looks.frame(session.getMeters(), objectOf);
     });
 
@@ -6947,6 +6983,9 @@ const run = (p) => { // eslint-disable-line complexity
         lying.update();
         shadows.update(dt);
         handwork.update(dt);
+        if (night) {
+            night.update(dt);
+        }
         if (typeof current.handle.declutter === 'function') {
             // In a headset no decluttering (each eye sees the labels apart): the room's labels are drawn as built.
             current.handle.declutter(xrmode ? null : viewCamera(), dt, canvas.clientHeight);
@@ -7499,7 +7538,7 @@ const run = (p) => { // eslint-disable-line complexity
         highlightNext: (on) => stations.highlightNext(on),
 
         /** Stop the 3D view and release everything. */
-        stop: () => {
+        stop: () => { // eslint-disable-line complexity
             if (stopped) {
                 return;
             }
@@ -7589,6 +7628,9 @@ const run = (p) => { // eslint-disable-line complexity
             gestures.stop();
             shadows.dispose();
             handwork.dispose();
+            if (night) {
+                night.dispose();
+            }
             stage.removeEventListener('click', onHudClick);
             stage.removeEventListener('pointerdown', primeSound);
             stage.removeEventListener('keydown', primeSound);

@@ -86,6 +86,24 @@ final class weather_rules_test extends \advanced_testcase {
     }
 
     /**
+     * The attempt state says how dark the rules have made the rooms; nothing while none has.
+     */
+    public function test_the_state_carries_the_darkness_the_rules_set(): void {
+        $fixture = self::fixture('dark_rules');
+        $result = (new evaluator($fixture['graph']))->evaluate($fixture['events']);
+        $state = attempt_manager::build_state(7, 'inprogress', 1, $result, 1);
+        $state = external_api::clean_returnvalue(helper::attempt_state_structure(), $state);
+        $this->assertEquals(['cellar' => 1, '' => 0.25], array_column($state['dark'], 'level', 'scene'));
+        $bright = self::fixture('weather_rules');
+        $result = (new evaluator($bright['graph']))->evaluate($bright['events']);
+        $this->assertArrayNotHasKey('dark', attempt_manager::build_state(7, 'inprogress', 1, $result, 1));
+        // A level and a fade that cannot be, and a room that is no name.
+        $graph = $fixture['graph'];
+        $graph['rules'][0]['actions'] = [['do' => 'dark', 'level' => 2, 'fade' => 500, 'scene' => 'a b'], ['do' => 'dark']];
+        $this->assertCount(4, graph_validator::validate($graph));
+    }
+
+    /**
      * The attempt state says where the people stand whom a rule moved, as only the server sees what a group does together; it
      * says nothing of them while nobody was moved.
      */

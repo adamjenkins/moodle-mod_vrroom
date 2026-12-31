@@ -25,7 +25,7 @@
 import {itemEvents, laneEvents, lanesOf, struckSpec, toolSpec} from 'vrroomruntime_builtin/toolrules';
 
 /** @var {Object} The limits of room_tools.php and room_canvases.php. */
-export const TOOLS = Object.freeze({lanes: 4, words: 200, word: 60, rounds: 10, on: 60, name: 80, paints: 60, marks: 10,
+export const TOOLS = Object.freeze({glows: 60, lanes: 4, words: 200, word: 60, rounds: 10, on: 60, name: 80, paints: 60, marks: 10,
     strokes: 3000});
 
 const HANDS = ['either', 'left', 'right'];
@@ -42,6 +42,8 @@ const NUMBERS = {speed: [0, 10, '0.1', 0], rub: [0.05, 20, '0.05', 0.5], 'for': 
 const PART = {radius: [0.002, 1, '0.005', 0.03], angle: [2, 60, '1', 14], far: [0.1, 30, '0.1', 8]};
 const LANE = {from: [3, 20, '0.5', 7], apart: [0.3, 2, '0.1', 0.7], speed: [0.3, 4, '0.1', 1.2], every: [0.8, 20, '0.1', 2.4],
     pass: [0, 1, '0.05', 0], turn: [-360, 360, '1', 0]};
+const BEAMS = [1, 6, '1', 1];
+const DARK = [0, 1, '0.01', 0];
 const ROUND = {take: [1, 100, '1', 10], every: LANE.every, speed: LANE.speed};
 /** Which numbers count for what a tool does. */
 const COUNTS = {strike: ['speed'], touch: ['speed'], wipe: ['rub'], light: ['for'], find: []};
@@ -58,7 +60,8 @@ export const TOOL_STRINGS = ['editortool', 'editortooladd', 'editortoolhand', ..
     ...words('editortoolpart', PARTS), 'editortoolfrom', 'editortoolto', 'editortoolradius', 'editortoolangle', 'editortoolfar',
     'editortoolgrip', 'editortoolturn', 'editortoolon', 'editortoolmarks', 'editortoolspeed', 'editortoolrub', 'editortoolfor',
     'editortoolbuzz', 'editortoolsound', 'editortoolwrong', 'editorstruck', 'editorstruckadd', 'editorstruckmark',
-    'editorstruckside', ...words('editorstruckside', SIDES), 'editorstruckgone', 'editorstruckunseen', 'editorlane',
+    'editorstruckside', ...words('editorstruckside', SIDES), 'editorstruckgone', 'editorstruckunseen', 'editorstruckbeams',
+    'editortoolshadows', 'editordark', 'editordarkglow', 'editordarkparts', 'editorlane',
     'editorlaneadd', 'editorlanes', 'editorlanepick', 'editorlaneturn', 'editorlanebegins', 'editorlanefrom', 'editorlaneapart',
     'editorlanespeed', 'editorlaneevery', 'editorlanepass', 'editorlaneleft', 'editorlaneright', 'editorlaneany',
     'editorlanething', 'editorlanethingadd', 'editorlaneround', 'editorlaneroundadd', 'editorlanetake', 'editorcanvassurface',
@@ -93,6 +96,7 @@ const mayStruck = (object) => ['model', 'grabbable', 'image', 'text', 'hotspot']
 
 const soundsOf = (scene) => list(scene.interactables).filter((item) => isObject(item) && item.kind === 'media'
     && item.media === 'audio');
+const shownThings = (scene) => list(scene.interactables).concat(list(scene.props)).filter((item) => isObject(item) && item.id);
 const struckOf = (scene) => list(scene.interactables).filter((item) => isObject(item) && struckSpec(item));
 const modelsOf = (scene) => list(scene.interactables).filter((item) => isObject(item)
     && ['model', 'grabbable'].includes(item.kind) && !isThere(item.tool));
@@ -227,6 +231,8 @@ export const applyTool = (scene, object, path, raw) => { // eslint-disable-line 
             }
             return true;
         }
+        case 'shadows':
+            return setSwitch(tool, key, raw);
         case 'sound':
         case 'wrong':
             return setSound(scene, tool, key, raw);
@@ -240,7 +246,7 @@ export const applyTool = (scene, object, path, raw) => { // eslint-disable-line 
  *
  * @param {Object} scene The room (changed).
  * @param {Object} object The thing (changed).
- * @param {string} path add | remove | mark | side | gone | unseen
+ * @param {string} path add | remove | mark | side | gone | unseen | beams
  * @param {*} raw The value.
  * @returns {boolean}
  */
@@ -273,8 +279,65 @@ export const applyStruck = (scene, object, path, raw) => {
         }
         return true;
     }
+    if (path === 'beams') {
+        return Number.isInteger(Number(raw)) && setNumber(struck, path, raw, BEAMS);
+    }
     return path === 'side' ? setWord(struck, 'side', raw, SIDES, '') : ['gone', 'unseen'].includes(path)
         && setSwitch(struck, path, raw);
+};
+
+/**
+ * Change how dark a room is, or what glows on in it.
+ *
+ * @param {Object} scene The room (changed).
+ * @param {string} path level | parts (names of the room's model) | glow.<id> (a thing)
+ * @param {*} raw The value.
+ * @returns {boolean}
+ */
+export const applyDark = (scene, path, raw) => {
+    const dark = mapOf(scene.dark);
+    const things = new Set(shownThings(scene).map((item) => item.id));
+    let glows = list(dark.glows);
+    if (path === 'level') {
+        if (!setNumber(dark, 'level', raw, DARK)) {
+            return false;
+        }
+    } else if (path === 'parts') {
+        glows = glows.filter((name) => things.has(name)).concat(Array.from(new Set(String(raw).split(/[,;\n]+/)
+            .map((name) => name.trim().slice(0, TOOLS.glows)).filter((name) => name && !things.has(name)))));
+    } else {
+        const id = path.slice('glow.'.length);
+        glows = glows.filter((name) => name !== id).concat(raw ? [id] : []);
+    }
+    if (glows.length > TOOLS.glows) {
+        return false;
+    }
+    dark.glows = glows;
+    if (!glows.length) {
+        delete dark.glows;
+    }
+    scene.dark = dark;
+    if (!Object.keys(dark).length) {
+        delete scene.dark;
+    }
+    return true;
+};
+
+/**
+ * The fields of how dark a room is.
+ *
+ * @param {Object} scene The room.
+ * @param {Object} str TOOL_STRINGS.
+ * @param {Object} make The inspector's builders {field, option}
+ * @returns {Object[]}
+ */
+export const darkFields = (scene, str, make) => {
+    const {at, text} = makers(make, str, 'dark');
+    const dark = mapOf(scene.dark);
+    const things = new Set(shownThings(scene).map((item) => item.id));
+    return [at('level', str.editordark, {isrange: true, value: String(dark.level ?? 0), step: DARK[2], min: '0', max: '1'}),
+        ...(isThere(scene.dark) ? [text('parts', str.editordarkparts, list(dark.glows).filter((name) => !things.has(name))
+            .join(', '), 1000)] : [])];
 };
 
 // The words of a lane for one side, written one to a line; a word that was there keeps its mark.
@@ -472,6 +535,18 @@ export const settleTools = (doc) => {
                 }
             }
         });
+        if (isThere(scene.dark)) {
+            // (A thing that is gone; a name with other signs in it is one of the room's model.)
+            const there = new Set(shownThings(scene).map((item) => item.id));
+            const glows = list(mapOf(scene.dark).glows).filter((name) => there.has(name) || !/^[a-z]+-[a-z0-9]{4,}$/.test(name));
+            scene.dark = {...scene.dark, glows: glows};
+            if (!glows.length) {
+                delete scene.dark.glows;
+            }
+            if (!Object.keys(scene.dark).length) {
+                delete scene.dark;
+            }
+        }
         if (scene.lanes) {
             const models = new Set(modelsOf(scene).map((item) => item.id));
             scene.lanes = list(scene.lanes).filter(isObject);
@@ -565,20 +640,26 @@ export const toolFields = (scene, object, str, make) => {
             text('marks', str.editortoolmarks, spec.marks.join(', ')),
             sound(scene, 'sound', str.editortoolsound, tool.sound),
             sound(scene, 'wrong', str.editortoolwrong, tool.wrong),
+            ...(spec.does === 'light' ? [tick('shadows', str.editortoolshadows, spec.shadows)] : []),
             number('buzz', str.editortoolbuzz, spec.buzz, NUMBERS.buzz));
     } else if (mayTool(object)) {
         fields.push(makers(make, str, 'tool').title('title', str.editortool, [['add', str.editortooladd]]));
     }
     if (isThere(object.struck)) {
-        const {title, text, tick, choice} = makers(make, str, 'struck');
+        const {title, text, tick, choice, number} = makers(make, str, 'struck');
         const struck = mapOf(object.struck);
         fields.push(title('title', str.editorstruck, [['remove', str.editorrideremove]]),
             text('mark', str.editorstruckmark, struck.mark, 32),
             choice('side', str.editorstruckside, SIDES, 'editorstruckside', struck.side || ''),
             tick('gone', str.editorstruckgone, struck.gone),
-            tick('unseen', str.editorstruckunseen, struck.unseen));
+            tick('unseen', str.editorstruckunseen, struck.unseen),
+            number('beams', str.editorstruckbeams, struck.beams ?? 1, BEAMS));
     } else if (mayStruck(object)) {
         fields.push(makers(make, str, 'struck').title('title', str.editorstruck, [['add', str.editorstruckadd]]));
+    }
+    if (isThere(scene.dark)) {
+        fields.push(makers(make, str, 'dark').tick(`glow.${object.id}`, str.editordarkglow,
+            list(mapOf(scene.dark).glows).includes(object.id)));
     }
     return fields;
 };

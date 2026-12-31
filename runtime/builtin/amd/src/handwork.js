@@ -26,7 +26,7 @@ import Ajax from 'core/ajax';
 import Log from 'core/log';
 import {getStrings} from 'core/str';
 import {askedBy} from 'vrroomruntime_builtin/handlesteps';
-import {canvasSpec, hasCanvas, hasTools, lanesOf} from 'vrroomruntime_builtin/toolrules';
+import {canvasSpec, darkOf, hasCanvas, hasDarkness, hasTools, lanesOf, lightTools} from 'vrroomruntime_builtin/toolrules';
 import {plainText} from 'vrroomruntime_builtin/util';
 
 /** The words that are said, or stand on a button. */
@@ -178,6 +178,60 @@ export const createPaintings = (env) => {
 };
 
 /**
+ * What darkness and torches take, fetched before the first room is shown: a dark one is never seen light first.
+ *
+ * @param {Object[]} scenes
+ * @param {Object} graph
+ * @returns {Promise<Object[]|null>} null: nothing here is dark or lights, and nothing is fetched
+ */
+export const fetchNight = (scenes, graph) => (hasDarkness(scenes, graph)
+    ? Promise.all([fetched('darkness-lazy'), fetched('torches-lazy')]).catch((error) => {
+        Log.debug(error);
+        return null;
+    }) : Promise.resolve(null));
+
+/**
+ * How dark a room is and the torches in it.
+ *
+ * @param {Object} THREE three.js namespace.
+ * @param {Object} env {graph, scenes, renderer, scene (THREE.Scene), camera, view(), stage, headset(), reduced(), walls(), root(),
+ *     objectOf(id), dark() → what the rules have made of it (session's dark), company(), held(peerid)}
+ * @param {Object[]|null} modules fetchNight()
+ * @returns {Object|null}
+ */
+export const createNight = (THREE, env, modules) => {
+    if (!modules) {
+        return null;
+    }
+    let doc = null;
+    const [dark, lamps] = modules;
+    const night = dark.createDarkness(THREE, {...env, eyes: (into) => env.camera.getWorldPosition(into),
+        shade: env.scenes.some((scene) => lightTools(scene).some((tool) => tool.shadows))});
+    const torches = lamps.createTorches(THREE, {...env, doc: () => doc, dark: () => night.level()});
+    const levelNow = () => {
+        const set = env.dark();
+        const id = String(doc.id);
+        return Object.hasOwn(set, id) ? set[id] : set[''] ?? darkOf(doc);
+    };
+    return {
+        torches: torches,
+        enter(room) {
+            doc = room;
+            const glows = doc.dark && Array.isArray(doc.dark.glows) ? doc.dark.glows.map(String) : [];
+            night.enter(env.root(), glows, levelNow());
+            torches.enter();
+        },
+        // The rules have run.
+        follow: (seconds) => night.turn(levelNow(), env.reduced() ? Math.min(seconds, 0.5) : seconds),
+        update: (dt) => night.update(dt, torches.lamps()),
+        dispose() {
+            night.dispose();
+            torches.dispose();
+        },
+    };
+};
+
+/**
  * @param {Object} THREE three.js namespace.
  * @param {Object} env What handtools-lazy.js, wordlanes-lazy.js and canvasroom-lazy.js ask for, with attemptid, small,
  *     fileUrl(item), stage (the activity's root), use(id) (as a click on a thing does)
@@ -214,7 +268,7 @@ export const createHandwork = (THREE, env) => {
                 words[key] = texts[i];
             });
             if (toolmodule) {
-                tools = toolmodule.createHandTools(THREE, {...env, words: words,
+                tools = toolmodule.createHandTools(THREE, {...env, words: words, torches: env.night ? env.night.torches : null,
                     elsewhere: () => (lanes ? lanes.targets() : []),
                     other: (side) => !!canvases && canvases.inHand(side)});
             }
@@ -434,6 +488,9 @@ export const createHandwork = (THREE, env) => {
                 }
             }
         },
+
+        // Where the light of a torch comes out, and a point further along it, in the model's own metres.
+        endsOf: (spec) => (tools ? tools.endsOf(spec) : null),
 
         forget: () => [tools, lanes].filter(Boolean).forEach((part) => part.forget()),
         reset: () => [tools, canvases].filter(Boolean).forEach((part) => part.reset()),

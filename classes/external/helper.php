@@ -108,6 +108,14 @@ final class helper {
                 'The weather the room rules set last (clear, a weather or a season), derived by the server; absent while none has',
                 VALUE_OPTIONAL
             ),
+            'dark' => new external_multiple_structure(
+                new external_single_structure([
+                    'scene' => new external_value(PARAM_ALPHANUMEXT, 'Scene id; empty: every room'),
+                    'level' => new external_value(PARAM_FLOAT, 'How dark, 0 to 1'),
+                ]),
+                'How dark the room rules made the rooms; absent while none has',
+                VALUE_OPTIONAL
+            ),
             'round' => new external_value(
                 PARAM_INT,
                 'Which time the room has started in this attempt; absent while no rule has started it again',

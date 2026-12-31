@@ -618,6 +618,9 @@ final class attempt_manager {
         if ($result->weather !== null) {
             $built['weather'] = $result->weather;
         }
+        foreach ($result->dark as $scene => $level) {
+            $built['dark'][] = ['scene' => (string)$scene, 'level' => (float)$level];
+        }
         // Which time the room has started, once a rule has started it again: the page tells an older answer by it.
         if ($result->again !== null) {
             $built['round'] = (int)$result->again['round'];

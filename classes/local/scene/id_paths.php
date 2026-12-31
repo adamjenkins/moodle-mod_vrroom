@@ -150,6 +150,8 @@ final class id_paths {
             ['interactables[].tool.wrong', 'object'],
             ['lanes[].things[].object', 'object'],
             ['lanes[].sound', 'object'],
+            // (A part of the room's own model stays as it is: only a thing's id is another one afterwards.)
+            ['dark.glows[]', 'object'],
             ['lanes[].wrong', 'object'],
             // What an exhibit sets going.
             ['interactables[].drives[].object', 'object'],
@@ -200,6 +202,7 @@ final class id_paths {
             // What must hold for the rule to run at its trigger.
             ['rules[].when', self::CONDITION],
             ['rules[].actions[].target', 'object'],
+            ['rules[].actions[].scene', 'scene'],
             ['rules[].actions[].objective', 'objective'],
             ['rules[].actions[].object', 'piece', fn(array $action): bool => ($action['object'] ?? null) !== 'carried'],
             ['rules[].actions[].meter', 'meter'],

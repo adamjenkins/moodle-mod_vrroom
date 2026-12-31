@@ -43,7 +43,7 @@ import {LIMITS, dropPlacements, isPhotoScene, makePhotoScene, placementOf, setPl
 import {KIND as ROOMLABEL, MAX_COORD, MAX_SIZE, MAX_TEXT, MIN_SIZE, clampSize, setLabelField}
     from 'mod_vrroom/editor_roomlabels-lazy';
 import {DISC_STRINGS, applyDisc, discFields} from 'mod_vrroom/editor_skydisc-lazy';
-import {TOOL_STRINGS, applyCanvas, applyLane, applyStruck, applyTool, canvasFields, laneFields, toolFields}
+import {TOOL_STRINGS, applyCanvas, applyDark, applyLane, applyStruck, applyTool, canvasFields, darkFields, laneFields, toolFields}
     from 'mod_vrroom/editor_tools-lazy';
 import {SHADOW_STRINGS, applyShadow, shadowFields} from 'mod_vrroom/editor_shadow-lazy';
 import {STRIKE_STRINGS, applyStrike, strikeFields} from 'mod_vrroom/editor_strikes-lazy';
@@ -968,6 +968,7 @@ const start = (container, model, context, str) => {
                 // No AR in a photo room.
                 return {heading: kindlabels.environment, fields: fields, candelete: false, canduplicate: false};
             }
+            fields.push(...darkFields(scene, str, {field: field, option: option}));
             fields.push(...shadowFields(scene, str, {field: field, option: option}));
             fields.push(...laneFields(scene, str, {field: field, option: option}));
             // The room's role-play places: the activity's own once moved or re-worded; this brings the room's back.
@@ -1370,6 +1371,8 @@ const start = (container, model, context, str) => {
                 return applyTool(scene, target, path.slice('tool.'.length), raw);
             case 'struck':
                 return applyStruck(scene, target, path.slice('struck.'.length), raw);
+            case 'dark':
+                return applyDark(scene, path.slice('dark.'.length), raw);
             case 'lane':
                 return applyLane(scene, path.slice('lane.'.length), raw, str, model.newId);
             case 'canvas':

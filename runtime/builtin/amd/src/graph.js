@@ -119,7 +119,7 @@ const TRIGGERS = ['start', 'event', 'objective_completed', 'objective_unlocked',
 const TIME_NAME_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
 const ACTIONS = ['show', 'hide', 'unlock', 'finish', 'teleport', 'play_media', 'open_question', 'meter_add', 'meter_set',
     'meter_decay', 'fail_attempt', 'remove_object', 'scale', 'light', 'say', 'sound', 'end_attempt', 'give', 'take',
-    'weather', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw', 'start_again'];
+    'weather', 'turn', 'move', 'ride', 'show_item', 'strike', 'draw', 'dark', 'start_again'];
 /** What the rules hear while its task is still locked, with rules_while_locked (evaluator HEARD_LOCKED). */
 const HEARD_LOCKED = ['interacted', 'entered', 'took', 'carried'];
 /** What a start_again may keep: each 'all' or a list of ids (graph_validator KEEPS). */
@@ -840,6 +840,8 @@ class Run {
         this.people = new Map();
         /** @type {string|null} The weather the rules set last (clear, a weather or a season), null while none has. */
         this.weather = null;
+        /** @type {Object} How dark the rules have made the rooms: scene id → 0 to 1; '' for all of them. */
+        this.dark = {};
         this.effects = [];
         this.allReqFired = false;
         this.fired = this.rules.map(() => false);
@@ -1275,6 +1277,7 @@ class Run {
         this.used = new Set();
         // The weather goes back to the activity's own, as just entered, and everybody to their places.
         this.weather = null;
+        this.dark = {};
         this.people = new Map();
         this.allReqFired = false;
         this.fired = this.rules.map(() => false);
@@ -1794,7 +1797,7 @@ class Run {
     }
 
     /**
-     * An action that changes only what the student sees or hears (scale, light, turn, say, sound, weather): passed on as an
+     * An action that changes only what the student sees or hears (scale, light, turn, say, sound, weather, dark): passed on as an
      * effect. A weather is also kept as the weather in effect from now on (as the server's evaluator), and its effect
      * carries the fade.
      *
@@ -1803,7 +1806,7 @@ class Run {
      * @param {string} what the action's do
      * @param {Object} action the action
      */
-    presentationEffect(i, ruleId, what, action) {
+    presentationEffect(i, ruleId, what, action) { // eslint-disable-line complexity
         const effect = {event: i, rule: ruleId, 'do': what};
         if (what === 'scale') {
             Object.assign(effect, {target: str(action.object), meter: str(action.meter),
@@ -1836,6 +1839,12 @@ class Run {
         } else if (what === 'weather') {
             this.weather = str(action.to ?? 'clear');
             Object.assign(effect, {target: this.weather, fade: Math.max(0, Math.min(MAX_WEATHER_FADE, num(action.fade, 0)))});
+        } else if (what === 'dark') {
+            const scene = str(action.scene);
+            const level = Math.max(0, Math.min(1, num(action.level, 1)));
+            this.dark = {...(scene ? this.dark : {}), [scene]: level};
+            Object.assign(effect, {target: scene, level: level,
+                fade: Math.max(0, Math.min(MAX_WEATHER_FADE, num(action.fade, 0)))});
         } else if (what === 'show_item' && this.items.has(str(action.item))) {
             // The page opens the bag at it; what the student does not hold cannot be shown.
             effect.target = str(action.item);
@@ -2136,6 +2145,7 @@ class Run {
             Array.from(this.hidden).sort(), Array.from(this.items).sort(), Array.from(this.pending).sort((a, b) => a - b),
             Array.from(this.people.keys()).sort().map((id) => [id, this.people.get(id)]),
             this.status, this.pointer, this.fired, this.finished, this.allReqFired, this.weather,
+            Object.keys(this.dark).sort().map((id) => [id, this.dark[id]]),
             Array.from(this.meterState, ([id, state]) => [state.rate, this.rateOf(id, state)]),
             Math.min(this.round, this.roundCap), this.cards.states(),
         ]);
@@ -2737,6 +2747,7 @@ class Run {
                 claimed: this.claimed, alone: this.alone}} : {}),
             // Only once a rule has set the weather, so a result without one keeps today's shape (evaluation_result).
             ...(this.weather === null ? {} : {weather: this.weather}),
+            ...(Object.keys(this.dark).length ? {dark: this.dark} : {}),
             ...(this.people.size ? {people: Object.fromEntries(this.people)} : {}),
             ...(this.startedAgain ? {again: {round: this.round, ...this.startedAgain}} : {}),
             ...(withdrawn.length ? {withdrawn: withdrawn.sort()} : {}),
@@ -3821,6 +3832,23 @@ const validateWeather = (action, where, errors) => {
 };
 
 /**
+ * Validate a dark action: how dark a room is from now on, which room, and how long the change takes.
+ *
+ * @param {Object} action the action
+ * @param {string} where path for messages
+ * @param {string[]} errors errors, appended to
+ */
+const validateDark = (action, where, errors) => {
+    if (!isFiniteNumber(action.level) || action.level < 0 || action.level > 1) {
+        errors.push({key: 'graphcheck_numberfromzero', a: {where: `${where}.level`, max: 1}});
+    }
+    if (Object.hasOwn(action, 'scene') && !isId(action.scene)) {
+        errors.push({key: 'graphcheck_notid', a: `${where}.scene`});
+    }
+    validateSeconds(action, 'fade', where, MAX_WEATHER_FADE, errors);
+};
+
+/**
  * Validate a say action: who says it, to whom, from which spot, and the text.
  *
  * @param {Object} action the action
@@ -3877,6 +3905,8 @@ const validatePresentationAction = (action, what, where, meters, errors) => {
         validateSay(action, where, errors);
     } else if (what === 'weather') {
         validateWeather(action, where, errors);
+    } else if (what === 'dark') {
+        validateDark(action, where, errors);
     } else if (what === 'sound') {
         if (!isId(action.media)) {
             errors.push({key: 'graphcheck_notid', a: `${where}.media`});

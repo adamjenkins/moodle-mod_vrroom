@@ -28,7 +28,7 @@
     Context variables required for this template:
     * hasselection - whether something is selected
     * heading - what is selected
-    * fields - list of fields: id, label, path, type, value, step, min, max, checked, isnumber, istext, istextarea,
+    * fields - list of fields: id, label, path, type, value, step, min, max, checked, isnumber, isrange (a slider), istext, istextarea,
       isselect, ischeckbox, iscolour, options (value, label, selected), optgroups (label, options), hint, hintid,
       isheading (a section heading: only its label is shown), uploadkind, preview (url, alt, caption, placeholder: a picture of the chosen room, or a placeholder text
       when url is empty), actionname and actionlabel (a button that does that editor action)
@@ -85,6 +85,10 @@
         <input type="number" class="form-control form-control-sm" id="vrroom-insp-{{id}}" data-path="{{path}}" data-type="{{type}}"
                value="{{value}}" step="{{step}}"{{#min}} min="{{min}}"{{/min}}{{#max}} max="{{max}}"{{/max}}{{#hintid}} aria-describedby="{{hintid}}"{{/hintid}}>
         {{/isnumber}}
+        {{#isrange}}
+        <input type="range" class="form-range" id="vrroom-insp-{{id}}" data-path="{{path}}" data-type="{{type}}"
+               value="{{value}}" step="{{step}}" min="{{min}}" max="{{max}}"{{#hintid}} aria-describedby="{{hintid}}"{{/hintid}}>
+        {{/isrange}}
         {{#istext}}
         <input type="text" class="form-control form-control-sm" id="vrroom-insp-{{id}}" data-path="{{path}}" data-type="{{type}}"
                value="{{value}}"{{#maxlength}} maxlength="{{maxlength}}"{{/maxlength}}{{#hintid}} aria-describedby="{{hintid}}"{{/hintid}}>
