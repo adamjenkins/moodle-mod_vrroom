@@ -373,7 +373,9 @@ export const createHandwork = (THREE, env) => {
             if (canvases && canvases.squeeze(side, controller, free)) {
                 return true;
             }
-            return !!tools && ((id !== null && tools.squeeze(holder, side, id)) || (free && tools.squeeze(holder, side, null)));
+            const near = tools && !tools.holds(side) ? tools.nearest(controller) : null;
+            return !!tools && ((near !== null && tools.squeeze(holder, side, near))
+                || (id !== null && tools.squeeze(holder, side, id)) || (free && tools.squeeze(holder, side, null)));
         },
 
         canSlide: (ndc) => !!canvases && canvases.canSlide(ndc),

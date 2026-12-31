@@ -332,6 +332,7 @@ test('A model with a handle is not scenery, and a task that names a stop marks i
     const lever = {id: 'lever', kind: 'model', handle: LEVER};
     const lamp = {id: 'lamp', kind: 'model'};
     assert.deepEqual(sceneryOf({interactables: [lever, lamp]}, {}), ['lamp']);
+    assert.deepEqual(sceneryOf({interactables: [{...lamp, tool: {}}, {...lamp, struck: {}}]}, {}), [], 'nor are tools and their things');
     const uses = usesOf({objectives: [{id: 'o', type: 'interact', target: 'lever-at-down'}]},
         {objectives: [{id: 'o', status: 'available'}], hidden: new Set()});
     assert.equal(uses.isWanted(lever), true);

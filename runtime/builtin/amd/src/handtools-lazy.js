@@ -55,6 +55,9 @@ const FOUND = 0.15;
 /** @var {number} How long (s) a swing before the view takes, and where in it the tool strikes. */
 const SWING = 0.3;
 
+/** @var {number} So near (m) a hand takes a tool without pointing at it. */
+const NEAR = 0.12;
+
 /** @var {number} How long (ms) the tick or the cross is there. */
 const MARKED = 700;
 
@@ -968,6 +971,24 @@ export const createHandTools = (THREE, env) => {
                 return true;
             }
             return mine.length === 1 && api.put(mine[0].spec.id);
+        },
+
+        /**
+         * The tool that lies where a hand is, wherever the hand points.
+         *
+         * @param {Object} controller
+         * @returns {string|null} Its id.
+         */
+        nearest(controller) {
+            controller.updateWorldMatrix(true, false);
+            const found = tools.filter((tool) => !tool.held && !tool.gone && objectOf(tool) && objectOf(tool).visible)
+                .find((tool) => {
+                    const object = objectOf(tool);
+                    const box = boxOf(tool, object);
+                    const at = object.worldToLocal(new THREE.Vector3().setFromMatrixPosition(controller.matrixWorld));
+                    return !!box && box.distanceToPoint(at) * object.getWorldScale(new THREE.Vector3()).x < NEAR;
+                });
+            return found ? found.spec.id : null;
         },
 
         // Returns Whether a thing is a tool that is in a hand.
