@@ -284,7 +284,7 @@ export const createStudio = (spec, env) => {
             }
             stroke.p.push(to[0] - live.x, to[1] - live.y, to[2], to[3]);
             [live.x, live.y, live.q] = to;
-            painting.go({x: to[0], y: to[1], q: to[2] / 100, a: to[3] * Math.PI / 180});
+            painting.go({x: to[0], y: to[1], q: to[2] / 100, a: to[3] * (Math.PI / 180)});
             told('live');
             if (stroke.p.length / 4 >= MAX_POINTS) {
                 // It goes on as another one.

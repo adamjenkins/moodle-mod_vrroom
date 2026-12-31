@@ -119,7 +119,8 @@ const hairs = (pen, a, b, how) => {
     const ha = how.size(a);
     const hb = how.size(b);
     const [ca, sa, cb, sb] = how.turn ? [Math.cos(a.a), Math.sin(a.a), Math.cos(b.a), Math.sin(b.a)] : [1, 0, 1, 0];
-    ctx.lineCap = 'round';
+    // (Hairs in a row end straight, so that thin paint has no darker spots where two pieces meet.)
+    ctx.lineCap = how.turn && a !== b ? 'butt' : 'round';
     pen.hairs.forEach((hair) => {
         if (how.skip && how.skip(hair)) {
             return;
@@ -161,26 +162,42 @@ const grains = (pen, at, half, count, size, alpha, press) => {
     }
 };
 
-const quad = (ctx, a, b, ha, hb) => {
+// The band a flat edge leaves from one place to the next; it begins a little before the one, so that no seam shows.
+const quad = (ctx, a, b, ha, hb, before = 0) => {
+    const far = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const x = a.x - (b.x - a.x) / far * before;
+    const y = a.y - (b.y - a.y) / far * before;
     ctx.beginPath();
-    ctx.moveTo(a.x - Math.cos(a.a) * ha, a.y - Math.sin(a.a) * ha);
-    ctx.lineTo(a.x + Math.cos(a.a) * ha, a.y + Math.sin(a.a) * ha);
+    ctx.moveTo(x - Math.cos(a.a) * ha, y - Math.sin(a.a) * ha);
+    ctx.lineTo(x + Math.cos(a.a) * ha, y + Math.sin(a.a) * ha);
     ctx.lineTo(b.x + Math.cos(b.a) * hb, b.y + Math.sin(b.a) * hb);
     ctx.lineTo(b.x - Math.cos(b.a) * hb, b.y - Math.sin(b.a) * hb);
     ctx.closePath();
+};
+
+// Where a flat edge is set down it leaves its own line.
+const setDown = (pen, at, alpha) => {
+    const {ctx, half} = pen;
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = shade(pen.rgb, 0, alpha);
+    ctx.lineWidth = Math.max(pen.least, pen.size * 0.12);
+    ctx.beginPath();
+    ctx.moveTo(at.x - Math.cos(at.a) * half, at.y - Math.sin(at.a) * half);
+    ctx.lineTo(at.x + Math.cos(at.a) * half, at.y + Math.sin(at.a) * half);
+    ctx.stroke();
 };
 
 const HOW = {
     // Soft hairs in a tip: thin with a light hand, broad when pressed.
     round: {
         start(pen) {
-            pen.hairs = bristles(pen, 26, (i, n) => {
+            pen.hairs = bristles(pen, 48, (i, n) => {
                 const turn = i * 2.39996;
-                const far = Math.sqrt((i + 0.5) / n) * 0.86;
-                return [Math.cos(turn) * far, Math.sin(turn) * far, 0.3];
+                const far = Math.sqrt((i + 0.5) / n) * 0.88;
+                return [Math.cos(turn) * far, Math.sin(turn) * far, 0.12 + pen.chance() * 0.1];
             });
         },
-        go: (pen, a, b) => hairs(pen, a, b, {alpha: 0.25 + 0.7 * pen.thick, tone: 0.05 + 0.17 * pen.thick,
+        go: (pen, a, b) => hairs(pen, a, b, {alpha: 0.2 + 0.7 * pen.thick, tone: 0.05 + 0.12 * pen.thick,
             size: (at) => pen.half * (0.18 + 0.82 * at.q)}),
     },
     // Straight hairs in a row: a broad band, or a thin line along its own edge.
@@ -232,12 +249,15 @@ const HOW = {
                 HOW.knife.pull(pen, a, b);
                 return;
             }
-            const far = Math.hypot(b.x - a.x, b.y - a.y);
-            quad(ctx, a, b, half, half);
+            if (a === b) {
+                setDown(pen, a, 0.97);
+                return;
+            }
+            quad(ctx, a, b, half, half, 1.5 / pen.scale);
             ctx.fillStyle = shade(pen.rgb, (pen.chance() - 0.5) * 0.09, 0.97);
             ctx.fill();
             ctx.lineWidth = Math.max(pen.least, half * pen.ridge * 2);
-            ctx.lineCap = 'butt';
+            ctx.lineCap = 'square';
             [[-1, 0.45], [1, -0.35]].forEach(([side, light]) => {
                 ctx.strokeStyle = shade(pen.rgb, light * (0.5 + 0.5 * pen.thick), 0.85);
                 ctx.beginPath();
@@ -245,7 +265,7 @@ const HOW = {
                 ctx.lineTo(b.x + Math.cos(b.a) * half * side, b.y + Math.sin(b.a) * half * side);
                 ctx.stroke();
             });
-            if (far > 0 && pen.chance() < 0.35) {
+            if (pen.chance() < 0.35) {
                 const u = pen.chance() * 1.8 - 0.9;
                 ctx.lineWidth = Math.max(pen.least, half * 0.02);
                 ctx.strokeStyle = shade(pen.rgb, 0.3 * (pen.chance() - 0.4), 0.7);
@@ -269,14 +289,13 @@ const HOW = {
                     return;
                 }
                 ctx.save();
-                quad(ctx, from, at, half, half);
-                ctx.lineWidth = half * 0.25;
+                quad(ctx, from, at, half, half, 1.5 / scale);
                 ctx.clip();
                 ctx.globalAlpha = 0.75;
                 ctx.drawImage(ctx.canvas, left, top, w, h, left / scale + at.x - from.x, top / scale + at.y - from.y,
                     w / scale, h / scale);
                 ctx.globalAlpha = 0.04 + 0.2 * pen.thick;
-                quad(ctx, from, at, half, half);
+                quad(ctx, from, at, half, half, 1.5 / scale);
                 ctx.fillStyle = shade(pen.rgb, 0, 1);
                 ctx.fill();
                 ctx.restore();
@@ -290,24 +309,29 @@ const HOW = {
         },
         go(pen, a, b) {
             const {ctx} = pen;
-            steps(pen, a, b, pen.size * 0.16, (at) => {
+            steps(pen, a, b, pen.size * 0.07, (at) => {
                 const half = pen.half * (0.55 + 0.45 * at.q);
                 const turn = pen.chance() * 6.28;
                 ctx.save();
                 ctx.globalCompositeOperation = 'multiply';
-                ctx.beginPath();
-                pen.shape.forEach((far, i) => {
+                const rim = pen.shape.map((far, i) => {
                     const way = turn + i / pen.shape.length * 2 * Math.PI;
                     const out = half * far * (0.94 + pen.chance() * 0.12);
-                    ctx.lineTo(at.x + Math.cos(way) * out, at.y + Math.sin(way) * out);
+                    return [at.x + Math.cos(way) * out, at.y + Math.sin(way) * out];
                 });
-                ctx.closePath();
-                ctx.fillStyle = shade(pen.rgb, 0.15, 0.035 + 0.1 * pen.thick);
+                ctx.beginPath();
+                rim.forEach(([x, y], i) => {
+                    const [nx, ny] = rim[(i + 1) % rim.length];
+                    ctx[i ? 'quadraticCurveTo' : 'moveTo'](...(i ? [x, y] : []), (x + nx) / 2, (y + ny) / 2);
+                });
+                ctx.quadraticCurveTo(...rim[0], (rim[0][0] + rim[1][0]) / 2, (rim[0][1] + rim[1][1]) / 2);
+                // (The colour gathers towards the rim, and is gone just beyond it.)
+                const alpha = (0.02 + 0.055 * pen.thick) * (a === b ? 2 : 1);
+                const pool = ctx.createRadialGradient(at.x, at.y, 0, at.x, at.y, half * 1.2);
+                [[0, 0.55], [0.55, 0.7], [0.74, 1.25], [0.86, 0.7], [1, 0]].forEach(([far, share]) => pool.addColorStop(far,
+                    shade(pen.rgb, 0.1, alpha * share)));
+                ctx.fillStyle = pool;
                 ctx.fill();
-                ctx.lineJoin = 'round';
-                ctx.lineWidth = half * 0.05;
-                ctx.strokeStyle = shade(pen.rgb, 0, 0.03 + 0.05 * pen.thick);
-                ctx.stroke();
                 ctx.restore();
             });
         },
@@ -336,6 +360,10 @@ const HOW = {
     marker: {
         go(pen, a, b) {
             const {ctx} = pen;
+            if (a === b) {
+                setDown(pen, a, 0.45);
+                return;
+            }
             ctx.save();
             ctx.globalCompositeOperation = 'multiply';
             quad(ctx, a, b, pen.half, pen.half);
@@ -343,7 +371,7 @@ const HOW = {
             ctx.fill();
             ctx.restore();
             // (A felt tip has a breadth of its own, also along its edge.)
-            ctx.lineCap = a === b ? 'square' : 'butt';
+            ctx.lineCap = 'butt';
             ctx.strokeStyle = shade(pen.rgb, 0, 0.25);
             ctx.lineWidth = Math.max(pen.least, pen.size * 0.1);
             ctx.beginPath();
@@ -357,6 +385,11 @@ const HOW = {
             const {ctx} = pen;
             const count = Math.round(14 + 70 * pen.thick * (0.3 + 0.7 * b.q));
             const cloud = (at) => {
+                const mist = ctx.createRadialGradient(at.x, at.y, 0, at.x, at.y, pen.half);
+                [[0, 1], [0.4, 0.55], [1, 0]].forEach(([far, share]) => mist.addColorStop(far, shade(pen.rgb, 0,
+                    (0.02 + 0.07 * pen.thick) * share)));
+                ctx.fillStyle = mist;
+                ctx.fillRect(at.x - pen.half, at.y - pen.half, pen.size, pen.size);
                 ctx.fillStyle = shade(pen.rgb, 0, 0.5);
                 for (let i = 0; i < count; i++) {
                     // (Two chances added up: denser in the middle.)
@@ -472,7 +505,8 @@ export const createPainting = (spec, most) => {
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = 'source-over';
         ctx.fillStyle = groundPattern();
-        ctx.fillRect(0, 0, spec.width, spec.height);
+        // (A little over the edge: half a pixel there would be half empty.)
+        ctx.fillRect(0, 0, spec.width + 2 / scale, spec.height + 2 / scale);
         touchAll();
     };
 

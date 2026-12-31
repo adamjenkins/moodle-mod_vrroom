@@ -260,7 +260,7 @@ export const createCanvasRoom = (THREE, env) => {
             group.position.set(-across / 2 + (i + 0.5) * across / all.length, name === 'spray' ? 0.13 : 0.006, 0.01);
             // (A finger or a ray meets the thing round it more easily than a thin stick.)
             const catcher = new THREE.Mesh(new THREE.BoxGeometry(across / all.length * 0.9, 0.04, 0.2),
-            new THREE.MeshBasicMaterial());
+                new THREE.MeshBasicMaterial());
             catcher.visible = true;
             catcher.material.colorWrite = false;
             catcher.material.depthWrite = false;
@@ -681,7 +681,7 @@ export const createCanvasRoom = (THREE, env) => {
         paintWith(mine, dt);
     };
     const aimPointer = (ndc) => {
-        ray.setFromCamera(ndcpoint.set(ndc.x, ndc.y), env.camera);
+        ray.setFromCamera(ndcpoint.set(ndc.x, ndc.y), env.view());
         ray.near = 0;
         ray.far = FAR;
     };

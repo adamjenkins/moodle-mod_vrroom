@@ -67,7 +67,8 @@ const VIEW = {aside: 0.3, down: 0.3, ahead: 0.62, lean: [38, -14]};
 /**
  * @param {Object} THREE three.js namespace.
  * @param {Object} env {graph, scenes, events() (since the room last started), record(event, scene), locked(id), showLocked(id),
- *     objectOf(id), hidden(id), resets(), reduced(), said(text), root() (the room), camera, rig, headset() (whether one is on),
+ *     objectOf(id), hidden(id), resets(), reduced(), said(text), root() (the room), camera,
+ *     view() (the camera it is drawn with), rig, headset() (whether one is on),
  *     pose() (xrinput.js getPose()), pulse(holder, strength, ms), hideGrip(holder, whether), covered() (a menu is open: tools make
  *     room for it), sound(media id), walls() → meshes, floorAt(point) → the height of what is under it or null, paused(),
  *     words: {taken, put, putdown}, elsewhere() → [] targets of the lanes, other(side) → whether the hand has a brush}
@@ -746,8 +747,10 @@ export const createHandTools = (THREE, env) => {
     const viewturn = new THREE.Quaternion();
     const one1 = new THREE.Vector3(1, 1, 1);
     const inView = (dt) => {
-        env.camera.updateWorldMatrix(true, false);
-        const wide = Math.min(1, env.camera.aspect || 1);
+        // (The camera the room is drawn with: with the view from behind, that one.)
+        const eye = env.view();
+        eye.updateWorldMatrix(true, false);
+        const wide = Math.min(1, eye.aspect || 1);
         SIDES.forEach((side) => {
             const sign = side === 'left' ? -1 : 1;
             const tool = inUse(side, false);
@@ -761,7 +764,7 @@ export const createHandTools = (THREE, env) => {
             if (tool && tool.spec.does === 'light') {
                 viewturn.setFromEuler(euler.set(4 * DEG, sign * 3 * DEG, 0));
             }
-            viewmatrix.compose(place, viewturn, one1).premultiply(env.camera.matrixWorld);
+            viewmatrix.compose(place, viewturn, one1).premultiply(eye.matrixWorld);
             useHand(side, viewmatrix, false, false, dt, '');
         });
         if (swing) {
@@ -976,13 +979,15 @@ export const createHandTools = (THREE, env) => {
         // Returns Whether one of the tools in the hands is for what comes along a lane.
         fits: (thing) => !thing.mark || held().some((tool) => !tool.spec.marks.length || tool.spec.marks.includes(thing.mark)),
 
-        /** Before a lane starts: with no tool for it in a hand, those that lie in the room are taken. */
+        /** Before a lane starts: a hand without a tool for it takes one that lies in the room. */
         equip() {
-            const strikes = (tool) => ['strike', 'touch'].includes(tool.spec.does);
-            if (!held().some(strikes)) {
-                tools.filter((tool) => !tool.gone && strikes(tool)).slice(0, 2)
-                    .forEach((tool, i) => api.take(tool.spec.id, SIDES[1 - i]));
-            }
+            const strikes = (tool) => !tool.gone && ['strike', 'touch'].includes(tool.spec.does);
+            ['right', 'left'].filter((side) => !held().some((tool) => strikes(tool) && tool.side === side)).forEach((side) => {
+                const next = tools.find((tool) => strikes(tool) && !tool.held && ['either', side].includes(tool.spec.hand));
+                if (next) {
+                    api.take(next.spec.id, side);
+                }
+            });
         },
 
         /** @returns {Object[]} [{id, name}] the tools in the hands that strike or touch. */

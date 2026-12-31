@@ -1438,8 +1438,9 @@ const run = (p) => { // eslint-disable-line complexity
         if (!objects.length) {
             return null;
         }
-        camera.updateMatrixWorld(true);
-        raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
+        const seen = viewCamera();
+        seen.updateMatrixWorld(true);
+        raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), seen);
         raycaster.far = Infinity;
         const hit = raycaster.intersectObjects(objects.concat(current.handle.pickTargets()), true).find((h) => isShown(h.object)
             && !h.object.isLine && !h.object.isLineSegments && !h.object.isSprite);
@@ -6226,6 +6227,7 @@ const run = (p) => { // eslint-disable-line complexity
         root: () => current.handle.root,
         renderer: renderer,
         camera: camera,
+        view: () => viewCamera(),
         rig: rig,
         headset: () => !!xrmode,
         pose: poseNow,
