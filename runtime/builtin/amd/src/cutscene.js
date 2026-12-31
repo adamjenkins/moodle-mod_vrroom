@@ -35,6 +35,7 @@
  */
 
 import {entryOf} from 'vrroomruntime_builtin/actions';
+import {takeLens} from 'vrroomruntime_builtin/viewlens';
 
 /** @var {number} The scene can be skipped after this long (ms). */
 export const SKIP_AFTER = 1000;
@@ -742,9 +743,7 @@ export const createCutScene = (THREE, env) => {
 
     const shot = (camera) => {
         view.position.set(camera.position[0], camera.position[1], camera.position[2]);
-        view.aspect = env.camera.aspect;
-        view.fov = env.camera.fov;
-        view.updateProjectionMatrix();
+        takeLens(view, env.camera);
         view.lookAt(camera.look[0], camera.look[1], camera.look[2]);
         view.updateMatrixWorld(true);
     };

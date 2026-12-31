@@ -63,6 +63,7 @@
  */
 
 import Log from 'core/log';
+import {takeLens} from 'vrroomruntime_builtin/viewlens';
 
 /** @var {number} Default distance (m) from the head. */
 const DISTANCE = 2;
@@ -961,8 +962,7 @@ export const createSelfView = (THREE, env) => {
         if (there.reach !== Infinity) {
             return {slim: 1, all: 1};
         }
-        Object.assign(probe, {fov: env.camera.fov, aspect: env.camera.aspect, near: env.camera.near, far: env.camera.far});
-        probe.updateProjectionMatrix();
+        takeLens(probe, env.camera);
         probe.position.copy(there.point);
         probe.lookAt(towards);
         probe.updateMatrixWorld(true);
@@ -1150,9 +1150,7 @@ export const createSelfView = (THREE, env) => {
         const past = ghost ? null : slipBy({middle: head, point: point, yaw: yaw, length: length}, towards, nowms, dt);
         easeFollow(head, past ? past.point : point, past ? past.reach : wallReach(reach, length), nowms);
         view.position.copy(followat);
-        view.aspect = env.camera.aspect;
-        view.fov = env.camera.fov;
-        view.updateProjectionMatrix();
+        takeLens(view, env.camera);
         view.lookAt(towards);
         view.updateMatrixWorld(true);
         const middle = new THREE.Vector3(feet[0], feet[1] + FULL.height / 2, feet[2]);
@@ -1173,8 +1171,7 @@ export const createSelfView = (THREE, env) => {
     const placeWhole = (feet, yaw, flies, nowms) => {
         const middle = new THREE.Vector3(feet[0], feet[1] + FULL.height / 2, feet[2]);
         const radius = flies ? FULL.flying : FULL.height / 2;
-        view.aspect = env.camera.aspect;
-        view.fov = env.camera.fov;
+        takeLens(view, env.camera);
         const vertical = THREE.MathUtils.degToRad(view.fov) / 2;
         const half = Math.min(vertical, Math.atan(Math.tan(vertical) * view.aspect));
         const length = Math.max(FULL.distance, radius * FULL.margin / Math.sin(half));
@@ -1650,9 +1647,7 @@ export const createSelfView = (THREE, env) => {
                 reach = Math.max(0.4, hit.distance - MARGIN);
             }
             view.position.copy(head).addScaledVector(dir, reach);
-            view.aspect = env.camera.aspect;
-            view.fov = env.camera.fov;
-            view.updateProjectionMatrix();
+            takeLens(view, env.camera);
             view.lookAt(head.clone().addScaledVector(aside, reach / length));
             view.updateMatrixWorld(true);
         },

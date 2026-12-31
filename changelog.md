@@ -23,6 +23,8 @@ and `shell` of the runtime.
   and `tour.ways`, 2 to 4 rows of stops instead of `stops`, started by the reply that leads to the first stop of one.
 - `far: true` on a thing: Enter and the headset's ray take it past their 6 m and 30 m (`metWithin()`, `isFar` of `createXrInput()`),
   and the help for small targets works for it, also in the middle of the view. What stands before it, however far off, hides it.
+- Fixed: the follow view, the seated view, a dance and cut scenes kept the far plane of 300 m the camera has before the first room is
+  there; they now take over the whole lens each time they are placed (`viewlens.js`).
 - Fixed: people who walk (tours, leading, rounds, the way home) take their height from the walk surface between the corners of their
   path (`onFloor()`), and their legs stand on the floor where they are, not on that of their post. On slopes each foot stands on the
   tread drawn there. A running foot no longer slides while it is down.

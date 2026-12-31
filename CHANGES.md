@@ -75,6 +75,8 @@ controls for VR headsets. The upgrade adds two columns to the table of attempts.
 
 ### Fixed
 
+- **The view from behind sees as far as you do.** In large rooms everything more than 300 m away was missing in it, such as the Earth
+  over the Moon; the same goes for the seated view, a dance and cut scenes.
 - The Story tab of the room editor showed a code in place of words for a rule that starts the room again.
 - **The cranks and wheels of machines can be turned in a headset**, with the grip button or by pinching, one in each hand. Until now
   they moved only with a mouse or a finger.
