@@ -345,7 +345,7 @@ export const createTextScreens = (THREE, env) => {
                 shown.push({screen: screen, canvas: canvas, texture: texture, mesh: mesh, key: null, lines: []});
             });
             if (parent) {
-                group.userData.vrroomDims = true;
+                group.userData.vrroomDims = 'room';
                 parent.add(group);
             }
         },

@@ -29,7 +29,7 @@
  */
 
 import {askedBy} from 'vrroomruntime_builtin/handlesteps';
-import {crosses, findEvery, isRightHand, litFor, struckSpec, toolSpec, worksOn} from 'vrroomruntime_builtin/toolrules';
+import {crosses, darkOf, findEvery, isRightHand, litFor, struckSpec, toolSpec, worksOn} from 'vrroomruntime_builtin/toolrules';
 
 const DEG = Math.PI / 180;
 
@@ -638,19 +638,22 @@ export const createHandTools = (THREE, env) => {
                 }
             }
         });
-        const lights = !!tool && tool.spec.does === 'light';
-        // (While a menu is open the torch is out of its way, but its light stays.)
-        if (!tool || (busy && !(lights && env.covered())) || !objectOf(tool)) {
+        // A torch in the hand shines, whichever tool of that hand is in use, and also while a menu is open or the hand holds
+        // something else: only its picture is out of the way then.
+        const torch = tool && tool.spec.does === 'light' ? tool : ofHand(side, alone).find((one) => one.spec.does === 'light');
+        if (!inlight && torch && objectOf(torch)) {
+            follow(torch, matrix);
+            if (torch.is.length > 1) {
+                inlight = torch;
+                env.torches.shine(torch.spec, torch.is[0], torch.is[1], torch === tool && !busy);
+            }
+        }
+        if (!tool || busy || tool === torch || !objectOf(tool)) {
             return;
         }
         follow(tool, matrix);
         const side2 = tool.spec.hand === 'either' ? side : tool.spec.hand;
-        if (lights) {
-            if (!inlight && tool.is.length > 1) {
-                inlight = tool;
-                env.torches.shine(tool.spec, tool.is[0], tool.is[1], !busy);
-            }
-        } else if (tool.spec.does === 'find') {
+        if (tool.spec.does === 'find') {
             seek(tool, side2);
         } else if (holder && tool.known) {
             targets().filter((thing) => isThere(thing) && !thing.unseen && suits(tool, thing))
@@ -712,7 +715,8 @@ export const createHandTools = (THREE, env) => {
             const used = held().length < 2 || tool === viewed() ? 0 : 0.05;
             place.set(sign * VIEW.aside * wide * (1 - share * 0.75), -VIEW.down - used + share * 0.2, -VIEW.ahead - share * 0.35);
             viewturn.setFromEuler(euler.set((VIEW.lean[0] - share * 75) * DEG, sign * -VIEW.lean[1] * DEG, 0));
-            if (tool && tool.spec.does === 'light') {
+            const lights = ofHand(side, false).some((one) => one.spec.does === 'light');
+            if (lights) {
                 // It points at where its light falls.
                 const spot = viewmatrix.copy(eye.matrixWorld).invert();
                 viewturn.setFromUnitVectors(ahead, third.copy(env.torches.aim(dt)).applyMatrix4(spot).sub(place).normalize());
@@ -774,6 +778,12 @@ export const createHandTools = (THREE, env) => {
             struck = struck.filter((thing) => thing.object);
             lookAnew(true);
             looked = now();
+            // In the dark the torch is what one has in use from the first moment.
+            const torch = darkOf(doc) > 0.3 && held().find((tool) => tool.spec.does === 'light');
+            if (torch) {
+                chosen.view = torch.spec.id;
+                chosen[torch.side] = torch.spec.id;
+            }
         },
 
         /**

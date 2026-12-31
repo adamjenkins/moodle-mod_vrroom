@@ -35,10 +35,15 @@ export const LAMPS = 6;
 const LEAST = 0.004;
 
 /** @var {number} At the darkest one still sees shapes so near by (see SHINE): how light they are. */
-const NEARBY = 0.075;
+const NEARBY = 0.045;
+
+const DEG = Math.PI / 180;
+
+/** @var {number} How far the soft edge of a beam goes beyond its bright middle. */
+const EDGE = 1.8;
 
 /** @var {number} How often (s) it is looked whether something new has come into the room. */
-const LOOK_EVERY = 1;
+const LOOK_EVERY = 0.5;
 
 /** @var {number} The side of the picture of what a lamp sees, for its shadows (pixels). */
 const SHADE = 512;
@@ -96,9 +101,10 @@ vec3 vrShine(vec3 n, float turned) {
         float along = dot(-to, vrLampWay[i].xyz);
         float edge = vrLampWay[i].w;
         if (along > edge && far < vrLampAt[i].w) {
-            float in1 = (along - edge) / (1.0 - edge);
-            float spot = smoothstep(0.0, 0.35, in1) * 0.55 + smoothstep(0.35, 1.0, in1) * 0.75;
-            float fall = (1.0 - smoothstep(0.65, 1.0, far / vrLampAt[i].w)) / (1.0 + 0.09 * far * far);
+            // The bright middle reaches as far as the angle of the lamp; the soft edge goes on beyond it.
+            float in1 = (along - edge) / (vrLampLight[i].w - edge);
+            float spot = smoothstep(0.0, 1.0, in1) * 0.35 + smoothstep(0.75, 1.15, in1) * 0.65;
+            float fall = (1.0 - smoothstep(0.7, 1.0, far / vrLampAt[i].w)) / (1.0 + 0.045 * far * far);
             float lies = mix(0.8, 0.12 + 0.88 * max(dot(n, to), 0.0), turned);
             float open = 1.0;
             #ifdef VR_SHADE
@@ -185,8 +191,14 @@ export const createDarkness = (THREE, env) => {
     }
     const night = {value: 1};
     const uniforms = {...shared, vrNight: night};
-    const glowing = {...shared, vrNight: {value: 1}};
-    // Each material that is dealt with, and whether it glows on in the dark.
+    const kinds = {
+        room: uniforms,
+        // What glows on in the dark.
+        glow: {...shared, vrNight: {value: 1}},
+        // The visitor's own figure, seen from outside: what they see near by is not light on themselves.
+        self: {...uniforms, vrEyes: {value: new THREE.Vector4()}},
+    };
+    // Each material that is dealt with, and as what.
     const done = new WeakMap();
     let room = null;
     let glows = new Set();
@@ -207,37 +219,40 @@ export const createDarkness = (THREE, env) => {
     let target = null;
     let plain = null;
 
-    const deal = (material, glow, mesh) => {
-        done.set(material, glow);
+    const deal = (material, kind, mesh) => {
+        done.set(material, kind);
         if (material.isShaderMaterial && !material.fragmentShader.includes('gl_FragColor')) {
             return;
         }
         // (A copy of one that is dealt with: what that one had before is wanted, not ours twice.)
         const old = material.onBeforeCompile && material.onBeforeCompile.vrroomDark;
+        if (old && old.kind === kind) {
+            return;
+        }
         const {before, was} = old || {before: material.onBeforeCompile, was: material.customProgramCacheKey()};
         const how = {mesh: mesh, shade: !!env.shade};
-        const own = glow ? glowing : uniforms;
+        const own = kinds[kind];
         const hook = (shader, renderer) => {
             if (typeof before === 'function') {
                 before.call(material, shader, renderer);
             }
             darken(shader, own, how);
         };
-        hook.vrroomDark = {before: before, was: was};
+        hook.vrroomDark = {before: before, was: was, kind: kind};
         material.onBeforeCompile = hook;
         material.customProgramCacheKey = () => `${was}|vrdark${mesh ? 1 : 0}${how.shade ? 1 : 0}`;
         material.needsUpdate = true;
     };
-    const dealWith = (node, glow) => {
+    const dealWith = (node, kind) => {
         const mesh = node.isMesh === true;
         const one = (material) => {
-            const glowed = glow || glows.has(material.name);
+            const now = glows.has(material.name) ? 'glow' : kind;
             if (!done.has(material)) {
-                deal(material, glowed, mesh);
-            } else if (done.get(material) !== glowed) {
+                deal(material, now, mesh);
+            } else if (done.get(material) !== now) {
                 // The same paint on something that glows and on something that does not.
                 const copy = material.clone();
-                deal(copy, glowed, mesh);
+                deal(copy, now, mesh);
                 return copy;
             }
             return material;
@@ -250,21 +265,22 @@ export const createDarkness = (THREE, env) => {
             node.material = one(node.material);
         }
     };
-    const look = (node, glow) => {
+    const look = (node, kind) => {
         if (node.userData.vrroomBright || (BRIGHT.includes(node.name) && !node.userData.vrroomItem)) {
             return;
         }
-        const glowed = glow || (node.name && glows.has(node.name))
-            || (node.userData.vrroomItem !== undefined && glows.has(String(node.userData.vrroomItem)));
+        const now = (node.name && glows.has(node.name))
+            || (node.userData.vrroomItem !== undefined && glows.has(String(node.userData.vrroomItem))) ? 'glow' : kind;
         if (node.material) {
-            dealWith(node, glowed);
+            dealWith(node, now);
         }
-        node.children.forEach((child) => look(child, glowed));
+        node.children.forEach((child) => look(child, now));
     };
     const lookAll = () => {
         if (room) {
-            look(room, false);
-            env.scene.children.filter((node) => node.userData.vrroomDims).forEach((node) => look(node, false));
+            look(room, 'room');
+            env.scene.children.filter((node) => node.userData.vrroomDims)
+                .forEach((node) => look(node, node.userData.vrroomDims));
         }
     };
 
@@ -308,7 +324,7 @@ export const createDarkness = (THREE, env) => {
         if (hit) {
             const off = Math.max(0, hit.distance - 0.25);
             lamp.back.set(...place.copy(lamp.way).multiplyScalar(off).add(lamp.at).toArray(),
-                0.16 * (1 - hit.distance / lamp.far) + 0.02);
+                0.1 * (1 - hit.distance / lamp.far) + 0.015);
         } else {
             lamp.back.w = 0;
         }
@@ -322,8 +338,8 @@ export const createDarkness = (THREE, env) => {
         lit.forEach((lamp, i) => {
             throwBack(lamp, now);
             shared.vrLampAt.value[i].set(lamp.at.x, lamp.at.y, lamp.at.z, lamp.far);
-            shared.vrLampWay.value[i].set(lamp.way.x, lamp.way.y, lamp.way.z, Math.cos(lamp.angle * Math.PI / 180));
-            shared.vrLampLight.value[i].set(1.9, 1.78, 1.52, 0);
+            shared.vrLampWay.value[i].set(lamp.way.x, lamp.way.y, lamp.way.z, Math.cos(Math.min(85, lamp.angle * EDGE) * DEG));
+            shared.vrLampLight.value[i].set(3.4, 3.2, 2.75, Math.cos(lamp.angle * DEG));
             shared.vrLampBack.value[i].copy(lamp.back);
         });
         return lit;
@@ -342,7 +358,7 @@ export const createDarkness = (THREE, env) => {
             shared.vrShade.value = target.depthTexture;
         }
         const {renderer, scene} = env;
-        eye.fov = Math.min(120, lamp.angle * 2 + 2);
+        eye.fov = Math.min(150, lamp.angle * EDGE * 2 + 2);
         eye.far = lamp.far;
         eye.updateProjectionMatrix();
         eye.position.copy(lamp.at);

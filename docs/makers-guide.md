@@ -976,7 +976,7 @@ and "Worked on by tools".
 | `begins` | `true`: in the hand at the start, and can be put down. Without either: it lies in the room, is taken, put down (where it lay, or on what the hand is at) and taken again |
 | `hand` | `left`, `right` or `either` (as it is when left out) |
 | `does` | `strike`, `touch` (as it is when left out), `wipe`, `light` (a beam) or `find` (buzzes more often the nearer it is) |
-| `part` | The working part: `kind` `point`, `line` or `beam`, `from` and `to` in the model's own metres, `radius` (0.03), for a beam `angle` (14) and `far` (8). Left out: the far end of the model |
+| `part` | The working part: `kind` `point`, `line` or `beam`, `from` and `to` in the model's own metres, `radius` (0.03), for a beam `angle` (14 degrees to each side for the bright middle, with a soft edge beyond it) and `far` (8 m). Left out: the far end of the model |
 | `grip`, `turn` | Where the hand holds it (metres from its origin, for a thing of the room kit the middle of its foot) and how it is turned there (degrees) |
 | `on`, `marks` | What it works on: things by their ids, or marks. Neither: everything with `struck` |
 | `speed`, `rub`, `for` | The least speed (m/s; 0.8 for `strike`), how far to wipe (0.5 m), how long in the light (0.6 s) |

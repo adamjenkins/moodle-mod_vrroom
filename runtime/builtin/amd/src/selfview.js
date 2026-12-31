@@ -408,6 +408,7 @@ export const createSelfView = (THREE, env) => {
             const made = avatar;
             redress = () => made.setAppearance(worn(), look.picture || '');
             avatar.group.visible = false;
+            avatar.group.userData.vrroomDims = 'self';
             env.scene.add(avatar.group);
             // Idle life, and the layer chooses where it glances, as for everyone else (VR Avatar, 2026-12-03).
             if (typeof avatar.setIdle === 'function') {
@@ -662,7 +663,8 @@ export const createSelfView = (THREE, env) => {
             let entry = selffaded.get(o);
             if (!entry) {
                 const own = o.material;
-                const see = (m) => Object.assign(m.clone(), {transparent: true});
+                const see = (m) => Object.assign(m.clone(), {transparent: true, onBeforeCompile: m.onBeforeCompile,
+                    customProgramCacheKey: m.customProgramCacheKey});
                 entry = {material: own, shown: Array.isArray(own) ? own.map(see) : see(own)};
                 o.material = entry.shown;
                 selffaded.set(o, entry);
@@ -678,11 +680,13 @@ export const createSelfView = (THREE, env) => {
      * Draw the own avatar this solid: eased (FOLLOW.ease), at once with reduced motion; hidden at once at 0; ghost
      * flight left to the avatar's own ghost.
      *
-     * @param {number} target How solid: followOpacity(), coverOpacity().
+     * @param {number} full How solid: followOpacity(), coverOpacity().
      * @param {boolean} ghost Flying through walls.
      * @param {number} dt Seconds since the last frame (0: at once).
      */
-    const showSelf = (target, ghost, dt) => {
+    const showSelf = (full, ghost, dt) => {
+        // In the dark one sees past oneself to what the torch shows.
+        const target = full * (1 - 0.65 * (typeof env.dark === 'function' ? env.dark() : 0));
         avatar.group.visible = ghost || target > 0;
         const reduced = typeof env.reduced === 'function' && !!env.reduced();
         if (ghost || target === 0) {

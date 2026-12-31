@@ -215,6 +215,7 @@ export const createNight = (THREE, env, modules) => {
     };
     return {
         torches: torches,
+        level: () => night.level(),
         enter(room) {
             doc = room;
             const glows = doc.dark && Array.isArray(doc.dark.glows) ? doc.dark.glows.map(String) : [];

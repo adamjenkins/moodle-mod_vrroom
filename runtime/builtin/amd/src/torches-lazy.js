@@ -261,10 +261,12 @@ export const createTorches = (THREE, env) => {
             aimed.y += (pointer.y * ASIDE - aimed.y) * share;
             const eye = env.view();
             ray.setFromCamera(aimed, eye);
-            ray.near = 0.3;
-            ray.far = 30;
+            // (Seen from behind, what is between the picture and the visitor is not what they point at.)
+            ray.near = 0.3 + (eye === env.camera ? 0 : env.camera.getWorldPosition(place).distanceTo(ray.ray.origin));
+            ray.far = 30 + ray.near;
             const hit = ray.intersectObjects(env.walls(), false)[0];
-            const spot = second.copy(ray.ray.direction).multiplyScalar(hit ? Math.max(1, hit.distance) : 8).add(ray.ray.origin);
+            const away = hit ? Math.max(1, hit.distance) : 8 + ray.near;
+            const spot = second.copy(ray.ray.direction).multiplyScalar(away).add(ray.ray.origin);
             const {camera} = env;
             camera.updateWorldMatrix(true, false);
             own.at.set(HELD.aside, -HELD.down, -HELD.ahead).applyMatrix4(camera.matrixWorld);

@@ -3591,6 +3591,7 @@ const run = (p) => { // eslint-disable-line complexity
         saveFollow: (value) => Promise.resolve(setUserPreference('mod_vrroom_followview', value))
             .catch((error) => Log.debug(error)),
         reduced: () => reducedMotion(),
+        dark: () => (night ? night.level() : 0),
         seatOf: () => seats.seatOf(seats.current()),
         look: () => controls.getLook(),
         obstacles: () => obstacleMeshes(),
