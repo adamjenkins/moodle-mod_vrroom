@@ -638,6 +638,8 @@ test('A guide who runs is much sooner there, slower on the stairs, and the visit
         let most = 0;
         let climbing = 0;
         let gap = 0;
+        let seen = 0;
+        let going = 0;
         let me = r.controls.getPosition();
         let her = r.guide().at;
         assert.ok(r.run(900, () => {
@@ -650,6 +652,12 @@ test('A guide who runs is much sooner there, slower on the stairs, and the visit
             }
             assert.ok(away(now, me) * 30 < 6.5, 'the ride: ' + away(now, me) * 30);
             gap = Math.max(gap, away(now, at));
+            if ((r.tour() || {}).step === 'go') {
+                const want = Math.atan2(now[0] - at[0], now[2] - at[2]) * 180 / Math.PI;
+                const aside = Math.abs(((want - r.controls.getYaw() + 540) % 360 + 360) % 360 - 180);
+                going++;
+                seen += aside < 45 ? 1 : 0;
+            }
             [me, her] = [now, at];
             if ((r.tour() || {}).line === 's2' && r.tour().step === 'say' && r.labels().includes('A suitcase.')) {
                 r.choose('A suitcase.');
@@ -661,6 +669,7 @@ test('A guide who runs is much sooner there, slower on the stairs, and the visit
             assert.ok(most > 2.4 && most < 3.7, 'she runs: ' + most);
             assert.ok(climbing < 2.4, 'on the stairs: ' + climbing);
             assert.ok(gap < 6, 'behind her: ' + gap);
+            assert.ok(seen / going > 0.6, 'in the view: ' + seen / going);
         } else {
             assert.ok(most < 2, 'she walks: ' + most);
         }

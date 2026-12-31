@@ -33,11 +33,11 @@ import {tourPlaces} from 'vrroomruntime_builtin/tourplaces';
  * How it goes. behind: how far along the way behind the guide (m); most: the fastest it goes (m/s; runs: behind a guide who
  * runs, a little faster than she, so that it never drops back and catches up in jerks), and hurry when it is
  * more than far (m) behind that; push: how long (s) a push of the keys or the stick must last to step off; turn: how
- * fast the view eases round, never faster than spin (radians a second); before: how far (m) before a place closed to the
- * visitor they are let down.
+ * fast the view eases round, never faster than spin (radians a second; runturn, runspin: behind a guide who runs, or she
+ * would be out of the view); before: how far (m) before a place closed to the visitor they are let down.
  */
 export const RIDE = Object.freeze({behind: 2, most: 3, runs: 4, far: 4, hurry: 6, push: 0.3, turn: 1.8, spin: 0.9,
-    before: 0.5});
+    runturn: 3, runspin: 1.5, before: 0.5});
 
 // So many places more are looked for, for one whose own is closed to them.
 const ELSEWHERE = 6;
@@ -395,11 +395,12 @@ export const createTourRide = (env) => {
             ride.theirs = true;
         }
         // On the last bit to a viewing place already to what is shown.
-        const goal = there || !ride.behind ? ride.look : ride.rail.at(ride.gone + 1.5);
+        const goal = there || !ride.behind ? ride.look : ride.rail.at(ride.gone + (ride.runs ? RIDE.behind + 1 : 1.5));
+        const [turn, spin] = ride.runs ? [RIDE.runturn, RIDE.runspin] : [RIDE.turn, RIDE.spin];
         let turned = 0;
         if (!ride.theirs && goal && far(goal, ride.feet) > 0.3) {
-            turned = turnTo(now, lookTo(ride.feet, goal)) * (1 - Math.exp(-RIDE.turn * seconds));
-            turned = Math.max(-RIDE.spin * seconds, Math.min(RIDE.spin * seconds, turned));
+            turned = turnTo(now, lookTo(ride.feet, goal)) * (1 - Math.exp(-turn * seconds));
+            turned = Math.max(-spin * seconds, Math.min(spin * seconds, turned));
         }
         ride.yaw = now + turned;
         return turned;
@@ -525,7 +526,7 @@ export const createTourRide = (env) => {
         board({at, stays, runs = false, off}) {
             const feet = feetNow();
             ride = {guide: at, stays: !!stays, off: off, feet: feet, good: feet.slice(), rail: createRail([feet]), gone: 0,
-                speed: 0, most: runs ? RIDE.runs : RIDE.most, behind: true, look: null, held: false, jump: null,
+                speed: 0, runs: runs, most: runs ? RIDE.runs : RIDE.most, behind: true, look: null, held: false, jump: null,
                 fades: env.reduced(), theirs: false, yaw: null, pushed: 0, clock: env.now()};
             if (!env.controls.mount(passenger)) {
                 ride = null;
