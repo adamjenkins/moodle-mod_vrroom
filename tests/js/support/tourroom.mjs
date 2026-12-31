@@ -36,7 +36,7 @@ const {createOpenBetween} = await import('../../../runtime/builtin/amd/src/porta
 const {createShowing, createStand, createTourRide, createRail} = await import('../../../runtime/builtin/amd/src/tourride.js');
 const {barButtons} = await import('../../../runtime/builtin/amd/src/tourbar.js');
 const {runningPace, WALK} = await import('../../../runtime/builtin/amd/src/tourwalk.js');
-const {newGait, stepGait, footStep, walkLean} = await import('../../../runtime/builtin/amd/src/live/avatarbody-lazy.js');
+const {newGait, stepGait, footStep, treadOver, walkLean} = await import('../../../runtime/builtin/amd/src/live/avatarbody-lazy.js');
 const {passes} = await import('../../../runtime/builtin/amd/src/tourplaces.js');
 const {nextTourStep, readingTime, startsTour, tourOf} = await import('../../../runtime/builtin/amd/src/tour.js');
 
@@ -93,6 +93,9 @@ const room = async(change = {}) => {
     let pointsuntil = 0;
     const did = [];
     const avatar = {group: new THREE.Group(), setPose: noop, update: noop, setTalking: noop, lookAt: noop, dispose: noop,
+        setGround: (y) => {
+            avatar.ground = y;
+        },
         stopPointing: () => {
             pointsuntil = 0;
         },
@@ -131,7 +134,7 @@ const room = async(change = {}) => {
             posts = c.posts();
         },
         facts: () => ({objectives: facts.objectives, objective: () => false}),
-        findPath: (from, to) => controls.findPathBetween(from, to), canStand: (q) => controls.canStand(q),
+        findPath: change.findPath || ((from, to) => controls.findPathBetween(from, to)), canStand: (q) => controls.canStand(q),
         loadModel: () => Promise.resolve({createAvatar: () => avatar}),
         count: (...what) => {
             recorded.push(what.join(' '));
@@ -140,7 +143,7 @@ const room = async(change = {}) => {
             }
         },
         guidance: () => ({scenes: [], graph: {}, done: () => false, gone: () => false}),
-        floorAt: (x, z, y) => controls.floorAt(x, z, y), live: () => live.on,
+        floorAt: (x, z, y) => controls.floorAt(x, z, y), groundAt: change.groundAt || ((x, z, y) => mesh.heightAt(x, z, y, 0.6)), live: () => live.on,
         tour: {may: change.may || (() => true), busy: () => busy.on, ride: ride, showing: showing, question: change.question || (() => null), ask: change.ask || noop,
             ...(change.greet ? {greet: change.greet(controls, recorded)} : {}),
             onChange: (state) => {
@@ -153,7 +156,7 @@ const room = async(change = {}) => {
             tour: {along: change.along || 'taken', ...(change.ways ? {ways: change.ways} : {stops: change.stops || GUIDE.tour.stops}),
                 ...change.how}}].concat(change.others || [])});
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const api = {c, lost, live, controls, did, ride, recorded, facts, busy, canvas, bar: () => bar, fades: () => fades,
+    const api = {c, avatar, lost, live, controls, did, ride, recorded, facts, busy, canvas, bar: () => bar, fades: () => fades,
         guide: () => c.state()[0], tour: () => c.tour.state(),
         labels: () => replies.children.map((b) => b.textContent.replace(/^\d+\. /, '')),
         choose: (label) => {
@@ -193,6 +196,7 @@ const talkTo = (r, id) => {
 const away = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 
 export {
-    GUIDE, LINES, PICTURES, THREE, WALK, away, barButtons, createRail, createStand, footStep, newGait, nextTourStep,
-    offThing, passes, readingTime, room, runningPace, startsTour, stepGait, talkTo, tourOf, walkLean
+    GUIDE, LINES, PICTURES, THREE, WALK, away, barButtons, createRail, createStand, footStep, mesh, newGait, nextTourStep,
+    offThing, passes, readingTime, room, runningPace, startsTour, stepGait, talkTo, tourOf, treadOver,
+    walkLean
 };

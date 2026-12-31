@@ -27,7 +27,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {page} from './support/page.mjs';
 import {
-    THREE, LINES, talkTo, createStand, runningPace, WALK, newGait, stepGait, footStep, walkLean, startsTour, tourOf, GUIDE, room, away
+    THREE, LINES, talkTo, createStand, runningPace, WALK, newGait, stepGait, footStep, walkLean, startsTour, tourOf, GUIDE, room,
+    away, mesh, treadOver
 } from './support/tourroom.mjs';
 
 // Two languages: the first reply starts one way, the second the other.
@@ -291,4 +292,85 @@ test('A tour left on the way, rules and a live room: she is where she belongs', 
     met.live.on = true;
     met.run(1);
     assert.ok(away(met.guide().at, HOME) < 0.1, 'where the others see her: ' + met.guide().at);
+});
+
+test('On the way up the stairs her feet are on the floor under her, and the visitor is carried without a jerk', async() => {
+    const r = await room({how: {pace: 'run'}, along: 'stay', stops: [{line: 's3'}, {line: 's4'}]});
+    r.c.tour.begin({...GUIDE, id: 'anna'}, 's3');
+    let off = 0;
+    let legs = 0;
+    let shake = 0;
+    const ys = [];
+    assert.ok(r.run(60, () => {
+        const {at} = r.guide();
+        // (Close to a wall the walk surface has gaps, over another floor.)
+        const floor = mesh.heightAt(at[0], at[2], at[1], 1.2);
+        off = Math.max(off, floor === null ? 0 : Math.abs(at[1] - floor));
+        legs = Math.max(legs, Math.abs(at[1] - r.avatar.ground));
+        ys.push(r.controls.getPosition()[1]);
+        const [a, b, c] = ys.slice(-3);
+        shake = Math.max(shake, ys.length > 2 ? Math.abs(a - 2 * b + c) : 0);
+        return (r.tour() || {}).step === 'say' && r.tour().line === 's3';
+    }));
+    assert.ok(r.guide().at[1] > 3, 'upstairs');
+    assert.ok(off < 0.03, 'off the floor by ' + off);
+    assert.ok(legs < 0.02, 'her legs stand ' + legs + ' m off her own feet');
+    assert.ok(shake < 0.03, 'the view: ' + shake);
+});
+
+test('Whoever walks a round goes up a slope with the floor, not straight from one end of the path to the other', async() => {
+    // Level for 3 m, up 1.2 m in the next 2, and level again.
+    const slope = (x) => Math.max(0, Math.min(1.2, (x + 2) * 0.6));
+    const straight = (from, to) => ({points: [from, to], length: away(from, to)});
+    const walked = async(groundAt) => {
+        const r = await room({findPath: straight, groundAt: groundAt, others: [{id: 'guard', name: 'Guard',
+            place: {position: [-5, 0, 6], yaw: 90}, routine: {kind: 'patrol', points: [[-5, 0, 6], [3, 1.2, 6]], pause: 1}}]});
+        let off = 0;
+        let highest = 0;
+        let jump = 0;
+        let was = 0;
+        r.run(20, () => {
+            const {at} = r.c.state()[1];
+            off = Math.max(off, Math.abs(at[1] - slope(at[0])));
+            highest = Math.max(highest, at[1]);
+            jump = Math.max(jump, Math.abs(at[1] - was));
+            was = at[1];
+            return false;
+        });
+        return {off: off, highest: highest, jump: jump};
+    };
+    const {off, highest, jump} = await walked((x) => slope(x));
+    assert.ok(highest > 1.1, 'up there: ' + highest);
+    assert.ok(off < 0.03, 'off the slope by ' + off);
+    assert.ok(jump < 0.06, 'in one frame ' + jump);
+    // A stage the walk surface does not know: the heights of the round's own points.
+    assert.ok((await walked(() => 0.7)).off > 0.4, 'as the points say');
+});
+
+test('A running foot stands still on the floor while it is down, and on a stair each foot is on its own tread', () => {
+    const gait = Object.assign(newGait(), {runs: true});
+    const downs = [];
+    for (let i = 0; i < 360; i++) {
+        stepGait(gait, [0, 1.6, -3.2 * i / 120], 0, i * 1000 / 120);
+        // Down: the first half of its phase.
+        if (i > 180 && gait.phase < Math.PI) {
+            const at = 3.2 * i / 120 + footStep(gait, 0).forward;
+            if (!downs.length || i - downs.at(-1).last > 1) {
+                downs.push({low: at, high: at});
+            }
+            const down = downs.at(-1);
+            Object.assign(down, {last: i, low: Math.min(down.low, at), high: Math.max(down.high, at)});
+        }
+    }
+    assert.ok(downs.length > 1);
+    downs.forEach((down) => assert.ok(down.high - down.low < 0.06, 'slides ' + (down.high - down.low)));
+
+    // Treads of 0.3 m, 0.17 m high; the floor at the body is the slope through them.
+    const treads = (x, z) => 0.17 * Math.ceil(-z / 0.3 - 1e-9);
+    const leg = {};
+    const over = (z, ms, floor) => treadOver(leg, {treads: treads, gait: {at: ms}}, [0, 0, z], floor);
+    assert.ok(Math.abs(over(-0.4, 0, 0.2) - 0.14) < 1e-9, 'on the second tread at once');
+    assert.ok(over(-0.7, 10, 0.2) < 0.2, 'to the next one it takes a moment');
+    assert.ok(Math.abs(over(-0.7, 500, 0.2) - 0.31) < 1e-9);
+    assert.equal(treadOver({}, {treads: null, gait: null}, [0, 0, 0], 5), 0, 'level ground: as it was');
 });

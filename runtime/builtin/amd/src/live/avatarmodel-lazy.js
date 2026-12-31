@@ -2555,7 +2555,7 @@ const rayGeometry = (THREE, which) => {
  * @param {Object} options {name, pictureurl, seed, assets, loader, onError, ghostopacity (the site's: ghostOpacity())}
  * @returns {Object} Avatar {group, object (the same group), setPose(pose, mode), setName(name),
  *     setSpeaking(level), setMicState(state), setAppearance(appearance, pictureurl, assets),
- *     setVideo(video|null), setGround(y), setFlying(on), setFlyMode(mode), poke(point, direction), pokeLocal(at, push,
+ *     setVideo(video|null), setGround(y, treads), setFlying(on), setFlyMode(mode), poke(point, direction), pokeLocal(at, push,
  *     ago), setMutedMark(kind), setTalkMark(on), setGroupMark(colour), setHolding([left, right]),
  *     setHeldObjects(list), update(nowms),
  *     whenDressed() → Promise, dispose()}
@@ -3222,6 +3222,8 @@ export const createAvatar = (THREE, appearance, options) => {
     // The floor: given by the room (setGround()), or estimated from the head (a standing head is
     // STANDING_HEAD_HEIGHT above it); null until the first pose.
     let givenground = null;
+    // On a stair: (x, z) → the height of the tread there, for each foot.
+    let giventreads = null;
     let ground = null;
     // Where the head was at the last placement (a jump restarts the floor estimate).
     let lasthead = null;
@@ -8103,6 +8105,7 @@ export const createAvatar = (THREE, appearance, options) => {
                 body: spec,
                 // A flier's legs hang from the hips (fly): the floor far below would pull them straight down.
                 ground: ground === null || flyweight > 0 ? h[1] - STANDING_HEAD_HEIGHT : ground,
+                treads: giventreads,
                 gait: gait,
                 now: idle,
                 depth: depth,
@@ -8518,9 +8521,11 @@ export const createAvatar = (THREE, appearance, options) => {
          * the estimate follows the head while it moves).
          *
          * @param {number|null} y Floor height, or null.
+         * @param {Function|null} [treads] On a stair: (x, z) → the height of the tread drawn there, or null.
          */
-        setGround(y) {
+        setGround(y, treads = null) {
             givenground = Number.isFinite(y) ? Number(y) : null;
+            giventreads = givenground !== null && typeof treads === 'function' ? treads : null;
         },
 
         /**

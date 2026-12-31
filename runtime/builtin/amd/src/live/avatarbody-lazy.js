@@ -572,6 +572,45 @@ export const stepGait = (gait, head, yaw, at, still = false) => {
     return gait;
 };
 
+/** @var {Object} Feet on treads: how far (m) over and under the floor at the body, how fast (m/s) one goes to the next. */
+const TREADS = Object.freeze({most: 0.45, rate: 2.6});
+
+/**
+ * How far over the floor's slope a foot stands on its tread, eased from one tread to the next.
+ *
+ * @param {Object} leg What it was: over (m), overat (ms); changed.
+ * @param {Object} state {treads, gait}
+ * @param {number[]} foot [x, y, z] of the foot.
+ * @param {number} ground The slope's height under the body (m).
+ * @param {number} [off] Not 0: seated or flying, no feet on the floor.
+ * @returns {number} m
+ */
+export const treadOver = (leg, state, foot, ground, off = 0) => {
+    const tread = state.treads && !off ? state.treads(foot[0], foot[2]) : null;
+    const want = Number.isFinite(tread) ? clamp(tread - ground, -TREADS.most, TREADS.most) : 0;
+    const now = state.gait ? state.gait.at : NaN;
+    const most = Number.isFinite(now - leg.overat) ? Math.max(0, now - leg.overat) / 1000 * TREADS.rate : Infinity;
+    leg.over = (leg.over || 0) + clamp(want - (leg.over || 0), -most, most);
+    leg.overat = now;
+    return leg.over;
+};
+
+/**
+ * How far along the stride a running foot is, 1 in front to -1 behind: it stands still on the floor while it is down, and swings
+ * forwards in one smooth movement.
+ *
+ * @param {number} s The foot's phase (radians).
+ * @returns {number}
+ */
+const runStride = (s) => {
+    const u = ((s % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    if (u <= Math.PI) {
+        return 1 - 2 * u / Math.PI;
+    }
+    const t = u / Math.PI - 1;
+    return -8 * t * t * t + 12 * t * t - 2 * t - 1;
+};
+
 /**
  * Where a foot is in its step: forward offset along the direction of travel, lift (m) and pitch.
  *
@@ -609,7 +648,7 @@ export const footStep = (gait, side) => {
     // Forwards through the swing (sin < 0), back along the ground through the stance.
     const swing = Math.max(0, -Math.sin(s));
     return {
-        forward: (gait.step / 2) * Math.cos(s) * w,
+        forward: (gait.step / 2) * (gait.run ? blend(Math.cos(s), runStride(s), gait.run) : Math.cos(s)) * w,
         // The swing lifts the foot; at the ends of the stride the heel (in front) or the toe (behind)
         // stays down while the ankle rises, so the legs reach without crouching.
         // Running, the foot that comes from behind is lifted highest, and both leave the ground at the ends of the stride.
@@ -2194,8 +2233,9 @@ export const createLowerBody = (THREE, materials) => {
          * Place the legs and the feet.
          *
          * @param {Object} state {centre: [x, y, z] the body's centre, yaw, body: {radius, length},
-         *     ground (y of the floor, m), gait (stepGait()) or null, now (ms, NaN for no idle
-         *     motion), lean (radians), seat: {weight (0..1), ground (floor under the feet, m), legs (optional: [left, right]
+         *     ground (y of the floor, m), treads ((x, z) → the height drawn there or null; optional, on a stair),
+         *     gait (stepGait()) or null, now (ms, NaN for no idle motion), lean (radians),
+         *     seat: {weight (0..1), ground (floor under the feet, m), legs (optional: [left, right]
          *     each {apart, foot, toe}, a way of sitting: seatedKnee(), seatedFoot())} or null,
          *     tilt (radians, a move's sideways tilt), planttilt and plantlean (radians, the parts of tilt and lean
          *     the seated feet follow; optional, all of them), depth and sway (bodyIdle()), cross (0..1, crossed
@@ -2235,7 +2275,8 @@ export const createLowerBody = (THREE, materials) => {
                 // shoulder and the hip falls just in front of the ankle).
                 const fz = FOOT_BACK + dir[2] * step.forward;
                 const standfoot = bodyPoint([base[0], ground, base[1]], yaw, [fx, 0, fz]);
-                let ankle = [standfoot[0], ground + LEG.ankle + step.lift, standfoot[2]];
+                const over = treadOver(leg, state, standfoot, ground, seated + fly);
+                let ankle = [standfoot[0], ground + over + LEG.ankle + step.lift, standfoot[2]];
                 const planted = state.feet ? state.feet[leg.side] : null;
                 // A planted foot's own pitch (a move's heel or toe up), blended in with it.
                 let footpitch = step.pitch;

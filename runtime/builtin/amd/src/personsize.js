@@ -62,7 +62,10 @@ export const atSize = (THREE, avatar, size) => {
     // What each is told, in its own metres.
     const told = {
         setPose: (pose, ...more) => [pose && Object.assign({}, pose, {h: hand(pose.h), l: hand(pose.l), r: hand(pose.r)}), ...more],
-        setGround: (y) => [Number.isFinite(y) ? own(y) : y],
+        setGround: (y, treads) => [Number.isFinite(y) ? own(y) : y, treads ? (x, z) => {
+            const at = treads(x * size, z * size);
+            return Number.isFinite(at) ? own(at) : null;
+        } : null],
         setAttention: (points) => [Array.isArray(points) ? points.map(point) : points],
         lookAt: (at) => [point(at)],
         sit: (where) => [where && Object.assign({}, where, {position: point(where.position)},

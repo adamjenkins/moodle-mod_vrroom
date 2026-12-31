@@ -158,6 +158,12 @@ const HEAD = 1.6;
 const SEAT_HEIGHT = 0.45;
 /** @var {number} Radius (m) of a character as an obstacle (a post the walker stops at). */
 export const BODY = 0.3;
+/**
+ * @var {Object} Walking on the floor (onFloor()): how near (m) the walk surface a path's corner lies that is on it, and how steep
+ *     (m up a metre on) somebody goes at most, so that a step's edge is no jump. slope: a floor that rises or falls more than this
+ *     (m) within a step's length (step) may have treads drawn on it; how far off (m) the visitor still sees where feet stand.
+ */
+const FLOOR = Object.freeze({corner: 0.15, steepest: 1.4, slope: 0.05, step: 0.3, seen: 25});
 /** @var {Object} Where a guide who stays may stand: how even the floor is (m), and how far off (m) else a spot is sought. */
 const STAY = Object.freeze({level: 0.06, off: [0.5, 1, 1.5, 2]});
 /** @var {number} Walking pace (m/s) of a patrolling character. */
@@ -298,6 +304,28 @@ export const walkAlong = (points, at, step) => {
         }
     }
     return {at: here, points: rest, heading: heading, arrived: rest.length === 0};
+};
+
+/**
+ * Put somebody who walks along a path on the floor under them: the path has only its corners, and between two of them the
+ * floor may be level first and a stair after. A path that is not on the walk surface (a stage it does not know) keeps the
+ * heights it has.
+ *
+ * @param {Object} moved walkAlong()
+ * @param {number[]} from Where they were.
+ * @param {Function|null} groundAt (x, z, y) → the walk surface's height near y, or null.
+ * @returns {number[]} [x, y, z]
+ */
+export const onFloor = (moved, from, groundAt) => {
+    const {at} = moved;
+    const next = moved.points[0] || at;
+    const corner = groundAt ? groundAt(next[0], next[2], next[1]) : null;
+    const floor = Number.isFinite(corner) && Math.abs(corner - next[1]) < FLOOR.corner ? groundAt(at[0], at[2], at[1]) : null;
+    if (!Number.isFinite(floor)) {
+        return at;
+    }
+    const most = Math.hypot(at[0] - from[0], at[2] - from[2]) * FLOOR.steepest;
+    return [at[0], moved.arrived ? floor : from[1] + Math.max(-most, Math.min(most, floor - from[1])), at[2]];
 };
 
 /**
@@ -1189,6 +1217,8 @@ export const bubbleCovers = (at, size, box) => box.right > box.left && box.botto
  *     item <id>"), hint(text, dismissed) (optional: the room's own notice while a talk goes on, '' takes it away;
  *     dismissed() when the visitor closes it), item(itemid) (optional: {name, text, icon} of an item, for its card beside the
  *     bubble), canLead() (optional: whether characters may lead someone in this room now), canStand(point) (optional),
+ *     groundAt(x, z, y) (optional: the walk surface near a height, or null without one), treadAt(x, z, y) (optional: what is drawn
+ *     there as the floor, or null),
  *     seesPast(from, to) (optional: whether no wall is between two points),
  *     sees(at) (optional: whether somebody whose feet are there is worth drawing; without it everybody is), passed (optional: a
  *     Set of who has said their line in passing, for the whole visit), watched() (optional: whether the visitor sees the room
@@ -1953,7 +1983,7 @@ export const createCharacters = (THREE, env) => {
             t.passes = nowms + PATIENCE * 1000;
         }
         t.blocked = 0;
-        const moved = walkAlong(t.path, person.at, paceOf(person) * dt);
+        const moved = walkOnFloor(t.path, person.at, paceOf(person) * dt);
         person.at = moved.at;
         if (moved.heading !== null) {
             person.facing = moved.heading * 180 / Math.PI;
@@ -2362,7 +2392,7 @@ export const createCharacters = (THREE, env) => {
             return true;
         }
         // Never nearer than COME_TO, however long the frame.
-        const moved = walkAlong(way.path, person.at, Math.min(WALK * dt, far - COME_TO));
+        const moved = walkOnFloor(way.path, person.at, Math.min(WALK * dt, far - COME_TO));
         if (leavesOthers(person, moved.at)) {
             endComing(id);
             return false;
@@ -2813,7 +2843,7 @@ export const createCharacters = (THREE, env) => {
             lead.blocked += dt;
             return false;
         }
-        const moved = walkAlong(lead.path, person.at, pace * dt);
+        const moved = walkOnFloor(lead.path, person.at, pace * dt);
         person.at = moved.at;
         lead.path = moved.points;
         lead.walks = true;
@@ -2966,7 +2996,7 @@ export const createCharacters = (THREE, env) => {
         if (from(person.at) < 0.02 || from(person.at) > 1 || everyone().some((q) => from(q) < 2 * BODY)) {
             return false;
         }
-        const moved = walkAlong([post], person.at, LEAD.slow * dt);
+        const moved = walkOnFloor([post], person.at, LEAD.slow * dt);
         person.at = moved.at;
         person.lead.walks = true;
         turnTowards(person, moved.heading * 180 / Math.PI, dt * 2);
@@ -3378,6 +3408,43 @@ export const createCharacters = (THREE, env) => {
     };
 
     /**
+     * Walk somebody along a path with their feet on the floor.
+     *
+     * @param {number[][]} path
+     * @param {number[]} from
+     * @param {number} far Metres.
+     * @returns {Object} walkAlong()
+     */
+    const walkOnFloor = (path, from, far) => {
+        const moved = walkAlong(path, from, far);
+        moved.at = onFloor(moved, from, env.groundAt || null);
+        return moved;
+    };
+
+    /**
+     * What tells the height of the treads near somebody on a stair: the walk surface is a slope there, under the steps one sees.
+     *
+     * @param {Object} person The character.
+     * @returns {Function|null} (x, z) → the height drawn there or null; null on level ground, and far from the visitor
+     */
+    const treadsUnder = (person) => {
+        if (person.seated || !env.groundAt || !env.treadAt) {
+            return null;
+        }
+        const [x, y, z] = person.at;
+        const p = feet();
+        if (Math.hypot(p[0] - x, p[2] - z) > FLOOR.seen) {
+            return null;
+        }
+        const way = person.facing * Math.PI / 180;
+        const slopes = [FLOOR.step, -FLOOR.step].some((on) => {
+            const floor = env.groundAt(x + Math.sin(way) * on, z + Math.cos(way) * on, y);
+            return Number.isFinite(floor) && Math.abs(floor - y) > FLOOR.slope;
+        });
+        return slopes ? (atx, atz) => env.treadAt(atx, atz, person.at[1]) : null;
+    };
+
+    /**
      * The path from a point to a patrol point, on the walker's paths when there are any, else straight.
      *
      * @param {number[]} from [x, y, z].
@@ -3738,6 +3805,10 @@ export const createCharacters = (THREE, env) => {
     const pose = (person) => {
         if (!person.avatar || person.unseen) {
             return;
+        }
+        if (person.avatar.setGround) {
+            // The feet stand on the floor where they are now, not where they set off.
+            person.avatar.setGround(floorOf(person), treadsUnder(person));
         }
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, person.facing * Math.PI / 180 + Math.PI, 0, 'YXZ'));
         const y = headOf(person);

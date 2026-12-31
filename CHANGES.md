@@ -19,6 +19,8 @@ controls for VR headsets. The upgrade adds two columns to the table of attempts.
   before each stop.
 - **A guide who stays.** With "Stays at the end" the guide does not go home after the tour: they stay with the visitor, can be asked the
   way at once, and stay wherever they lead somebody.
+- **People who walk keep their feet on the floor.** On a tour, leading the way or on a round they follow slopes and stairs step by step;
+  before, they could sink into the ground or walk above it where the floor rises or falls.
 - **A tour in two languages.** The first answer can choose between up to four ways, each with its own stops and words. A room's file
   sets this up; the room editor shows the ways and keeps them.
 - **A menu on your hand in a headset.** Press Menu on the back of the left hand: one button for walk, run and fly, the tasks

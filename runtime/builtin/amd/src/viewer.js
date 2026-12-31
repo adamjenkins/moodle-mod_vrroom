@@ -4016,6 +4016,11 @@ const run = (p) => { // eslint-disable-line complexity
         rooms: () => session.scenes || [],
         onFoot: () => !carriedAlong() && (controls.getMovement() === 'walk' || !!xrmode),
         floorAt: (x, z, y) => controls.floorAt(x, z, y),
+        groundAt: (x, z, y) => {
+            const walk = currentWalk();
+            return walk ? walk.heightAt(x, z, y, 0.6) : null;
+        },
+        treadAt: (x, z, y) => controls.treadAt(x, z, y),
         live: () => !!p.live && p.live.isJoined(),
         // A click on someone far off walks up to them first.
         walkTo: (goal, face) => !xrmode && !isPanorama() && !carriedAlong() && !cutscene.playing()

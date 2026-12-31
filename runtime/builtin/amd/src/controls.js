@@ -484,6 +484,9 @@ export const movementAllowed = (config) => {
     return modes.filter((mode) => !states.includes(mode) || states.indexOf(mode) <= cap);
 };
 
+/** @var {number} How far (m) over and under the walk surface a stair's treads are looked for. */
+const TREAD = 0.6;
+
 /**
  * Attach controls to a camera and canvas.
  *
@@ -523,8 +526,8 @@ export const movementAllowed = (config) => {
  *     getPosition(), getYaw(), setBounds(bounds), setInvert(x, y), setLockY(locked), setEnabled(enabled),
  *     setWalk(on), setPitchLimit(degrees), setMotionLook(on) → Promise<boolean>, isMotionLook(),
  *     walkToGoal(position, opts), walkToView(view, opts), inView(view), findViewPath(view), findPath(position, opts),
- *     floorAt(x, z, nearY), getRoute(), stopWalk(), setStance(low, aside, atonce), getPace(), setPace(pace), cyclePace(),
- *     nextPace(), click(ndc) (tests), detach()}
+ *     treadAt(x, z, y), floorAt(x, z, nearY), getRoute(), stopWalk(), setStance(low, aside, atonce), getPace(), setPace(pace),
+ *     cyclePace(), nextPace(), click(ndc) (tests), detach()}
  */
 export const attach = (camera, canvas, options = {}) => {
     const eye = Number.isFinite(options.eyeHeight) ? options.eyeHeight : 1.6;
@@ -3233,6 +3236,19 @@ export const attach = (camera, canvas, options = {}) => {
     };
 
     /**
+     * How high what is drawn as the floor lies near a height: a stair's tread, over the slope one walks on.
+     *
+     * @param {number} x
+     * @param {number} z
+     * @param {number} y
+     * @returns {number|null} null: nothing is drawn there
+     */
+    const treadAt = (x, z, y) => {
+        const hit = nearestHit(seen(), new THREE.Vector3(x, y + TREAD, z), down, 2 * TREAD);
+        return hit ? hit.point.y : null;
+    };
+
+    /**
      * The staircase at a point, or null: also on a plain slope that only the walk mesh takes for one (asked once for each).
      *
      * @param {number[]} point [x, y, z]
@@ -4384,6 +4400,9 @@ export const attach = (camera, canvas, options = {}) => {
         floorAt(x, z, nearY) {
             return floorUnder(Number(x), Number(z), Number(nearY));
         },
+
+        /** What is drawn as the floor under a point near a height: (x, z, y) → m, or null. */
+        treadAt: treadAt,
 
         /**
          * The click-to-walk route on its way, for the path view.

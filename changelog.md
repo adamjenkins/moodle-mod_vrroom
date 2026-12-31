@@ -21,6 +21,9 @@ and `shell` of the runtime.
   the question is answered, in VR without teleport and stick walking; not in a live room or the list view),
   `tour.after` `stay` (the last stop, and the end of each `lead`, is the guide's post for the rest of the visit; not in a live room)
   and `tour.ways`, 2 to 4 rows of stops instead of `stops`, started by the reply that leads to the first stop of one.
+- Fixed: people who walk (tours, leading, rounds, the way home) take their height from the walk surface between the corners of their
+  path (`onFloor()`), and their legs stand on the floor where they are, not on that of their post. On slopes each foot stands on the
+  tread drawn there. A running foot no longer slides while it is down.
 - The order comes from `vrroom_attempts.seed`, set by the server as the attempt begins; with `same` from `dayseed`, one for all who
   start the activity on one day. Page, list view, marks and reports draw the same. Backups, the privacy export and world files have it;
   a world added to an activity gets its orders renamed where the id is taken. A preview draws anew at every start.
