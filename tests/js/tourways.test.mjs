@@ -322,6 +322,35 @@ test('On the way up the stairs her feet are on the floor under her, and the visi
     assert.ok(shake < 0.03, 'the view: ' + shake);
 });
 
+test('Leading somebody who follows up a stair, she does not wait on it for one who is close behind her', async() => {
+    const r = await room({guide: {directions: true, leads: true}, scene: {zones: [
+        {id: 'landing', name: 'The landing', center: [4, 4.8, -5.3], size: [2, 2.4, 2]}]}, lines: {
+        hello: {text: 'Welcome!', gesture: 'point', point: 'landing', replies: [{text: 'Not now', end: 'Later'}]}}});
+    r.c.activate();
+    r.choose('Can you take me there?');
+    r.choose('Follow Anna');
+    const waits = [];
+    let held = null;
+    let late = 0;
+    const there = r.run(90, () => {
+        const {at, lead} = r.guide();
+        // Held up at the foot of the stair, until she stands on it and waits.
+        if (!late && at[1] > 0.3) {
+            held = held || r.controls.getPosition();
+            r.controls.teleport(held, 0);
+            late = lead.step === 'wait' ? at[1] : 0;
+        }
+        const mine = r.controls.getPosition();
+        if (lead && lead.step === 'wait') {
+            waits.push([at, mine]);
+        }
+        return !!lead && lead.step === 'show';
+    });
+    assert.ok(late > 0.3 && late < 3.3, 'on the stair: ' + late);
+    assert.ok(there, 'she waits for ' + waits.length + ' frames, last at ' + JSON.stringify(waits.at(-1)));
+    assert.ok(r.guide().at[1] > 3 && r.controls.getPosition()[1] > 2, 'both upstairs');
+});
+
 test('Whoever walks a round goes up a slope with the floor, not straight from one end of the path to the other', async() => {
     // Level for 3 m, up 1.2 m in the next 2, and level again.
     const slope = (x) => Math.max(0, Math.min(1.2, (x + 2) * 0.6));

@@ -34,10 +34,10 @@ import {createFollower} from 'vrroomruntime_builtin/follow';
 /**
  * How it leads. Its pace is slow to fast (m/s; a visitor walks at 2.5), down to least while they are further than apart (m)
  * behind, and at least after when they are ahead of it. It waits for
- * one further than behind (m) from it, until they are within near, for patience seconds as long as they come no closer (by
- * CLOSER); further off than lost, they are not led any more.
+ * one further than behind (m) from it, until they are within near (one who follows stops up to 4 m off), for patience seconds
+ * as long as they come no closer (by CLOSER); further off than lost, they are not led any more.
  */
-export const LEAD = Object.freeze({slow: 1.1, least: 0.6, after: 2, fast: 2.7, apart: 3.4, behind: 5, near: 3.5, patience: 20,
+export const LEAD = Object.freeze({slow: 1.1, least: 0.6, after: 2, fast: 2.7, apart: 3.4, behind: 5, near: 4.1, patience: 20,
     lost: 25});
 
 /** Coming this much closer (m) counts as coming. */
@@ -53,6 +53,19 @@ const ROUND = 1.2;
 const ROUNDS = Object.freeze({ahead: 2.4, close: 0.7, wide: 1.05});
 
 const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+
+/**
+ * How far somebody is from their guide. On another floor is further than it looks: a height that no stair covers in that distance
+ * counts three times. On the same stair it is the distance over the ground, as for one who walks behind (follow.js).
+ *
+ * @param {number[]} a [x, y, z]
+ * @param {number[]} b [x, y, z]
+ * @returns {number} m
+ */
+export const apart = (a, b) => {
+    const over = flat(a, b);
+    return Math.hypot(over, Math.max(0, Math.abs(a[1] - b[1]) - over) * 3);
+};
 
 /**
  * How far a floor point is from a place: from the edge of a zone's box, else from the point itself.

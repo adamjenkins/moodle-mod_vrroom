@@ -103,7 +103,7 @@ import {middleOf} from 'vrroomruntime_builtin/exhibitsheet';
 import {fadePerson, prepareFade} from 'vrroomruntime_builtin/personfade';
 import {createOnFoot, placeCalled} from 'vrroomruntime_builtin/onfoot';
 import {ASK_AGAIN as ASKED_AGAIN, cleanGlitch, glitchWords, writeGlitch} from 'vrroomruntime_builtin/glitch';
-import {LEAD, crosses, lengthOf, nextStep, paceWith, roundThem, wayTo} from 'vrroomruntime_builtin/lead';
+import {LEAD, apart, crosses, lengthOf, nextStep, paceWith, roundThem, wayTo} from 'vrroomruntime_builtin/lead';
 import {ACT, COARSE, PATIENCE, SIGHT, actStep, asideOf, betweenThem, givesWay, inTheWay, isSilent, isTaken, lookPoint, nextAct,
     passes, passingLine, pauseAt, pausesAt, roundOf, roundTalk, sentState, stepsBetween} from 'vrroomruntime_builtin/rounds';
 import {endAct} from 'vrroomruntime_builtin/roundmoves';
@@ -2875,8 +2875,7 @@ export const createCharacters = (THREE, env) => {
         }
         lead.last = p ? p.slice() : null;
         return {p: p,
-            // Up or down a floor is further than it looks.
-            gap: p ? Math.hypot(p[0] - person.at[0], p[2] - person.at[2], (p[1] - person.at[1]) * 3) : null,
+            gap: p ? apart(p, person.at) : null,
             ahead: !!p && (lead.step === 'go' || lead.step === 'wait') && isAhead(person, p, seconds)};
     };
 
@@ -3146,7 +3145,7 @@ export const createCharacters = (THREE, env) => {
             target: (ref) => pointedAt(ref, person.at, Object.assign({}, scene, {people: whereabouts()})),
             gap: () => {
                 const p = feet();
-                return Math.hypot(p[0] - person.at[0], p[2] - person.at[2], (p[1] - person.at[1]) * 3);
+                return apart(p, person.at);
             },
             hushTalk() {
                 if (open && open.person === person && !open.tour) {
@@ -3210,7 +3209,7 @@ export const createCharacters = (THREE, env) => {
                     const theirs = env.findPath(p, way.path[way.path.length - 1]);
                     ahead = !!theirs && Number(theirs.length) < lengthOf([person.at].concat(way.path)) + 0.5;
                 }
-                return {gap: Math.hypot(p[0] - person.at[0], p[2] - person.at[2], (p[1] - person.at[1]) * 3), ahead: ahead,
+                return {gap: apart(p, person.at), ahead: ahead,
                     pace: person.tour.theirs};
             },
             wait(fresh, dt) {

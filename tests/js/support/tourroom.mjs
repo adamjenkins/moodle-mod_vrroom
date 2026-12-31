@@ -26,7 +26,8 @@ import {readFileSync} from 'node:fs';
 import {element, page} from './page.mjs';
 
 const noop = () => undefined;
-globalThis.vrroomTestStrings = {touranswer: 'Answer'};
+globalThis.vrroomTestStrings = {touranswer: 'Answer', personfollow: 'Follow {$a}', directions: 'Where is…?', directionstake: 'Can you take me there?',
+    directionsask: 'What?', directionsnone: 'Never mind.', directionsway: 'This way.', directionsanswer: '{name}: {words}.'};
 
 const THREE = await import('../../../runtime/builtin/amd/src/three-lazy.js');
 const {attach} = await import('../../../runtime/builtin/amd/src/controls.js');
@@ -35,6 +36,7 @@ const {createCharacters, offThing} = await import('../../../runtime/builtin/amd/
 const {createOpenBetween} = await import('../../../runtime/builtin/amd/src/portals.js');
 const {createShowing, createStand, createTourRide, createRail} = await import('../../../runtime/builtin/amd/src/tourride.js');
 const {barButtons} = await import('../../../runtime/builtin/amd/src/tourbar.js');
+const {createLeadFollow} = await import('../../../runtime/builtin/amd/src/lead.js');
 const {runningPace, WALK} = await import('../../../runtime/builtin/amd/src/tourwalk.js');
 const {newGait, stepGait, footStep, treadOver, walkLean} = await import('../../../runtime/builtin/amd/src/live/avatarbody-lazy.js');
 const {passes} = await import('../../../runtime/builtin/amd/src/tourplaces.js');
@@ -143,12 +145,14 @@ const room = async(change = {}) => {
             }
         },
         guidance: () => ({scenes: [], graph: {}, done: () => false, gone: () => false}),
+        follow: (id) => follow.start(id),
         floorAt: (x, z, y) => controls.floorAt(x, z, y), groundAt: change.groundAt || ((x, z, y) => mesh.heightAt(x, z, y, 0.6)), live: () => live.on,
         tour: {may: change.may || (() => true), busy: () => busy.on, ride: ride, showing: showing, question: change.question || (() => null), ask: change.ask || noop,
             ...(change.greet ? {greet: change.greet(controls, recorded)} : {}),
             onChange: (state) => {
                 bar = state;
             }}});
+    const follow = createLeadFollow({controls: controls, placeOf: (id) => c.placeOf(id), leads: (id) => c.leadsMe(id)});
     const {replies} = page.bubble();
     const lines = {...LINES, ...change.lines};
     c.setRoom(new THREE.Group(), {id: 'gallery', zones: [], interactables: PICTURES, ...change.scene,
@@ -175,6 +179,7 @@ const room = async(change = {}) => {
         run: (seconds, until = () => false, fps = 30) => {
             for (let i = 0; i < seconds * fps && !until(); i++) {
                 now += 1000 / fps;
+                follow.tick(now);
                 controls.update(1 / fps);
                 c.update(1 / fps, now);
             }

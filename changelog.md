@@ -24,6 +24,8 @@ and `shell` of the runtime.
 - Fixed: people who walk (tours, leading, rounds, the way home) take their height from the walk surface between the corners of their
   path (`onFloor()`), and their legs stand on the floor where they are, not on that of their post. On slopes each foot stands on the
   tread drawn there. A running foot no longer slides while it is down.
+- Fixed: a guide on a stair counted the height to the visitor three times and waited for somebody who was close behind already, until
+  they gave up and went home (`apart()`).
 - The order comes from `vrroom_attempts.seed`, set by the server as the attempt begins; with `same` from `dayseed`, one for all who
   start the activity on one day. Page, list view, marks and reports draw the same. Backups, the privacy export and world files have it;
   a world added to an activity gets its orders renamed where the id is taken. A preview draws anew at every start.
