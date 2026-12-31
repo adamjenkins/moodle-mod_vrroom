@@ -2440,7 +2440,7 @@ export const restingHand = (head, yaw, body, side, at, extra = {}) => {
     // over the thigh's top, along it).
     const hip = hipPoint(body);
     const raised = Number(extra.raised) || 0;
-    const hang = [sign * (Math.abs(sp[0]) + 0.075), sp[1] - armDrop() - 0.05 + raised, -0.02 - forward - raised * 0.7];
+    const hang = [sign * (Math.abs(sp[0]) + 0.075), sp[1] - armDrop() - 0.05 + raised, -0.02 - forward - raised * 0.5];
     const rest = [sign * -hip[0], hip[1] + LEG.thighradius * limbThickness(body.radius) + LAP_HAND.above,
         -LEG.thigh * LAP_HAND.along];
     if (Array.isArray(extra.onlap) && extra.onlap.length === 3) {

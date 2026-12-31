@@ -328,7 +328,7 @@ export const GAIT = Object.freeze({
  * high, a deeper lean, the arms swinging further, their hands higher (raised, m).
  */
 export const RUN = Object.freeze({start: 1.9, blend: 0.35, stepmin: 0.7, stepmax: 1.02, cadencemax: 3.4, lift: 0.3,
-    edge: 0.1, lean: 0.2, armswing: 0.34, raised: 0.3});
+    edge: 0.1, lean: 0.1, armswing: 0.25, raised: 0.2});
 
 /**
  * The calm idle motion at a moment, shared by the torso and the limbs so they move together.
