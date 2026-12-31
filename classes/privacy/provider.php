@@ -36,8 +36,9 @@ use mod_vrroom\local\story\dismissals;
  *
  * Personal data: the user's attempts (vrroom_attempts), the statements recorded during them
  * (vrroom_events), what they painted (vrroom_paintings, vrroom_strokes), the answers stored by the
- * question engine (one usage per attempt) and the user's last position in a room (core xAPI state store, item id = module context id); for a teacher, who
- * uploaded a room screen's slide deck (vrroom_decks.userid; deleting it keeps the deck, without the uploader).
+ * question engine (one usage per attempt) and the user's last position in a room (core xAPI state
+ * store, item id = module context id); for a teacher, who uploaded a room screen's slide deck
+ * (vrroom_decks.userid; deleting it keeps the deck, without the uploader).
  *
  * @package    mod_vrroom
  * @copyright  2026 Adam Jenkins <adam@wisecat.net>

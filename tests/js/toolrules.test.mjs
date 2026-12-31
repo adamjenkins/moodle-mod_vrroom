@@ -74,7 +74,7 @@ test('The events of tools, things, canvases and lanes', () => {
     const lane = {id: 'words', name: 'Words', things: [{text: 'run'}], rounds: [{}, {}]};
     const scene = {lanes: [lane], interactables: [stick(), {id: 'card', kind: 'text', name: 'Card', struck: {}},
         {id: 'easel', kind: 'canvas', name: 'Easel', marks: [10]}]};
-    assert.deepEqual(scene.interactables.map((item) => itemEvents(item).length), [4, 4, 3]);
+    assert.deepEqual(scene.interactables.map((item) => itemEvents(item).length), [4, 5, 3]);
     assert.deepEqual(itemEvents(scene.interactables[2]), ['easel-begun', 'easel-strokes-10', 'easel-finished']);
     assert.deepEqual(laneEvents(lanesOf(scene)[0]).slice(-2), ['words-round-1', 'words-round-2']);
     assert.equal(toolBy(scene, 'card-hit-left').name, 'Card');

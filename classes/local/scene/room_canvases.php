@@ -67,7 +67,8 @@ final class room_canvases {
             $errors[] = get_string('scenecheck_canvas', 'mod_vrroom', $where);
         }
         room_checks::id_length($item['id'] ?? null, self::ENDING, $where, $errors);
-        $sides = array_filter([$item['width'] ?? null, $item['height'] ?? null], fn($side) => room_checks::within($side, self::SIZE));
+        $sides = [$item['width'] ?? null, $item['height'] ?? null];
+        $sides = array_filter($sides, fn($side) => room_checks::within($side, self::SIZE));
         if (count($sides) < 2 || max($sides) > min($sides) * self::LONGEST) {
             $errors[] = get_string(
                 'scenecheck_canvas_size',
@@ -129,7 +130,8 @@ final class room_canvases {
      * @param string[] $errors Errors, appended to.
      */
     public static function check_room(array $items, array &$errors): void {
-        if (count(array_filter($items, fn($item) => is_array($item) && ($item['kind'] ?? null) === 'canvas')) > self::MAX_CANVASES) {
+        $canvases = array_filter($items, fn($item) => is_array($item) && ($item['kind'] ?? null) === 'canvas');
+        if (count($canvases) > self::MAX_CANVASES) {
             $errors[] = get_string('scenecheck_canvas_many', 'mod_vrroom', self::MAX_CANVASES);
         }
     }

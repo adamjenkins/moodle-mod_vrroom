@@ -67,10 +67,10 @@ export const TOOL_STRINGS = ['editortool', 'editortooladd', 'editortoolhand', ..
     'editorlanething', 'editorlanethingadd', 'editorlaneround', 'editorlaneroundadd', 'editorlanetake', 'editorcanvassurface',
     ...words('editorcanvassurface', SURFACES), 'editorcanvasground', 'editorcanvasstand', 'editorcanvaspicture',
     'editorcanvaskeeps', ...words('editorcanvaskeeps', PERSONS), 'editorcanvasbrushes', ...words('editorcanvasbrush', BRUSHES),
-    'editorcanvaspaints', 'editorcanvasmarks', 'editorname', 'editornothing', 'editorrideremove', 'editorpositionx',
-    'editorpositiony', 'editorpositionz', 'editorwidth', 'editorheight', 'editornofile'];
+    'editorcanvaspaints', 'editorcanvasmarks', 'editorname', 'editornothing', 'editorrideremove', 'editorwidth',
+    'editorheight', 'editornofile'];
 
-const PLACE = ['editorpositionx', 'editorpositiony', 'editorpositionz'];
+const AXES = ['X', 'Y', 'Z'];
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -600,7 +600,7 @@ const makers = ({field, option}, str, type) => {
             str[`${prefix}_${one || 'any'}`], one === value))}),
         sound: (scene, path, label, value) => at(path, label, {isselect: true, options: [option('', str.editornothing, !value)]
             .concat(soundsOf(scene).map((item) => option(item.id, nameOf(item), item.id === value)))}),
-        three: (path, label, value, far, step) => PLACE.map((key, axis) => at(`${path}.${axis}`, `${label}: ${str[key]}`, {
+        three: (path, label, value, far, step) => AXES.map((name, axis) => at(`${path}.${axis}`, `${label}: ${name}`, {
             isnumber: true, value: String(Number(list(value)[axis]) || 0), step: step, min: String(-far), max: String(far)})),
     };
 };

@@ -13,6 +13,7 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
 namespace mod_vrroom\local\scene;
 
 /**
@@ -134,13 +135,17 @@ final class room_tools_test extends \advanced_testcase {
         $this->assertSame(['stick-hit', 'stick-wrong', 'stick-taken', 'stick-put'], array_keys(room_tools::item_events($stick)));
         $this->assertStringContainsString('Stick', room_tools::item_events($stick)['stick-taken']);
         $card = ['id' => 'card', 'kind' => 'image', 'name' => 'Card', 'struck' => ['side' => 'left']];
-        $this->assertSame(['card-hit', 'card-hit-left', 'card-hit-right', 'card-wrong', 'card-lit'],
-            array_keys(room_tools::item_events($card)));
+        $this->assertSame(
+            ['card-hit', 'card-hit-left', 'card-hit-right', 'card-wrong', 'card-lit'],
+            array_keys(room_tools::item_events($card))
+        );
         $this->assertSame([], room_tools::item_events(['id' => 'card', 'kind' => 'image']));
         [$lane] = room_tools::lanes_of(['lanes' => [['id' => 'lane', 'name' => 'Words', 'rounds' => [[], []]],
             ['name' => 'No id']]]);
-        $this->assertSame(['lane-started', 'lane-done', 'lane-hit', 'lane-wrong', 'lane-missed', 'lane-round-1', 'lane-round-2'],
-            array_keys(room_tools::lane_events($lane)));
+        $this->assertSame(
+            ['lane-started', 'lane-done', 'lane-hit', 'lane-wrong', 'lane-missed', 'lane-round-1', 'lane-round-2'],
+            array_keys(room_tools::lane_events($lane))
+        );
     }
 
     /**

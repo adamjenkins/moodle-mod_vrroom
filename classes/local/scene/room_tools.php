@@ -143,9 +143,11 @@ final class room_tools {
         self::validate_marks($tool, 'marks', $where, $errors);
         if (array_key_exists('on', $tool)) {
             $on = $tool['on'];
-            $ok = is_array($on) && array_is_list($on) && count($on) <= self::MAX_ON && count(array_filter($on, 'is_string')) === count($on);
+            $ok = is_array($on) && array_is_list($on) && count($on) <= self::MAX_ON
+                && count(array_filter($on, 'is_string')) === count($on);
             if (!$ok) {
-                $errors[] = get_string('scenecheck_tool_on', 'mod_vrroom', (object)['where' => "{$where}.on", 'max' => self::MAX_ON]);
+                $a = (object)['where' => "{$where}.on", 'max' => self::MAX_ON];
+                $errors[] = get_string('scenecheck_tool_on', 'mod_vrroom', $a);
             }
         }
         if (array_key_exists('part', $tool)) {
@@ -393,7 +395,8 @@ final class room_tools {
                 'wrong' => 'struckwrong', 'lit' => 'strucklit'];
         }
         $events = self::events($item, $endings);
-        $beams = isset($endings['lit']) ? (int)round((float)(is_numeric($item['struck']['beams'] ?? null) ? $item['struck']['beams'] : 1)) : 1;
+        $beams = $item['struck']['beams'] ?? null;
+        $beams = isset($endings['lit']) && is_numeric($beams) ? (int)round((float)$beams) : 1;
         if ($beams > 1) {
             $beams = min($beams, self::BEAMS[1]);
             $events["{$item['id']}-lit-by-{$beams}"] = get_string(

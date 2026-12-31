@@ -636,7 +636,11 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
         );
         $painting->strokes++;
         $painting->points += $points;
-        $DB->update_record('vrroom_paintings', ['id' => $painting->id, 'strokes' => $painting->strokes, 'points' => $painting->points]);
+        $DB->update_record('vrroom_paintings', [
+            'id' => $painting->id,
+            'strokes' => $painting->strokes,
+            'points' => $painting->points,
+        ]);
     }
 
     /**

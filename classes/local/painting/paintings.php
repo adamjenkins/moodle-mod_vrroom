@@ -13,6 +13,7 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
+
 namespace mod_vrroom\local\painting;
 
 use mod_vrroom\local\attempt\attempt_manager;
@@ -104,7 +105,8 @@ final class paintings {
      * @param int $from How many of the strokes kept so far stay.
      * @param string $json The strokes that follow them, a JSON list.
      * @param bool $finished Whether the visitor says that it is finished.
-     * @return \stdClass The row. Its number of strokes is less than from when some are missing: the page sends them again from there.
+     * @return \stdClass The row. Its number of strokes is less than from when some are missing: the page sends them again
+     *     from there.
      * @throws \moodle_exception errorstrokes, errornocanvas, errorpaintingfull
      */
     public static function save(
@@ -271,7 +273,8 @@ final class paintings {
     public static function names(int $vrroomid, \context_module $context): array {
         global $DB;
         $names = [];
-        foreach ($DB->get_records_menu('vrroom_scenes', ['vrroomid' => $vrroomid], '', 'idnumber, scenejson') as $sceneid => $json) {
+        $scenes = $DB->get_records_menu('vrroom_scenes', ['vrroomid' => $vrroomid], '', 'idnumber, scenejson');
+        foreach ($scenes as $sceneid => $json) {
             foreach (json_decode((string)$json, true)['interactables'] ?? [] as $item) {
                 if (is_array($item) && ($item['kind'] ?? null) === 'canvas' && trim((string)($item['name'] ?? '')) !== '') {
                     $names["{$sceneid} {$item['id']}"] = html_entity_decode(
