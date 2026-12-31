@@ -3142,6 +3142,7 @@ export const createCharacters = (THREE, env) => {
         return {
             here: () => people.includes(person) && (view || !!person.tour),
             at: () => person.at.slice(0, 3),
+            floor: env.groundAt || null,
             target: (ref) => pointedAt(ref, person.at, Object.assign({}, scene, {people: whereabouts()})),
             gap: () => {
                 const p = feet();

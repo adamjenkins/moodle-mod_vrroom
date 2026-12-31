@@ -29,22 +29,56 @@ import {LEAD, paceWith} from 'vrroomruntime_builtin/lead';
 
 /**
  * How it walks: its pace when it carries (m/s), and running (tour.pace): on stairs slower (stairs: up or down more than steep of
- * the next look-ahead metres), and the last metres to a stop slower and slower (easing, so many 1/s); stopped
- * on its way for stuck (s) it looks for another way, once, and then
+ * the next look-ahead metres, looked at every so many), and the last metres to a stop slower and slower (easing, so many 1/s);
+ * stopped on its way for stuck (s) it looks for another way, once, and then
  * speaks from where it is; it stands still at most look (s) while where to stand at the next stop is still being worked out: a
  * busy computer gets little of that done a frame.
  */
-export const WALK = Object.freeze({pace: 1.35, run: 3.2, stairs: 1.8, steep: 0.15, ahead: 1.5, easing: 1.2,
+export const WALK = Object.freeze({pace: 1.35, run: 3.2, stairs: 1.8, steep: 0.15, ahead: 2, every: 0.3, easing: 1.2,
     stuck: 8, look: 1});
+
+/**
+ * How steep the floor is over the next metres of a way, or right at the feet (the last steps of a stair): up and down, m a metre.
+ *
+ * @param {number[]} at
+ * @param {number[][]} path
+ * @param {Function} floorAt (x, z, y) → the floor's height near y, or null.
+ * @returns {number}
+ */
+const steepness = (at, path, floorAt) => {
+    let here = at;
+    let climbs = 0;
+    let gone = 0;
+    let first = 0;
+    for (const to of path) {
+        const flat = Math.hypot(to[0] - here[0], to[2] - here[2]);
+        for (let left = flat; left > 0.01 && gone < WALK.ahead; left -= WALK.every) {
+            const share = Math.min(1, WALK.every / left);
+            const x = here[0] + (to[0] - here[0]) * share;
+            const z = here[2] + (to[2] - here[2]) * share;
+            const floor = floorAt(x, z, here[1]);
+            const y = Number.isFinite(floor) ? floor : here[1];
+            climbs += Math.abs(y - here[1]);
+            gone += Math.min(left, WALK.every);
+            first = here === at ? climbs / gone : first;
+            here = [x, y, z];
+        }
+        if (gone >= WALK.ahead) {
+            break;
+        }
+    }
+    return gone > 0 ? Math.max(first, climbs / gone) : 0;
+};
 
 /**
  * How fast a guide who runs goes now.
  *
  * @param {number[]} at Its feet.
  * @param {number[][]} path The way still before it, [[x, y, z]].
+ * @param {Function|null} [floorAt] (x, z, y) → the floor's height near y, or null: a stair between two corners of the way.
  * @returns {number} m/s
  */
-export const runningPace = (at, path) => {
+export const runningPace = (at, path, floorAt = null) => {
     let left = 0;
     let climbs = 0;
     let near = 0;
@@ -60,7 +94,8 @@ export const runningPace = (at, path) => {
         left += flat;
         from = to;
     });
-    const most = near > 0 && climbs / near > WALK.steep ? WALK.stairs : WALK.run;
+    const steep = Math.max(near > 0 ? climbs / near : 0, floorAt ? steepness(at, path, floorAt) : 0);
+    const most = steep > WALK.steep ? WALK.stairs : WALK.run;
     return Math.min(most, WALK.pace + left * WALK.easing);
 };
 
@@ -168,7 +203,7 @@ export const createTourWalk = (env) => {
             }
             walk.waits = false;
             const at = walk.guide.at();
-            const carries = walk.tour.pace === 'run' ? runningPace(at, walk.way.path) : WALK.pace;
+            const carries = walk.tour.pace === 'run' ? runningPace(at, walk.way.path, walk.guide.floor) : WALK.pace;
             const there = walk.guide.walk(walk.way, dt, sees ? paceWith(seen.pace, seen.gap, seen.ahead) : carries);
             const now = walk.guide.at();
             walk.stood = Math.hypot(now[0] - at[0], now[2] - at[2]) > 0.001 ? 0 : walk.stood + dt;

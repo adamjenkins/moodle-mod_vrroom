@@ -98,6 +98,10 @@ test('A guide who runs is much sooner there, slower on the stairs, and the visit
     assert.equal(runningPace([0, 0, 0], [[20, 0, 0]]), WALK.run);
     assert.ok(runningPace([0, 0, 0], [[0.5, 0, 0]]) < 2, 'the last steps');
     assert.equal(runningPace([0, 0, 0], [[4, 2, 0], [20, 2, 0]]), WALK.stairs);
+    // Level for 10 m, then a stair of 2 m, and level again: one long piece of the way.
+    const stair = (x) => Math.max(0, Math.min(2, (x - 10) * 0.6));
+    assert.deepEqual([0, 9, 11, 20].map((x) => runningPace([x, stair(x), 0], [[40, 2, 0]], stair)),
+        [WALK.run, WALK.stairs, WALK.stairs, WALK.run]);
 });
 
 test('One who runs steps longer, lifts the feet higher and leans further; nobody else does', () => {
