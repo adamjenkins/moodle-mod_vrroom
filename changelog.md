@@ -5,7 +5,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [0.2.13] - 2026-12-31
 
-Version 2026123100. Database: `vrroom_attempts` has two new columns, `seed` and `dayseed`. Released with it: `vrroomruntime_builtin` 0.2.13 (2026123002). Changed templates: `editor_logic`, and `listview`
+Version 2026123101. Database: `vrroom_attempts` has two new columns, `seed` and `dayseed`; the new tables `vrroom_paintings` and
+`vrroom_strokes`. Released with it: `vrroomruntime_builtin` 0.2.13 (2026123002). Changed templates: `editor_logic`, and `listview`
 and `shell` of the runtime.
 
 ### Added
@@ -21,6 +22,15 @@ and `shell` of the runtime.
   the question is answered, in VR without teleport and stick walking; not in a live room or the list view),
   `tour.after` `stay` (the last stop, and the end of each `lead`, is the guide's post for the rest of the visit; not in a live room)
   and `tour.ways`, 2 to 4 rows of stops instead of `stops`, started by the reply that leads to the first stop of one.
+- Tools in the hand: `tool` and `struck` of a thing (`room_tools.php`, `toolrules.js`, `handtools-lazy.js`). `stays` or taken and put
+  down; `strike`, `touch`, `wipe`, `light`, `find`; the way of the working part between two frames is tested. Events `<thing>-hit`,
+  `-hit-left`, `-hit-right`, `-wrong`, `<tool>-hit`, `-wrong`, `-taken`, `-put`.
+- `lanes` of a scene (`wordlanes-lazy.js`): words or models that come towards the visitor in rounds. Events `<lane>-started`, `-hit`,
+  `-wrong`, `-missed`, `-round-<n>`, `-done`.
+- The kind `canvas` (`room_canvases.php`, `canvaspaint-lazy.js` and the other `canvas*-lazy.js`). Paintings are kept as strokes in
+  `vrroom_paintings` and `vrroom_strokes`, with `mod_vrroom_open_painting`, `mod_vrroom_save_painting` and `mod_vrroom_get_painting`,
+  the events `painting_finished` and `painting_viewed`, privacy, backup and reset. PNG and PDF are made in the browser, without a
+  library. Limits: 3000 strokes, 1500 points a stroke, 300 000 points a painting, 60 strokes and 1 MiB a request.
 - `far: true` on a thing: Enter and the headset's ray take it past their 6 m and 30 m (`metWithin()`, `isFar` of `createXrInput()`),
   and the help for small targets works for it, also in the middle of the view. What stands before it, however far off, hides it.
 - Fixed: the follow view, the seated view, a dance and cut scenes kept the far plane of 300 m the camera has before the first room is

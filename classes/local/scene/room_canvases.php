@@ -145,7 +145,7 @@ final class room_canvases {
     }
 
     /**
-     * What is heard of a canvas in tasks and rules (as canvasEvents() of vrroomruntime_builtin/toolrules).
+     * What is heard of a canvas in tasks and rules (as itemEvents() of vrroomruntime_builtin/toolrules).
      *
      * @param mixed $item The thing.
      * @return string[] id => what it is called; [] for what is no canvas

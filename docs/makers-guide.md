@@ -960,6 +960,92 @@ editor: a person's routine "Walk with the visitor", or a rule that moves them to
 - With less movement they do not walk: they are there once the visitor stands. In the list view "With you" stands beside their
   name.
 
+**Tools in the hand.** A thing (`"kind": "model"` or `"grabbable"`) with `tool` is taken once and then stays in the hand without
+squeezing, in the place of the drawn controller. What it works on has `struck`. In the room editor: the thing's "Tool in the hand"
+and "Worked on by tools".
+
+```json
+{"id": "torch", "kind": "model", "tool": {"hand": "left", "stays": true, "does": "light", "grip": [0, 0, -0.1],
+  "part": {"kind": "beam", "from": [0, 0, -0.2], "to": [0, 0, -1], "angle": 14, "far": 8}, "marks": ["clue"]}}
+{"id": "letter", "kind": "image", "struck": {"mark": "clue", "unseen": true}}
+```
+
+| Key of `tool` | What it is |
+|---|---|
+| `stays` | `true`: always in the hand. There from the first moment, in every room the visitor goes to, and never put down |
+| `begins` | `true`: in the hand at the start, and can be put down. Without either: it lies in the room, is taken, put down (where it lay, or on what the hand is at) and taken again |
+| `hand` | `left`, `right` or `either` (as it is when left out) |
+| `does` | `strike`, `touch` (as it is when left out), `wipe`, `light` (a beam) or `find` (buzzes more often the nearer it is) |
+| `part` | The working part: `kind` `point`, `line` or `beam`, `from` and `to` in the model's own metres, `radius` (0.03), for a beam `angle` (14) and `far` (8). Left out: the far end of the model |
+| `grip`, `turn` | Where the hand holds it (metres from its middle) and how it is turned there (degrees) |
+| `on`, `marks` | What it works on: things by their ids, or marks. Neither: everything with `struck` |
+| `speed`, `rub`, `for` | The least speed (m/s; 0.8 for `strike`), how far to wipe (0.5 m), how long in the light (0.6 s) |
+| `sound`, `wrong`, `buzz` | A sound of the room when right and when wrong; how strong the controller buzzes, 0 to 1 (0.5) |
+
+`struck` has `mark` (a word), `side` (`left` or `right`: the hand it is for), `gone` (it goes away when hit, also after a reload) and
+`unseen` (it shows only in the light of a tool).
+
+- Tasks and rules wait for `<thing>-hit`, `<thing>-hit-left`, `<thing>-hit-right`, `<thing>-wrong` (the wrong hand), `<tool>-hit`,
+  `<tool>-wrong`, `<tool>-taken` and `<tool>-put`. To count, use a rule with `"once": false` that adds to a meter.
+- `show` and `hide` give a tool and take it away, of either sort.
+- One controller is enough. Two tools that are always in the hand are then both in the one hand, and a squeeze at nothing changes
+  between them. A tool with its own `hand` counts as that hand whichever hand has it.
+- Pointing, the trigger, walking and the menus work as before with a tool in the hand; it is out of sight while the menu is open.
+- On a screen a click or touch on a thing uses the tool on it; tools have buttons too, and the list view has a button for each.
+- Not together with physics, a line, `handle`, `held`, `with` or a box that opens, and not in a 360° photo.
+
+**Lanes.** Words or models come towards the visitor, one after another, each for a tool in the left or the right hand. In the room
+editor: "Lanes" in the settings of the room, with a field for the words of each hand, one to a line.
+
+```json
+"lanes": [{"id": "l-words", "name": "Verbs left, nouns right", "at": [0, 0, 0], "turn": 0,
+  "things": [{"text": "run", "side": "left"}, {"text": "house", "side": "right"}, {"object": "m-ball", "side": "right"}],
+  "rounds": [{"take": 8, "every": 2.6, "speed": 1.1}, {"take": 12, "every": 2, "speed": 1.4}], "pass": 0.7}]
+```
+
+| Key | What it is |
+|---|---|
+| `at`, `turn` | Where the visitor stands, and which way they look |
+| `things` | 1 to 200: a `text` (60 characters) or an `object` (a model of the room), with `side`, `mark` or both |
+| `rounds` | 1 to 10: how many come (`take`), seconds between two (`every`), metres a second (`speed`). They come in another order each time |
+| `pass` | The share that must be right, 0 to 1. Below it the round comes again |
+| `from`, `apart` | How far away they begin (7 m), and how far left and right are apart (0.7 m) |
+| `begins` | `true`: it starts by itself. Otherwise a board stands there to strike or click |
+| `sound`, `wrong` | Sounds of the room |
+
+- They come at the height of the visitor's own chest, so children and people who sit reach them, and they stop and sink away
+  half a metre before the visitor. With "less movement" they stand within reach until answered.
+- A word that none of the visitor's tools is for is rightly let go by.
+- Tasks and rules wait for `<lane>-started`, `-hit`, `-wrong`, `-missed`, `-round-<n>` and `-done`. No music is included; a sound of
+  the room can play.
+- At most 4 lanes in a room.
+
+**A canvas to paint on.** `"kind": "canvas"` is a real one: what a visitor paints stays, is saved while they paint, and is theirs to
+keep as PNG or PDF. In the room editor: Add, Canvas.
+
+```json
+{"id": "easel", "kind": "canvas", "name": "My painting", "position": [2, 0, -1], "rotation": [0, -30, 0], "width": 0.9,
+ "height": 0.65, "surface": "canvas", "ground": "#f6f1e6", "marks": [10, 50], "keeps": "person"}
+```
+
+| Key | What it is |
+|---|---|
+| `width`, `height` | Metres, 0.1 to 6; one side at most 8 times the other |
+| `surface`, `ground` | `canvas`, `paper` or `board`, and its colour |
+| `stand` | `false`: without the easel, for a canvas on a wall; `position` is then its middle |
+| `file` | A picture to paint from, pinned beside it |
+| `brushes` | Which lie there: `round`, `flat`, `fan`, `dry`, `knife`, `wash`, `pencil`, `charcoal`, `chalk`, `marker`, `spray`, `eraser`. Left out: all |
+| `paints` | Colours that lie there, at most 60. Left out: 34 artists' colours. Any other colour can be mixed or chosen |
+| `keeps` | `visit` (as it is when left out), or `person`: the next attempt of the same student goes on with the painting |
+| `marks` | At most 10 numbers of strokes that tasks and rules can wait for |
+
+- Tasks and rules wait for `<canvas>-begun`, `<canvas>-strokes-<n>` and `<canvas>-finished`. Nothing judges the picture.
+- In a headset the brush touches the canvas (deeper is stronger) or paints from a distance with the trigger; brushes, paints and
+  the palette are taken with the hand. On a screen one paints on it in the room, or close up with mouse, finger, pen or keyboard. The list
+  view opens the same close-up view.
+- Students find their paintings on the activity page, teachers in the report of the attempt: as PNG (300 dpi) or PDF (A4 or A3).
+- A painting has at most 3000 strokes, a room at most 6 canvases. In a live room everybody paints on their own.
+
 **Lightning that strikes.** The scene key `strikes` names the places of a room that draw lightning. In a `storm` a bolt comes
 down on one of them now and then; the far lightning behind the clouds stays as it is. In the room editor a thing or a station
 has "Draws lightning".

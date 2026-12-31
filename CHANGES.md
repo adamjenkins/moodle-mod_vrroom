@@ -3,7 +3,8 @@
 ## 0.2.13 (2026-12-31) — BETA
 
 Needs Moodle 5.3 (5.3.0 or later). Checkpoints in a random order, things that hands work, gestures, and menus and better
-controls for VR headsets. The upgrade adds two columns to the table of attempts.
+controls for VR headsets. The upgrade adds two columns to the table of attempts, and two
+tables for paintings.
 
 ### New
 
@@ -41,6 +42,15 @@ controls for VR headsets. The upgrade adds two columns to the table of attempts.
 - **Things that hands work.** A model can be a lever, a line to pull, a drawer, a ring or a pipe that is kept turning: in the room
   editor "Moved by hand where it stands". Each of its stops has a name, which is also its button on the screen and in the list view,
   and tasks and rules can wait for it. Other things can change their shape or size with it.
+- **Tools that stay in the hand.** A stick, a net, a torch or a finder takes the place of the controller, one for each hand if you like.
+  Always there, or picked up and put down again: you choose for each tool. It strikes, touches, wipes, lights or finds things, and
+  tasks and rules hear which thing and which hand. In the room editor "Tool in the hand" and "Worked on by tools". It works with
+  one controller, on a screen and in the list view too.
+- **Words that come towards you.** "Hit the verbs with the left hand and the nouns with the right": in the room editor "Lanes" in the
+  settings of the room, one word to a line, in rounds that can get faster. With "less movement" the words stand still.
+- **A canvas to paint on.** Twelve brushes from watercolour to palette knife, 34 artists' colours and any you mix yourself, undo and
+  redo. In a headset with the brush in your hand, on a screen with mouse, finger, pen or keyboard. The painting is saved as it
+  grows, and is yours to keep as PNG or PDF for printing on A4 or A3. In the room editor: Add, Canvas.
 - **Things carried with care.** A tray must be kept level or it spills, a comb of honey must not be hurried, a puppet nods when its
   cross is tipped, a hand shields a flame. In the room editor "In the hand"; a thing can also lie on another one and go along with it.
 - **Getting down and leaning.** A room can ask for it, and tasks and rules can wait for it. In a headset the body does it, sitting or

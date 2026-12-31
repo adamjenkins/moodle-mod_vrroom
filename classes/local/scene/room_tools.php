@@ -344,7 +344,7 @@ final class room_tools {
     }
 
     /**
-     * What tools do with a thing, and what is done with a tool, in tasks and rules (as toolEvents() of
+     * What tools do with a thing, and what is done with a tool, in tasks and rules (as itemEvents() of
      * vrroomruntime_builtin/toolrules).
      *
      * @param mixed $item The thing.
