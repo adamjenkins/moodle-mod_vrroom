@@ -82,6 +82,9 @@ const nameOf = (thing) => String(thing.name || thing.id);
 const split = (raw) => String(raw ?? '').split(/[\s,;]+/).filter(Boolean);
 const lines = (raw) => String(raw ?? '').split(/\r?\n/).map((line) => line.trim().slice(0, TOOLS.word)).filter(Boolean);
 
+// Whether a thing is a tool in the hand. (A painting has a tool too: what it is painted with.)
+const isTool = (object) => object.kind !== 'paint' && isThere(object.tool);
+
 /**
  * Whether a thing can be a tool in the hand: a model that nothing else moves.
  *
@@ -92,14 +95,14 @@ const mayTool = (object) => ['model', 'grabbable'].includes(object.kind) && !obj
     && !NOTWITH.some((key) => object[key]);
 
 const mayStruck = (object) => ['model', 'grabbable', 'image', 'text', 'hotspot'].includes(object.kind) && !object.placement
-    && !isThere(object.tool);
+    && !isTool(object);
 
 const soundsOf = (scene) => list(scene.interactables).filter((item) => isObject(item) && item.kind === 'media'
     && item.media === 'audio');
 const shownThings = (scene) => list(scene.interactables).concat(list(scene.props)).filter((item) => isObject(item) && item.id);
 const struckOf = (scene) => list(scene.interactables).filter((item) => isObject(item) && struckSpec(item));
 const modelsOf = (scene) => list(scene.interactables).filter((item) => isObject(item)
-    && ['model', 'grabbable'].includes(item.kind) && !isThere(item.tool));
+    && ['model', 'grabbable'].includes(item.kind) && !isTool(item));
 
 // A number: what is usual is not written.
 const setNumber = (object, key, raw, [least, most, , usual]) => {
@@ -167,13 +170,13 @@ export const applyTool = (scene, object, path, raw) => { // eslint-disable-line 
     const [key, ...rest] = path.split('.');
     const at = rest.join('.');
     if (key === 'add') {
-        if (!mayTool(object) || isThere(object.tool)) {
+        if (!mayTool(object) || isTool(object)) {
             return false;
         }
         object.tool = {does: 'touch'};
         return true;
     }
-    if (!isThere(object.tool)) {
+    if (!isTool(object)) {
         return false;
     }
     if (key === 'remove') {
@@ -526,7 +529,7 @@ export const settleTools = (doc) => {
         const settleSounds = (one) => ['sound', 'wrong'].filter((key) => one[key] && !sounds.has(one[key]))
             .forEach((key) => delete one[key]);
         const struck = new Set(struckOf(scene).map((item) => item.id));
-        list(scene.interactables).filter((item) => isObject(item) && isObject(item.tool)).forEach(({tool}) => {
+        list(scene.interactables).filter((item) => isObject(item) && isTool(item) && isObject(item.tool)).forEach(({tool}) => {
             settleSounds(tool);
             if (tool.on) {
                 tool.on = list(tool.on).filter((id) => struck.has(id));
@@ -616,7 +619,7 @@ const makers = ({field, option}, str, type) => {
  */
 export const toolFields = (scene, object, str, make) => {
     const fields = [];
-    if (isThere(object.tool)) {
+    if (isTool(object)) {
         const {title, number, text, tick, choice, sound, three} = makers(make, str, 'tool');
         const tool = mapOf(object.tool);
         const spec = toolSpec({...object, tool: tool});
@@ -745,7 +748,9 @@ export const takeTools = (scene) => {
     delete scene.lanes;
     scene.interactables = list(scene.interactables).filter((item) => !item || item.kind !== 'canvas');
     scene.interactables.filter(isObject).forEach((item) => {
-        delete item.tool;
+        if (isTool(item)) {
+            delete item.tool;
+        }
         delete item.struck;
     });
 };

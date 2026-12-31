@@ -235,6 +235,44 @@ final class world_test extends \advanced_testcase {
         $this->assertSame($questions, $DB->count_records('question'));
     }
 
+    /**
+     * A chalk arrow and a tool in the hand in one room: both have a "tool", a word and an object. They are taken in, follow their
+     * new ids when the world is added again, and come out of the exported file as they were.
+     */
+    public function test_paint_and_tool_round_trip(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $stick = ['id' => 'stick', 'kind' => 'grabbable', 'name' => 'Stick', 'position' => self::start(), 'rotation' => [0, 0, 0],
+            'shape' => 'box', 'size' => [0.1, 0.1, 0.6], 'tool' => ['does' => 'strike', 'on' => ['card']]];
+        $arrow = ['id' => 'arrow', 'kind' => 'paint', 'name' => 'Arrow', 'position' => self::start(), 'rotation' => [0, 0, 0],
+            'mark' => 'arrow', 'tool' => 'chalk', 'colour' => '#f4f4ef', 'size' => 30, 'seed' => 7, 'high' => 600];
+        $card = ['id' => 'card', 'kind' => 'text', 'name' => 'Card', 'text' => 'run', 'width' => 1, 'position' => self::start(),
+            'rotation' => [0, 0, 0], 'struck' => ['gone' => true]];
+        $annex = fn(array $scene): array => ['interactables' => [$stick, $arrow, $card]] + $scene;
+        [$vrroom, $context] = $this->activity();
+        foreach ([true, false] as $first) {
+            $result = world_importer::import($this->world(null, $annex), $vrroom, $context, 2, $first);
+            $this->assertTrue($result['ok'], json_encode($result['errors']));
+        }
+        $out = make_request_directory() . '/again.vrpack';
+        $export = world_exporter::export((int)$vrroom->id, $out);
+        $this->assertTrue($export['ok'], $export['message']);
+        [$second, $secondcontext] = $this->activity();
+        $result = world_importer::import($out, $second, $secondcontext, 2, true);
+        $this->assertTrue($result['ok'], json_encode($result['errors']));
+
+        foreach ([$vrroom, $second] as $activity) {
+            $scenes = instance_manager::get_scenes((int)$activity->id);
+            $this->assertCount(4, $scenes);
+            foreach ([1 => '', 3 => '-2'] as $i => $ending) {
+                $items = array_column($scenes[$i]['interactables'], null, 'id');
+                $this->assertSame('chalk', $items["arrow{$ending}"]['tool']);
+                $this->assertSame('arrow', $items["arrow{$ending}"]['mark']);
+                $this->assertEquals(['does' => 'strike', 'on' => ["card{$ending}"]], $items["stick{$ending}"]['tool']);
+            }
+        }
+    }
+
     public function test_export_world_round_trips(): void {
         $this->resetAfterTest();
         $this->setAdminUser();

@@ -92,7 +92,8 @@ final class room_tools {
      */
     public static function validate_item(array $item, string $where, bool $panorama, array &$errors): void {
         $kind = $item['kind'] ?? null;
-        if (array_key_exists('tool', $item)) {
+        // (A painted thing says with what it is painted: room_paint::TOOLS.)
+        if (array_key_exists('tool', $item) && $kind !== 'paint') {
             $tool = $item['tool'];
             if ($panorama || !in_array($kind, self::TOOL_ITEMS, true) || !room_checks::is_map($tool)) {
                 $errors[] = get_string('scenecheck_tool', 'mod_vrroom', "{$where}.tool");

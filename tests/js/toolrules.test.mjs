@@ -23,8 +23,8 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ALONE_FOR, canvasSpec, createLaneRun, crosses, darkOf, findEvery, hasDarkness, isRightHand, itemEvents, judge, laneEvents, lanesOf,
-    lightTools, litFor, struckSpec, toolBy,    toolSpec, withStaying, worksOn} from '../../runtime/builtin/amd/src/toolrules.js';
+import {ALONE_FOR, canvasSpec, createLaneRun, crosses, darkOf, findEvery, hasDarkness, hasTools, isRightHand, itemEvents, judge, laneEvents,
+    lanesOf, lightTools, litFor, struckSpec, toolBy, toolSpec, withStaying, worksOn} from '../../runtime/builtin/amd/src/toolrules.js';
 
 const stick = (tool = {}, id = 'stick') => ({id: id, kind: 'model', name: 'Stick', tool: tool});
 const at = (x, y, z) => ({x: x, y: y, z: z});
@@ -38,6 +38,18 @@ test('A tool is read, with what is usual for what it does', () => {
     assert.equal(toolSpec(stick({does: 'light'})).part.kind, 'beam');
     assert.equal(toolSpec({id: 'a', kind: 'image', tool: {}}), null);
     assert.equal(struckSpec({...stick(), struck: {}}), null, 'a tool is not worked on');
+});
+
+test('What a painting is painted with is no tool in the hand', () => {
+    const arrow = {id: 'arrow', kind: 'paint', mark: 'arrow', tool: 'chalk'};
+    const scene = {id: 'a', interactables: [arrow, stick({does: 'light', stays: true}, 'torch')]};
+    assert.equal(toolSpec(arrow), null);
+    assert.deepEqual(itemEvents(arrow), []);
+    assert.equal(hasTools({interactables: [arrow]}), false);
+    assert.equal(hasTools(scene), true);
+    assert.deepEqual(lightTools(scene).map((tool) => tool.id), ['torch']);
+    const [, second] = withStaying([scene, {id: 'b', interactables: [arrow]}]);
+    assert.deepEqual(second.interactables.map((item) => item.id), ['arrow', 'torch']);
 });
 
 test('What it works on: by name, by mark, or all; and with which hand', () => {

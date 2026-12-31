@@ -68,7 +68,7 @@ import {hiddenWith} from 'vrroomruntime_builtin/lieswith';
 import {carryable, carryActions, carryOnce, carryShown} from 'vrroomruntime_builtin/listcarry';
 import {createListHeld, heldChoices, moveChoices, shadowChoices} from 'vrroomruntime_builtin/listheld';
 import {choicesOf, createListWorked} from 'vrroomruntime_builtin/listworked';
-import {hasCanvas, hasTools} from 'vrroomruntime_builtin/toolrules';
+import {hasCanvas, hasTools, toolSpec} from 'vrroomruntime_builtin/toolrules';
 
 /** @var {number} So many lines the rules say stand over the list at a time: there is room, and nothing comes late. */
 const LINES_MOST = 6;
@@ -573,7 +573,7 @@ const itemContext = (item, scene, hidden, usable) => { // eslint-disable-line co
     // A thing with a handle has a button for each of its stops instead (listworked.js).
     const stops = choicesOf(item).map((choice) => Object.assign({toggles: true}, choice));
     // (A tool and what is done with it, and a canvas, have a place of their own: listtools-lazy.js.)
-    const usebutton = !plate && !stops.length && !item.tool && item.kind !== 'canvas' && isUsed(item, usable);
+    const usebutton = !plate && !stops.length && !toolSpec(item) && item.kind !== 'canvas' && isUsed(item, usable);
     const title = plainText(item.kind === 'hotspot' ? (content.title || item.name) : item.name);
     return {
         id: item.id,

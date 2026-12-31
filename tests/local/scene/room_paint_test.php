@@ -174,6 +174,25 @@ final class room_paint_test extends \advanced_testcase {
     }
 
     /**
+     * What a painting is painted with, and a tool in the hand, have the same key: both are taken in one room, a tool that is only
+     * a word is refused on any other thing, and a painting has no events of a tool.
+     */
+    public function test_beside_a_tool_in_the_hand(): void {
+        $arrow = array_diff_key(self::painting([], ['id' => 'arrow', 'mark' => 'arrow', 'tool' => 'chalk', 'colour' => '#f4f4ef',
+            'size' => 30, 'seed' => 7, 'high' => 600]), ['lines' => 1]);
+        $stick = ['id' => 'stick', 'kind' => 'grabbable', 'name' => 'Stick', 'shape' => 'box', 'size' => [0.1, 0.1, 0.6],
+            'position' => [1, 1, 0], 'rotation' => [0, 0, 0], 'tool' => ['does' => 'strike']];
+        $this->assertSame('', self::verdict([$arrow, $stick]));
+        foreach (['grabbable', 'model', 'text', 'hotspot'] as $kind) {
+            $wrong = ['kind' => $kind, 'tool' => 'chalk'] + $stick;
+            $this->assertStringContainsString('.tool must be', self::verdict([$wrong]), $kind);
+        }
+        $this->assertStringContainsString('must have a tool', self::verdict([['tool' => ['does' => 'strike']] + $arrow]));
+        $this->assertSame([], room_tools::item_events($arrow));
+        $this->assertCount(4, room_tools::item_events($stick));
+    }
+
+    /**
      * The relief of an uneven wall.
      */
     public function test_relief(): void {

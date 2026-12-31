@@ -133,3 +133,15 @@ test('Every field has a name, and what tasks can wait for is said', () => {
     takeTools(scene);
     assert.deepEqual([stick.tool, card.struck, scene.lanes], [undefined, undefined, undefined]);
 });
+
+test('A chalk arrow has a tool of its own, which is not one for the hand', () => {
+    const scene = room();
+    const arrow = {id: 'arrow', kind: 'paint', name: 'Arrow', mark: 'arrow', tool: 'chalk'};
+    scene.interactables.push(arrow);
+    assert.deepEqual(toolFields(scene, arrow, STR, MAKE), []);
+    assert.deepEqual(['add', 'remove', 'hand'].map((path) => applyTool(scene, arrow, path, 'left')), [false, false, false]);
+    assert.equal(applyStruck(scene, arrow, 'add', ''), false);
+    settleTools({scenes: [scene]});
+    takeTools(scene);
+    assert.equal(arrow.tool, 'chalk');
+});
