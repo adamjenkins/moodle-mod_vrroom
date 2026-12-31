@@ -1,0 +1,58 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_vrroom/paintings
+
+    What was painted on the canvases of a room, each with buttons that save it as a picture or a PDF. The page draws the
+    pictures from their strokes (vrroomruntime_builtin/canvaslist-lazy).
+
+    Classes required for JS:
+    * none
+
+    Data attributes required for JS:
+    * data-region="vrroom-paintings", data-painting (id), data-region="vrroom-painting-picture"
+    * data-action="vrroom-painting-save", data-as (png, pdf)
+
+    Context variables required for this template:
+    * paintings - list of {id, name, attempt, time, finished}, plain text
+
+    Example context (json):
+    {
+        "paintings": [
+            {"id": 4, "name": "The easel", "attempt": 1, "time": "8/10/26, 10:15", "finished": true}
+        ]
+    }
+}}
+<ul class="vrroom-paintings list-unstyled d-flex flex-wrap gap-3" data-region="vrroom-paintings">
+    {{#paintings}}
+    <li class="vrroom-painting card" data-painting="{{id}}">
+        <div class="vrroom-painting-picture" data-region="vrroom-painting-picture"></div>
+        <div class="card-body p-2">
+            <p class="fw-bold mb-0" data-region="vrroom-painting-name">{{name}}</p>
+            <p class="small mb-2">{{#str}}paintingwhen, mod_vrroom, { "attempt": {{attempt}}, "time": {{#quote}}{{time}}{{/quote}} }{{/str}}</p>
+            <label class="d-block small mb-1">
+                <input type="checkbox" data-region="vrroom-painting-named"> {{#str}}paintingnamed, mod_vrroom{{/str}}
+            </label>
+            <div class="d-flex flex-wrap gap-1">
+                <button type="button" class="btn btn-sm btn-secondary" data-action="vrroom-painting-save" data-as="png" disabled>PNG<span class="visually-hidden"> {{name}}</span></button>
+                <button type="button" class="btn btn-sm btn-secondary" data-action="vrroom-painting-save" data-as="a4" disabled>PDF A4<span class="visually-hidden"> {{name}}</span></button>
+                <button type="button" class="btn btn-sm btn-secondary" data-action="vrroom-painting-save" data-as="a3" disabled>PDF A3<span class="visually-hidden"> {{name}}</span></button>
+            </div>
+        </div>
+    </li>
+    {{/paintings}}
+</ul>

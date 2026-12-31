@@ -30,6 +30,7 @@
     * objectives - rows: id, title (HTML-safe), status, statuslabel, badgeclass, required, earned, points
     * statements - rows: time, verb, objecttype, objectname (HTML-safe), result, clientasserted, source
     * houserules - rows: name (HTML-safe), counts (plain text: warnings and resets), for the house rules the attempt broke
+    * haspaintings, paintings - what was painted (mod_vrroom/paintings)
     * clienthelp - rendered help icon (HTML)
     * backurl, candelete, deleteurl
 
@@ -61,6 +62,10 @@
         "hashouserules": true,
         "houserules": [
             {"name": "Go through security properly", "counts": "2 warnings, 1 reset"}
+        ],
+        "haspaintings": true,
+        "paintings": [
+            {"id": 4, "name": "The easel", "attempt": 1, "time": "8/10/26, 10:15", "finished": true}
         ],
         "clienthelp": "",
         "backurl": "https://example.com/mod/vrroom/report.php?id=12",
@@ -110,6 +115,11 @@
         </table>
     </div>
     {{/hasobjectives}}
+
+    {{#haspaintings}}
+    <h4>{{#str}}paintings, mod_vrroom{{/str}}</h4>
+    {{> mod_vrroom/paintings}}
+    {{/haspaintings}}
 
     {{#hashouserules}}
     <h4>{{#str}}reporthouserules, mod_vrroom{{/str}}</h4>

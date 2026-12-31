@@ -256,6 +256,7 @@ $templatecontext = [
     'reporturl' => has_capability('mod/vrroom:viewreports', $context)
         ? (new moodle_url('/mod/vrroom/report.php', ['id' => $cm->id]))->out(false) : '',
     'editurl' => $canpreview ? (new moodle_url('/mod/vrroom/edit.php', ['id' => $cm->id]))->out(false) : '',
+    ...\mod_vrroom\output\report_attempt::paintings($vrroom, $context, array_map('intval', array_keys($attempts))),
     'hascredits' => !empty($environments['credits']),
     'credits' => $environments['credits'],
 ];

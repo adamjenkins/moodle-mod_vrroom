@@ -187,6 +187,15 @@ final class scene_formatter {
                 $scene['gestures'][$i] = $gesture;
             }
         }
+        // The lanes: their names, and the words that come along them.
+        foreach (is_array($scene['lanes'] ?? null) ? self::plain_names($scene['lanes'], $context) : [] as $i => $lane) {
+            foreach (is_array($lane) && is_array($lane['things'] ?? null) ? $lane['things'] : [] as $k => $thing) {
+                if (is_array($thing) && is_string($thing['text'] ?? null)) {
+                    $lane['things'][$k]['text'] = self::plain($thing['text'], $context);
+                }
+            }
+            $scene['lanes'][$i] = $lane;
+        }
         // What the buttons of the shadow play say.
         $waynames = fn(array $names) => array_replace($names, array_map(
             fn($name) => is_string($name) ? self::plain($name, $context) : $name,

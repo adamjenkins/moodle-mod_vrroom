@@ -158,6 +158,49 @@
         <INDEX NAME="attemptid-verb" UNIQUE="false" FIELDS="attemptid, verb"/>
       </INDEXES>
     </TABLE>
+    <TABLE NAME="vrroom_paintings" COMMENT="What visitors painted: one row for each attempt and canvas.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="vrroomid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The activity."/>
+        <FIELD NAME="attemptid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The attempt it is painted in."/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Who paints: the user of the attempt."/>
+        <FIELD NAME="sceneid" TYPE="char" LENGTH="36" NOTNULL="true" SEQUENCE="false" COMMENT="Id of the room (vrroom_scenes.idnumber)."/>
+        <FIELD NAME="canvasid" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="Id of the canvas in the scene."/>
+        <FIELD NAME="width" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Width in tenths of a millimetre, as the canvas was when the painting was begun."/>
+        <FIELD NAME="height" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Height in tenths of a millimetre."/>
+        <FIELD NAME="ground" TYPE="char" LENGTH="7" NOTNULL="true" SEQUENCE="false" COMMENT="Colour of the ground, #rrggbb."/>
+        <FIELD NAME="surface" TYPE="char" LENGTH="10" NOTNULL="true" SEQUENCE="false" COMMENT="canvas, paper or board."/>
+        <FIELD NAME="strokes" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="How many strokes it has."/>
+        <FIELD NAME="points" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="How many points its strokes have together."/>
+        <FIELD NAME="finished" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Whether the visitor said that it is finished."/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="vrroomid" TYPE="foreign" FIELDS="vrroomid" REFTABLE="vrroom" REFFIELDS="id"/>
+        <KEY NAME="attemptid" TYPE="foreign" FIELDS="attemptid" REFTABLE="vrroom_attempts" REFFIELDS="id"/>
+        <KEY NAME="userid" TYPE="foreign" FIELDS="userid" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="attemptid-sceneid-canvasid" UNIQUE="true" FIELDS="attemptid, sceneid, canvasid"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="vrroom_strokes" COMMENT="The strokes of the paintings, in their order.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="paintingid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The painting."/>
+        <FIELD NAME="seq" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Which stroke it is, from 0."/>
+        <FIELD NAME="data" TYPE="text" NOTNULL="true" SEQUENCE="false" COMMENT="The stroke as JSON (local/painting/strokes)."/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="paintingid" TYPE="foreign" FIELDS="paintingid" REFTABLE="vrroom_paintings" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="paintingid-seq" UNIQUE="true" FIELDS="paintingid, seq"/>
+      </INDEXES>
+    </TABLE>
     <TABLE NAME="vrroom_decks" COMMENT="Slide decks shown on the screens of an activity's rooms (one per screen slot name). Files: decksource and deckpages, item id = this id.">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>

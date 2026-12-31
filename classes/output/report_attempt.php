@@ -122,11 +122,29 @@ class report_attempt implements renderable, templatable {
             'statements' => $statements,
             'hashouserules' => !empty($houserules),
             'houserules' => $houserules,
+            ...self::paintings($this->vrroom, $this->context, [(int)$this->attempt->id]),
             'clienthelp' => $output->help_icon('reportclientasserted', 'mod_vrroom'),
             'backurl' => $baseurl->out(false),
             'candelete' => $candelete,
             'deleteurl' => $candelete ? (new \moodle_url($baseurl, ['delete' => $this->attempt->id]))->out(false) : '',
         ];
+    }
+
+    /**
+     * The paintings of some attempts, for the template mod_vrroom/paintings; the page draws them (its script is asked for here).
+     *
+     * @param \stdClass $vrroom the activity
+     * @param \context_module $context its context
+     * @param int[] $attemptids attempts of the activity the user may see
+     * @return array haspaintings, paintings
+     */
+    public static function paintings(\stdClass $vrroom, \context_module $context, array $attemptids): array {
+        $paintings = \mod_vrroom\local\painting\paintings::listed($vrroom, $context, $attemptids);
+        if ($paintings) {
+            global $PAGE;
+            $PAGE->requires->js_call_amd('vrroomruntime_builtin/canvaslist-lazy', 'init');
+        }
+        return ['haspaintings' => (bool)$paintings, 'paintings' => $paintings];
     }
 
     /**

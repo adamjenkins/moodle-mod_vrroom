@@ -50,6 +50,7 @@
     * previewurl - URL of the room's preview picture, or empty
     * reporturl - URL of the reports page, or empty
     * editurl - URL of the room editor, or empty
+    * haspaintings, paintings - what the visitor painted in the rooms (mod_vrroom/paintings)
     * hascredits - whether rooms from room packs need a credit line
     * credits - plain-text credit lines of those rooms
 
@@ -83,6 +84,10 @@
         "previewurl": "https://example.com/mod/vrroom/pix/environments/gallery-hall.jpg",
         "reporturl": "https://example.com/mod/vrroom/report.php?id=12",
         "editurl": "https://example.com/mod/vrroom/edit.php?id=12",
+        "haspaintings": true,
+        "paintings": [
+            {"id": 4, "name": "The easel", "attempt": 1, "time": "8/10/26, 10:15", "finished": true}
+        ],
         "hascredits": true,
         "credits": ["\"Hubs Atrium environment\" by Hubs Foundation / Mozilla, MPL-2.0"]
     }
@@ -139,6 +144,12 @@
     {{#hasroot}}
     <div id="{{rootid}}" class="vrroom-root" data-region="vrroom-root" data-cmid="{{cmid}}"></div>
     {{/hasroot}}
+    {{#haspaintings}}
+    <section class="mt-3" data-region="vrroom-my-paintings">
+        <h3 class="h5">{{#str}}paintings, mod_vrroom{{/str}}</h3>
+        {{> mod_vrroom/paintings}}
+    </section>
+    {{/haspaintings}}
     {{#hascredits}}
     <div class="small text-muted mt-2 vrroom-credits" data-region="vrroom-credits">
         <span class="fw-bold">{{#str}}envcredits, mod_vrroom{{/str}}</span>

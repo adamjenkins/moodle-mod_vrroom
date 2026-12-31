@@ -96,6 +96,13 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
             'clientasserted', 'timestamp', 'timecreated',
         ]);
 
+        $paintings = new backup_nested_element('paintings');
+        $painting = new backup_nested_element('painting', ['id'], [
+            'sceneid', 'canvasid', 'width', 'height', 'ground', 'surface', 'finished', 'timecreated', 'timemodified',
+        ]);
+        $strokes = new backup_nested_element('painting_strokes');
+        $stroke = new backup_nested_element('painting_stroke', ['id'], ['seq', 'data']);
+
         // Build the tree.
         $vrroom->add_child($scenes);
         $scenes->add_child($scene);
@@ -113,6 +120,10 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
         $overrides->add_child($override);
         $attempt->add_child($events);
         $events->add_child($event);
+        $attempt->add_child($paintings);
+        $paintings->add_child($painting);
+        $painting->add_child($strokes);
+        $strokes->add_child($stroke);
         // A character brain's data of the attempt (a conversation with an AI character), after its events: the brain's
         // backup_vrroomcharacter_<name>_subplugin::define_attempt_subplugin_structure().
         // Only where the type is registered (mod/vrroom/character/ present): core throws incorrect_subplugin_type otherwise.
@@ -133,6 +144,8 @@ class backup_vrroom_activity_structure_step extends backup_questions_activity_st
             $attempt->set_source_table('vrroom_attempts', ['vrroomid' => backup::VAR_PARENTID], 'id ASC');
             $attempt->set_source_alias('attempt', 'attemptnum');
             $event->set_source_table('vrroom_events', ['attemptid' => backup::VAR_PARENTID], 'id ASC');
+            $painting->set_source_table('vrroom_paintings', ['attemptid' => backup::VAR_PARENTID], 'id ASC');
+            $stroke->set_source_table('vrroom_strokes', ['paintingid' => backup::VAR_PARENTID], 'seq ASC');
             // Students' own settings (user overrides): user data, as a quiz's user overrides are.
             $override->set_source_table('vrroom_overrides', ['vrroomid' => backup::VAR_PARENTID], 'id ASC');
         }

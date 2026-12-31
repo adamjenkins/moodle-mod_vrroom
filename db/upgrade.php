@@ -403,5 +403,46 @@ function xmldb_vrroom_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026123100, 'vrroom');
     }
 
+    if ($oldversion < 2026123101) {
+        // What visitors paint on the canvases of a room, and its strokes.
+        $table = new xmldb_table('vrroom_paintings');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE);
+        $table->add_field('vrroomid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('attemptid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('sceneid', XMLDB_TYPE_CHAR, '36', null, XMLDB_NOTNULL, null);
+        $table->add_field('canvasid', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null);
+        $table->add_field('width', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('height', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('ground', XMLDB_TYPE_CHAR, '7', null, XMLDB_NOTNULL, null);
+        $table->add_field('surface', XMLDB_TYPE_CHAR, '10', null, XMLDB_NOTNULL, null);
+        $table->add_field('strokes', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('points', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('finished', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('vrroomid', XMLDB_KEY_FOREIGN, ['vrroomid'], 'vrroom', ['id']);
+        $table->add_key('attemptid', XMLDB_KEY_FOREIGN, ['attemptid'], 'vrroom_attempts', ['id']);
+        $table->add_key('userid', XMLDB_KEY_FOREIGN, ['userid'], 'user', ['id']);
+        $table->add_index('attemptid-sceneid-canvasid', XMLDB_INDEX_UNIQUE, ['attemptid', 'sceneid', 'canvasid']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        $table = new xmldb_table('vrroom_strokes');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE);
+        $table->add_field('paintingid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('seq', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('data', XMLDB_TYPE_TEXT, null, null, XMLDB_NOTNULL, null);
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('paintingid', XMLDB_KEY_FOREIGN, ['paintingid'], 'vrroom_paintings', ['id']);
+        $table->add_index('paintingid-seq', XMLDB_INDEX_UNIQUE, ['paintingid', 'seq']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+        upgrade_mod_savepoint(true, 2026123101, 'vrroom');
+    }
+
     return true;
 }

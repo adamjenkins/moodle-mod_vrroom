@@ -126,6 +126,28 @@ $functions = [
         'ajax' => true,
         'capabilities' => 'mod/vrroom:attempt',
     ],
+    // Painting on a canvas.
+    'mod_vrroom_open_painting' => [
+        'classname' => \mod_vrroom\external\open_painting::class,
+        'description' => 'Read the current user\'s painting on a canvas, for an attempt of their own.',
+        'type' => 'write',
+        'ajax' => true,
+        'capabilities' => 'mod/vrroom:attempt',
+    ],
+    'mod_vrroom_save_painting' => [
+        'classname' => \mod_vrroom\external\save_painting::class,
+        'description' => 'Keep strokes of the current user\'s painting, in their own running attempt.',
+        'type' => 'write',
+        'ajax' => true,
+        'capabilities' => 'mod/vrroom:attempt',
+    ],
+    'mod_vrroom_get_painting' => [
+        'classname' => \mod_vrroom\external\get_painting::class,
+        'description' => 'Read a painting: one\'s own, or, for those who see the reports, a visitor\'s.',
+        'type' => 'read',
+        'ajax' => true,
+        'capabilities' => 'mod/vrroom:view, mod/vrroom:viewreports',
+    ],
     'mod_vrroom_get_question_view' => [
         'classname' => \mod_vrroom\external\get_question_view::class,
         'description' => 'Return a plain-text view of a true/false or multiple-choice question for in-world panels.',

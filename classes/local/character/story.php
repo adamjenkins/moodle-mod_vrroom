@@ -24,6 +24,7 @@ use mod_vrroom\local\scene\counted;
 use mod_vrroom\local\scene\room_actions;
 use mod_vrroom\local\scene\room_characters;
 use mod_vrroom\local\scene\room_items;
+use mod_vrroom\local\scene\room_tools;
 
 /**
  * Where a student is in the story of an attempt, for a character that talks with them: what is done, what they carry, whom
@@ -301,6 +302,11 @@ final class story {
                         $zones = is_array($scene['zones'] ?? null) ? $scene['zones'] : [];
                         $zone = array_column($zones, null, 'id')[(string)($gesture['zone'] ?? '')] ?? [];
                         return [(string)($zone['id'] ?? ''), (string)($zone['name'] ?? ''), (string)($scene['id'] ?? '')];
+                    }
+                }
+                foreach (room_tools::lanes_of($scene) as $lane) {
+                    if (isset(room_tools::lane_events($lane)[$id])) {
+                        return ['', (string)($lane['name'] ?? ''), (string)($scene['id'] ?? '')];
                     }
                 }
                 // A cut-out is held into the light, or the bare hands: that is done with the thing, or with none.

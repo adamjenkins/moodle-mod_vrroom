@@ -54,6 +54,9 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
     /** @var int|null New id of the attempt being restored; null while there is none (e.g. user skipped). */
     protected $currentattemptid = null;
 
+    /** @var stdClass|null The painting being restored; null while there is none. */
+    protected $currentpainting = null;
+
     /** @var bool[] Question bank entry id => whether the restoring user may keep it unmapped. */
     private $usableentries = [];
 
@@ -81,6 +84,9 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             $paths[] = $attempt;
             $this->add_question_usages($attempt, $paths);
             $paths[] = new restore_path_element('vrroom_event', '/activity/vrroom/attempts/attempt/events/event');
+            $painting = '/activity/vrroom/attempts/attempt/paintings/painting';
+            $paths[] = new restore_path_element('vrroom_painting', $painting);
+            $paths[] = new restore_path_element('vrroom_stroke', "{$painting}/painting_strokes/painting_stroke");
             // A character brain's data of the attempt: restore_vrroomcharacter_<name>_subplugin::
             // define_attempt_subplugin_structure(); its rows map the attempt through 'vrroom_attempt' (set when
             // the attempt is inserted, after its question usage, which comes first in the XML).
@@ -554,6 +560,83 @@ class restore_vrroom_activity_structure_step extends restore_questions_activity_
             }
         }
         $data->slotmap = json_encode((object)$clean);
+    }
+
+    /**
+     * Restore a painting of the attempt being restored; its strokes follow.
+     *
+     * @param array|stdClass $data element data
+     * @return void
+     */
+    protected function process_vrroom_painting($data) {
+        global $DB;
+        $this->currentpainting = null;
+        if ($this->currentattemptid === null) {
+            return;
+        }
+        $data = (object)$data;
+        $canvases = \mod_vrroom\local\scene\room_canvases::class;
+        $most = (int)($canvases::SIZE[1] * 10000);
+        $ok = preg_match('/^[A-Za-z0-9_-]{1,36}$/D', (string)$data->sceneid) === 1
+            && preg_match('/^[A-Za-z0-9_-]{1,64}$/D', (string)$data->canvasid) === 1
+            && (int)$data->width > 0 && (int)$data->width <= $most && (int)$data->height > 0 && (int)$data->height <= $most;
+        $key = ['attemptid' => $this->currentattemptid, 'sceneid' => $data->sceneid, 'canvasid' => $data->canvasid];
+        if (!$ok || $DB->record_exists('vrroom_paintings', $key)) {
+            $this->log('VR room painting with values that cannot be. Skipping it', backup::LOG_WARNING);
+            return;
+        }
+        $row = (object)($key + [
+            'vrroomid' => $this->get_new_parentid('vrroom'),
+            'userid' => $DB->get_field('vrroom_attempts', 'userid', ['id' => $this->currentattemptid]),
+            'width' => (int)$data->width,
+            'height' => (int)$data->height,
+            'ground' => $canvases::is_colour($data->ground) ? $data->ground : $canvases::GROUND,
+            'surface' => in_array($data->surface, $canvases::SURFACES, true) ? $data->surface : $canvases::SURFACES[0],
+            'strokes' => 0,
+            'points' => 0,
+            'finished' => empty($data->finished) ? 0 : 1,
+            'timecreated' => (int)$data->timecreated,
+            'timemodified' => (int)$data->timemodified,
+        ]);
+        $row->id = $DB->insert_record('vrroom_paintings', $row);
+        $this->set_mapping('vrroom_painting', $data->id, $row->id);
+        $this->currentpainting = $row;
+    }
+
+    /**
+     * Restore a stroke of the painting being restored, checked as one that a browser sends.
+     *
+     * @param array|stdClass $data element data
+     * @return void
+     */
+    protected function process_vrroom_stroke($data) {
+        global $DB;
+        $painting = $this->currentpainting;
+        if ($painting === null || $painting->strokes >= \mod_vrroom\local\scene\room_canvases::MAX_STROKES) {
+            return;
+        }
+        try {
+            $stroke = \mod_vrroom\local\painting\strokes::check(
+                json_decode((string)((object)$data)->data, true),
+                $painting->width,
+                $painting->height
+            );
+        } catch (moodle_exception $e) {
+            $this->log('VR room stroke of a painting with values that cannot be. Skipping it', backup::LOG_WARNING);
+            return;
+        }
+        $points = \mod_vrroom\local\painting\strokes::points($stroke);
+        if ($painting->points + $points > \mod_vrroom\local\painting\strokes::MAX_ALL_POINTS) {
+            return;
+        }
+        $DB->insert_record(
+            'vrroom_strokes',
+            ['paintingid' => $painting->id, 'seq' => $painting->strokes, 'data' => json_encode($stroke)],
+            false
+        );
+        $painting->strokes++;
+        $painting->points += $points;
+        $DB->update_record('vrroom_paintings', ['id' => $painting->id, 'strokes' => $painting->strokes, 'points' => $painting->points]);
     }
 
     /**

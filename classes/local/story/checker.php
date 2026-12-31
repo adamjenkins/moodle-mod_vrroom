@@ -29,6 +29,7 @@ use mod_vrroom\local\scene\room_labels;
 use mod_vrroom\local\scene\room_actions;
 use mod_vrroom\local\scene\room_lines;
 use mod_vrroom\local\scene\room_strikes;
+use mod_vrroom\local\scene\room_tools;
 use mod_vrroom\local\scene\scene_validator;
 use mod_vrroom\local\scene\tours;
 
@@ -356,6 +357,7 @@ final class checker {
             }
             $this->read_gestures($index, $scene);
             $this->read_shadow($index, $scene);
+            $this->read_lanes($index, $scene);
             foreach (array_merge(self::listof($scene['interactables'] ?? []), self::listof($scene['props'] ?? [])) as $thing) {
                 $physics = is_array($thing) && is_array($thing['physics'] ?? null) ? $thing['physics'] : [];
                 if ($wrong = room_lines::steered_faults($physics)) {
@@ -750,6 +752,26 @@ final class checker {
             foreach (room_actions::shadow_events($scene, (string)$caster) as $event => $name) {
                 if (str_contains($asked, json_encode((string)$event))) {
                     $this->things[$event] = ['scene' => $index, 'position' => $this->things[$caster]['position'] ?? null,
+                        'name' => self::text($name), 'kind' => 'gesture', 'target' => null, 'pieces' => 1, 'needs' => 1];
+                }
+            }
+        }
+    }
+
+    /**
+     * What happens in a lane: a step of its own where a task or rule waits for it, done where the visitor stands for it.
+     *
+     * @param int $index The room's index.
+     * @param array $scene The room.
+     */
+    private function read_lanes(int $index, array $scene): void {
+        $lanes = room_tools::lanes_of($scene);
+        $asked = $lanes ? json_encode([$this->objectives, $this->rules]) : '';
+        foreach ($lanes as $lane) {
+            foreach (room_tools::lane_events($lane) as $event => $name) {
+                if (str_contains($asked, json_encode((string)$event))) {
+                    $this->things[$event] = ['scene' => $index,
+                        'position' => self::vector($lane['at'] ?? null) ? $lane['at'] : null,
                         'name' => self::text($name), 'kind' => 'gesture', 'target' => null, 'pieces' => 1, 'needs' => 1];
                 }
             }

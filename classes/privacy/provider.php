@@ -27,14 +27,16 @@ use core_privacy\local\request\writer;
 use mod_vrroom\local\attempt\event_store;
 use mod_vrroom\local\launch\scene_formatter;
 use mod_vrroom\local\questions\usage;
+use mod_vrroom\local\painting\paintings;
+use mod_vrroom\local\painting\strokes;
 use mod_vrroom\local\story\dismissals;
 
 /**
  * Privacy provider for mod_vrroom.
  *
  * Personal data: the user's attempts (vrroom_attempts), the statements recorded during them
- * (vrroom_events), the answers stored by the question engine (one usage per attempt) and the
- * user's last position in a room (core xAPI state store, item id = module context id); for a teacher, who
+ * (vrroom_events), what they painted (vrroom_paintings, vrroom_strokes), the answers stored by the
+ * question engine (one usage per attempt) and the user's last position in a room (core xAPI state store, item id = module context id); for a teacher, who
  * uploaded a room screen's slide deck (vrroom_decks.userid; deleting it keeps the deck, without the uploader).
  *
  * @package    mod_vrroom
@@ -93,6 +95,20 @@ class provider implements
             'timestamp' => 'privacy:metadata:vrroom_events:timestamp',
             'timecreated' => 'privacy:metadata:vrroom_events:timecreated',
         ], 'privacy:metadata:vrroom_events');
+
+        $collection->add_database_table('vrroom_paintings', [
+            'userid' => 'privacy:metadata:vrroom_paintings:userid',
+            'attemptid' => 'privacy:metadata:vrroom_paintings:attemptid',
+            'sceneid' => 'privacy:metadata:vrroom_paintings:sceneid',
+            'canvasid' => 'privacy:metadata:vrroom_paintings:canvasid',
+            'finished' => 'privacy:metadata:vrroom_paintings:finished',
+            'timecreated' => 'privacy:metadata:vrroom_paintings:timecreated',
+            'timemodified' => 'privacy:metadata:vrroom_paintings:timemodified',
+        ], 'privacy:metadata:vrroom_paintings');
+
+        $collection->add_database_table('vrroom_strokes', [
+            'data' => 'privacy:metadata:vrroom_strokes:data',
+        ], 'privacy:metadata:vrroom_strokes');
 
         $collection->add_database_table('vrroom_decks', [
             'userid' => 'privacy:metadata:vrroom_decks:userid',
@@ -405,6 +421,33 @@ class provider implements
     }
 
     /**
+     * Export the paintings of an attempt: when each was made, its strokes, and the picture.
+     *
+     * @param \context $context module context
+     * @param string[] $subcontext where the attempt is exported
+     * @param int $attemptid the attempt
+     * @return void
+     */
+    private static function export_paintings(\context $context, array $subcontext, int $attemptid): void {
+        global $DB;
+        $n = 0;
+        foreach ($DB->get_records(paintings::TABLE, ['attemptid' => $attemptid], 'id ASC') as $painting) {
+            $n++;
+            $strokes = paintings::strokes((int)$painting->id);
+            $path = array_merge($subcontext, [get_string('privacy:paintingpath', self::COMPONENT, $n)]);
+            writer::with_context($context)->export_data($path, (object)[
+                'scene' => $painting->sceneid,
+                'canvas' => $painting->canvasid,
+                'finished' => transform::yesno((int)$painting->finished === 1),
+                'timecreated' => transform::datetime($painting->timecreated),
+                'timemodified' => transform::datetime($painting->timemodified),
+                'strokes' => $strokes,
+            ]);
+            writer::with_context($context)->export_custom_file($path, 'painting.svg', strokes::svg($painting, $strokes));
+        }
+    }
+
+    /**
      * Export one attempt: its data, its statements and its question usage.
      *
      * @param \context $context module context
@@ -434,6 +477,7 @@ class provider implements
             'timemodified' => empty($attempt->timemodified) ? null : transform::datetime($attempt->timemodified),
         ];
         writer::with_context($context)->export_data($subcontext, $data);
+        self::export_paintings($context, $subcontext, (int)$attempt->id);
 
         $statements = [];
         foreach (event_store::get_rows((int)$attempt->id) as $row) {

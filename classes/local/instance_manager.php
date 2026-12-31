@@ -477,6 +477,11 @@ final class instance_manager {
                 if (is_array($thing) && array_key_exists('physics', $thing)) {
                     $scene[$list][$i]['physics'] = $keep($thing['physics']);
                 }
+                foreach (['tool', 'struck'] as $key) {
+                    if (is_array($thing) && ($thing[$key] ?? null) === []) {
+                        $scene[$list][$i][$key] = new \stdClass();
+                    }
+                }
             }
         }
         return $scene;

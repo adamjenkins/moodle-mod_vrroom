@@ -144,6 +144,13 @@ final class id_paths {
             // What a hand is held out to, and the things whose shadows count.
             ['gestures[].at', 'place'],
             ['shadow.things[].object', 'object'],
+            // What a tool works on and the sounds it makes, and what comes along a lane.
+            ['interactables[].tool.on[]', 'object'],
+            ['interactables[].tool.sound', 'object'],
+            ['interactables[].tool.wrong', 'object'],
+            ['lanes[].things[].object', 'object'],
+            ['lanes[].sound', 'object'],
+            ['lanes[].wrong', 'object'],
             // What an exhibit sets going.
             ['interactables[].drives[].object', 'object'],
             ['interactables[].physics.plate.opens[]', 'object'],

@@ -719,6 +719,9 @@ final class room_actions {
             fn($gesture) => !in_array($gesture['is'] ?? null, self::GESTURES_MOMENT, true)
         ));
         $made = array_merge($made, array_map('strval', array_keys(self::shadow_events($scene))));
+        foreach (room_tools::lanes_of($scene) as $lane) {
+            $made = array_merge($made, array_map('strval', array_keys(room_tools::lane_events($lane))));
+        }
         foreach (is_array($scene['interactables'] ?? null) ? $scene['interactables'] : [] as $item) {
             $made = array_merge($made, array_map('strval', array_keys(self::item_events($item))));
         }
@@ -877,19 +880,20 @@ final class room_actions {
 
     /**
      * What is done with a thing can be in tasks and rules: with its handle (as stepEvent() and roundEvent() of
-     * vrroomruntime_builtin/handlesteps), or in the hand.
+     * vrroomruntime_builtin/handlesteps), in the hand, with a tool, or on a canvas.
      *
      * @param mixed $item The thing.
      * @return string[] id => what it is called: a stop's name, or the name and what the thing did; [] when hands do nothing with it
      */
     public static function item_events($item): array {
-        if (
-            !is_array($item) || !in_array($item['kind'] ?? null, self::HANDLE_ITEMS, true) || !is_string($item['id'] ?? null)
-                || $item['id'] === ''
-        ) {
+        if (!is_array($item) || !is_string($item['id'] ?? null) || $item['id'] === '') {
             return [];
         }
-        return self::handle_events($item) + self::held_events($item);
+        $others = room_tools::item_events($item) + room_canvases::item_events($item);
+        if (!in_array($item['kind'] ?? null, self::HANDLE_ITEMS, true)) {
+            return $others;
+        }
+        return self::handle_events($item) + self::held_events($item) + $others;
     }
 
     /**
@@ -935,6 +939,9 @@ final class room_actions {
         foreach (self::gestures_of($scene) as $gesture) {
             $names += self::gesture_events($gesture);
         }
+        foreach (room_tools::lanes_of($scene) as $lane) {
+            $names += room_tools::lane_events($lane);
+        }
         return $names + self::shadow_events($scene);
     }
 
@@ -951,7 +958,7 @@ final class room_actions {
     /**
      * The longest id a thing may have, so that what is done with it still has an id of its own (a world import that renames).
      *
-     * @param array $item The thing, or a gesture.
+     * @param array $item The thing, a gesture or a lane.
      * @return int
      */
     public static function max_id(array $item): int {
@@ -959,7 +966,11 @@ final class room_actions {
             return exhibit_view::ID_LENGTH - strlen('-over');
         }
         $handle = $item['handle'] ?? null;
-        $most = exhibit_view::ID_LENGTH - self::longest_held(is_array($item['held'] ?? null) ? $item['held'] : []);
+        $most = exhibit_view::ID_LENGTH - max(
+            self::longest_held(is_array($item['held'] ?? null) ? $item['held'] : []),
+            room_tools::longest_ending($item),
+            ($item['kind'] ?? null) === 'canvas' ? room_canvases::ENDING : 0
+        );
         if (!is_array($handle)) {
             return $most;
         }
