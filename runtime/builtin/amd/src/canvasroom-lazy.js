@@ -100,6 +100,7 @@ export const createCanvasRoom = (THREE, env) => {
     // A palette lies in the hand like a tray, its face up and a little towards the visitor.
     const lying = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 3, 0, 0));
 
+    const jar = new THREE.Matrix4();
     const forwards = new THREE.Matrix4().makeRotationX(-25 * Math.PI / 180);
     const standard = (color, roughness = 0.7) => new THREE.MeshStandardMaterial({color: color, roughness: roughness});
 
@@ -583,8 +584,8 @@ export const createCanvasRoom = (THREE, env) => {
         set.shelf.worldToLocal(point.copy(tip));
         let near = -1;
         for (let i = 0; i < set.paints.count; i++) {
-            set.paints.getMatrixAt(i, matrix);
-            const e = matrix.elements;
+            set.paints.getMatrixAt(i, jar);
+            const e = jar.elements;
             if (Math.hypot(point.x - e[12], point.y - e[13], point.z - e[14]) < DIP) {
                 near = i;
                 break;
